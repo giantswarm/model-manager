@@ -9,10 +9,10 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/giantswarm/mcp-toolkit/brand"
-	policy "github.com/giantswarm/mcp-toolkit/middleware/mcpgo"
-	"github.com/giantswarm/mcp-toolkit/tooldesc"
+	brandmcpgo "github.com/giantswarm/mcp-toolkit/brand/mcpgo"
+	tooldescmcpgo "github.com/giantswarm/mcp-toolkit/tooldesc/mcpgo"
 	"github.com/giantswarm/mcp-toolkit/toolpolicy"
+	policymcpgo "github.com/giantswarm/mcp-toolkit/toolpolicy/mcpgo"
 	"github.com/mark3labs/mcp-go/mcp"
 	mcpserver "github.com/mark3labs/mcp-go/server"
 
@@ -217,49 +217,49 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 		option(t)
 	}
 	s := mcpserver.NewMCPServer("model-manager", build.Version, append(tracingOptions(),
-		policy.New(t.policy),
-		brand.WithGiantSwarmIcon(),
+		policymcpgo.New(t.policy),
+		brandmcpgo.WithGiantSwarmIcon(),
 		mcpserver.WithToolCapabilities(false),
 		mcpserver.WithInstructions("Manage the models one or several serving backends (ollama, kserve, lemonade, lmstudio) hold: list downloaded and loaded models, pull with progress, load/unload, delete, and wire models into kagent ModelConfigs so agents can use them. Backends are registered at runtime with add_backend (remove_backend drops one); an installation may run none yet: list_backends and get_info then answer an empty list with backendsReason saying that no backend is registered and how to register one. Call list_backends first to learn which backends this installation runs and which capabilities each supports; every model carries its backend, and every tool takes an optional backend argument — required when the same model reference exists on several backends (the tool then answers conflict). On kserve also use list_presets, search_models, check_fit and list_nodes before pulling or loading."),
 	)...)
 	t.registerBackendTools(s)
 
 	s.AddTool(mcp.NewTool(ToolGetInfo,
-		tooldesc.Describe("Report this server's build, its tool names, the configured backends and, with agent wiring on, where ModelConfigs go.", ""),
+		tooldescmcpgo.Describe("Report this server's build, its tool names, the configured backends and, with agent wiring on, where ModelConfigs go.", ""),
 		readOnly(),
 		mcp.WithOpenWorldHintAnnotation(false),
 	), t.getInfo)
 
 	s.AddTool(mcp.NewTool(ToolGetBackend,
-		tooldesc.Describe("Report one serving backend (default: the first configured): health, version, load semantics and capability flags.",
+		tooldescmcpgo.Describe("Report one serving backend (default: the first configured): health, version, load semantics and capability flags.",
 			"Clients must honor the capability flags."),
 		backendArg("to describe"),
 		readOnly(),
 	), t.getBackend)
 
 	s.AddTool(mcp.NewTool(ToolListBackends,
-		tooldesc.Describe("List the serving backends this model-manager runs, in order (the first is the default), with health and capabilities.",
+		tooldescmcpgo.Describe("List the serving backends this model-manager runs, in order (the first is the default), with health and capabilities.",
 			"Call it first: most tools take an optional backend. An empty list comes with backendsReason: no backend is registered and how to register one. "+
 				"A ModelConfig labelled with a backend not listed is left over from one that went."),
 		readOnly(),
 	), t.listBackends)
 
 	s.AddTool(mcp.NewTool(ToolListModels,
-		tooldesc.Describe("List downloaded models with backend, size, family and parameters, whether each is loaded, and its kagent ModelConfig.",
+		tooldescmcpgo.Describe("List downloaded models with backend, size, family and parameters, whether each is loaded, and its kagent ModelConfig.",
 			"Without backend every backend is listed; one that fails to answer is reported under errors while the others' models are returned. "+inventoryEffects),
 		backendArg("to list"),
 		inventoryOperation(),
 	), t.listModels)
 
 	s.AddTool(mcp.NewTool(ToolGetModel,
-		tooldesc.Describe("Get one downloaded model with its loaded state and kagent ModelConfig.", inventoryEffects),
+		tooldescmcpgo.Describe("Get one downloaded model with its loaded state and kagent ModelConfig.", inventoryEffects),
 		mcp.WithString(argModel, mcp.Required(), mcp.Description("Model reference, e.g. smollm2:135m or hf.co/org/repo:Q4_K_M")),
 		backendArg("holding the model; else resolved across backends (conflict when several hold it)"),
 		inventoryOperation(),
 	), t.getModel)
 
 	s.AddTool(mcp.NewTool(ToolListLoadedModels,
-		tooldesc.Describe("List the models loaded or serving now, with memory use and expiry; on kserve phase, steps, API interfaces and endpoint.",
+		tooldescmcpgo.Describe("List the models loaded or serving now, with memory use and expiry; on kserve phase, steps, API interfaces and endpoint.",
 			"On kserve, a managed served model without a ModelConfig is wired as you (wiring.reason \"wired on read\"). "+
 				"A Ready kserve model carries runtime and interfaces, the APIs its server registered ([] with interfacesReason when unreadable); "+
 				"on the platform's LLM endpoint publicName is the model name clients send there. "+
@@ -269,7 +269,7 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 	), t.listLoaded)
 
 	s.AddTool(mcp.NewTool(ToolPullModel,
-		tooldesc.Describe("Download a model onto a backend: start a pull job and return at once; poll get_job for progress.",
+		tooldescmcpgo.Describe("Download a model onto a backend: start a pull job and return at once; poll get_job for progress.",
 			"The reference is an Ollama tag or hf.co/… GGUF (ollama), a Lemonade catalog name such as Qwen3-0.6B-GGUF (lemonade), "+
 				"an LM Studio hub reference such as ibm/granite-4-micro (lmstudio), or a Hugging Face repository owner/name "+
 				"(kserve: a download Job into a node's cache after a fit check). "+
@@ -288,7 +288,7 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 	), t.pull)
 
 	s.AddTool(mcp.NewTool(ToolLoadModel,
-		tooldesc.Describe("Load a model into memory, or on kserve serve it from a preset after a fit check; auto-wire writes its ModelConfig.",
+		tooldescmcpgo.Describe("Load a model into memory, or on kserve serve it from a preset after a fit check; auto-wire writes its ModelConfig.",
 			"kserve: refused with unavailable, nothing created, without the llm-d control plane, and refused before anything is created where no node (or GPU pool size) can host the preset. "+
 				"With auto-wire on kserve the ModelConfig is written before the model is ready and a load job follows it to readiness. "+
 				"A preset served already answers alreadyServing and servingNodes; placement copies on more nodes adds copies there, another node is conflict. mode commit is kserve only."),
@@ -309,7 +309,7 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 	), t.load)
 
 	s.AddTool(mcp.NewTool(ToolListPresets,
-		tooldesc.Describe("List the kserve serving presets, the only way to serve a model there: model, runtime, GPUs and memory requirements.",
+		tooldescmcpgo.Describe("List the kserve serving presets, the only way to serve a model there: model, runtime, GPUs and memory requirements.",
 			"A preset states no API interfaces; list_loaded_models reads them from the running server. "+
 				"kserve: unavailable, naming the backend and what it waits on, while it publishes no preset and its llm-d control plane is not ready."),
 		backendArg("to list presets of"),
@@ -317,7 +317,7 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 	), t.listPresets)
 
 	s.AddTool(mcp.NewTool(ToolSearchModels,
-		tooldesc.Describe("Search the model hub (kserve: Hugging Face Hub) by free text; each hit with gated and private flags and its presets.",
+		tooldescmcpgo.Describe("Search the model hub (kserve: Hugging Face Hub) by free text; each hit with gated and private flags and its presets.",
 			"Run check_fit before pulling."),
 		mcp.WithString(argQuery, mcp.Required(), mcp.Description("Search text")),
 		backendArg("whose hub to search"),
@@ -326,7 +326,7 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 	), t.search)
 
 	s.AddTool(mcp.NewTool(ToolCheckFit,
-		tooldesc.Describe("Check whether a model or serving preset fits a kserve node before pulling or loading: the verdict load_model reaches.",
+		tooldescmcpgo.Describe("Check whether a model or serving preset fits a kserve node before pulling or loading: the verdict load_model reaches.",
 			"Sizes hub weights (OCI presets from the image), adds serving overhead and vLLM's KV cache at --max-model-len, "+
 				"and compares with the node's free budget less what served models reserve. "+
 				"fits covers the checks made: skippedChecks names those it could not make, reason any estimate. "+
@@ -341,7 +341,7 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 	), t.checkFit)
 
 	s.AddTool(mcp.NewTool(ToolListNodes,
-		tooldesc.Describe("List the nodes a backend serves on, with memory budget, what loaded models reserve and the download cache each holds.",
+		tooldescmcpgo.Describe("List the nodes a backend serves on, with memory budget, what loaded models reserve and the download cache each holds.",
 			"kserve: accelerator nodes only; eligible and eligibilityReason say whether a model can be served there, and load_model, pull_model and check_fit refuse an ineligible node with that reason. "+
 				"modelImageEligible says the same for a preset served from an OCI model image. "+
 				"ollama and lemonade: the proxied host, always eligible. lmstudio answers unsupported: LM Studio exposes no host hardware. "+inventoryEffects),
@@ -350,7 +350,7 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 	), t.listNodes)
 
 	s.AddTool(mcp.NewTool(ToolUnloadModel,
-		tooldesc.Describe("Unload a model from memory, or on kserve stop serving it and unwire its ModelConfig; the download stays.",
+		tooldescmcpgo.Describe("Unload a model from memory, or on kserve stop serving it and unwire its ModelConfig; the download stays.",
 			"On kserve only a ModelConfig this model-manager created is unwired; any other is named in modelConfigLeft. "+
 				"next says what list_loaded_models shows meanwhile. mode commit is kserve only."),
 		mcp.WithString(argModel, mcp.Required(), mcp.Description("Model reference")),
@@ -364,7 +364,7 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 	), t.unload)
 
 	s.AddTool(mcp.NewTool(ToolDeleteModel,
-		tooldesc.Describe("Delete a downloaded model and, by default, its kagent ModelConfig.",
+		tooldescmcpgo.Describe("Delete a downloaded model and, by default, its kagent ModelConfig.",
 			"lmstudio answers unsupported (LM Studio removes models only with `lms rm` on the host): check list_backends' delete capability, and use unwire_model there to drop only the ModelConfig."),
 		mcp.WithString(argModel, mcp.Required(), mcp.Description("Model reference")),
 		backendArg("holding the model; without it the model is resolved across backends"),
@@ -378,7 +378,7 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 	), t.deleteModel)
 
 	s.AddTool(mcp.NewTool(ToolWireModel,
-		tooldesc.Describe("Create or refresh the kagent ModelConfig for a downloaded model so agents can use it.",
+		tooldescmcpgo.Describe("Create or refresh the kagent ModelConfig for a downloaded model so agents can use it.",
 			"The backend decides how the ModelConfig authenticates (a kserve model on the models Gateway forwards the caller's token, a keyless in-cluster endpoint gets kagent's placeholder key) "+
 				"unless apiKeyPassthrough or apiKeySecret says otherwise; the two are mutually exclusive. "+
 				"A ModelConfig Flux applies from git is never written live: gitops_owned names the Flux object."),
@@ -396,7 +396,7 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 	), t.wire)
 
 	s.AddTool(mcp.NewTool(ToolUnwireModel,
-		tooldesc.Describe("Delete the kagent ModelConfig model-manager created for a model, and its placeholder Secret; the model stays.",
+		tooldescmcpgo.Describe("Delete the kagent ModelConfig model-manager created for a model, and its placeholder Secret; the model stays.",
 			"Also removes a leftover without an instance label (written before model-manager recorded its creator) once no Agent, AgentTemplate or Harness references it; "+
 				"referenced, it answers conflict naming them. A ModelConfig Flux applies from git is never deleted live: gitops_owned names the Flux object."),
 		mcp.WithString(argModel, mcp.Required(), mcp.Description("Model reference")),
@@ -410,20 +410,20 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 	), t.unwire)
 
 	s.AddTool(mcp.NewTool(ToolListJobs,
-		tooldesc.Describe("List your pull and load tasks, newest first, with backend, phase and progress.",
+		tooldescmcpgo.Describe("List your pull and load tasks, newest first, with backend, phase and progress.",
 			"Tasks are bound to the validated user, client and actor. Kubernetes tasks require current access to their backing resource."),
 		backendArg("to list jobs of"),
 		readOnly(),
 	), t.listJobs)
 
 	s.AddTool(mcp.NewTool(ToolGetJob,
-		tooldesc.Describe("Get one of your tasks: backend, phase, progress, error, and the ModelConfig created on success.", "Other callers' task IDs return not_found; Kubernetes resource access is checked on every request."),
+		tooldescmcpgo.Describe("Get one of your tasks: backend, phase, progress, error, and the ModelConfig created on success.", "Other callers' task IDs return not_found; Kubernetes resource access is checked on every request."),
 		mcp.WithString(argJobID, mcp.Required(), mcp.Description("Job id from pull_model")),
 		readOnly(),
 	), t.getJob)
 
 	s.AddTool(mcp.NewTool(ToolCancelJob,
-		tooldesc.Describe("Cancel your pull or load task; a KServe download or serving resource continues independently.", "KServe cancellation stops this task's tracking and follow-up wiring. Stop shared Kubernetes work through its resource API with the required RBAC permissions; unload_model stops serving."),
+		tooldescmcpgo.Describe("Cancel your pull or load task; a KServe download or serving resource continues independently.", "KServe cancellation stops this task's tracking and follow-up wiring. Stop shared Kubernetes work through its resource API with the required RBAC permissions; unload_model stops serving."),
 		mcp.WithString(argJobID, mcp.Required(), mcp.Description("Job id")),
 		dryRunArg("the job it would cancel"),
 		mcp.WithReadOnlyHintAnnotation(false),
@@ -433,7 +433,7 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 	), t.cancelJob)
 
 	s.AddTool(mcp.NewTool(ToolStopDownload,
-		tooldesc.Describe("Stop a running kserve download for everyone: delete its download Job as you.",
+		tooldescmcpgo.Describe("Stop a running kserve download for everyone: delete its download Job as you.",
 			"Every task observing the download fails with download stopped; cancel_job only detaches your own task. "+
 				"Your Kubernetes RBAC decides (delete on batch/jobs in the serving namespace); without downstream OAuth it answers unsupported. "+
 				"Partial files stay in the cache for the next pull_model."),

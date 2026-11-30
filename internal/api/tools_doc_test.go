@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/giantswarm/mcp-toolkit/tooldesc"
+	tooldescmcpgo "github.com/giantswarm/mcp-toolkit/tooldesc/mcpgo"
 	"github.com/giantswarm/mcp-toolkit/tooldesc/tooldesctest"
 	"github.com/mark3labs/mcp-go/mcp"
 	mcpserver "github.com/mark3labs/mcp-go/server"
@@ -26,16 +27,16 @@ var docsServer = sync.OnceValue(func() *mcpserver.MCPServer {
 // input schema as a model reads them — equal to the registered tools.
 // TOOLS_DOC_UPDATE=1 rewrites the file (`make tools-doc`).
 func TestToolsDocIsCurrent(t *testing.T) {
-	tooldesctest.AssertServerDoc(t, docsServer(),
-		"# The tools\n\nGenerated from the registered tools (`make tools-doc`); through muster every tool is `x_<server>_<name>`. "+
-			"Every configuration registers all of them; `"+ToolAddBackend+"` and `"+ToolRemoveBackend+"` refuse without Kubernetes access.",
-		"../../docs/tools.md")
+	page, err := tooldescmcpgo.RenderServerDoc(docsServer(), "# The tools\n\nGenerated from the registered tools (`make tools-doc`); through muster every tool is `x_<server>_<name>`. "+
+		"Every configuration registers all of them; `"+ToolAddBackend+"` and `"+ToolRemoveBackend+"` refuse without Kubernetes access.")
+	require.NoError(t, err)
+	tooldesctest.AssertDocFile(t, "../../docs/tools.md", page)
 }
 
 // TestToolDescriptionBudgets holds the registered descriptions to the
 // budget of giantswarm/giantswarm#38592.
 func TestToolDescriptionBudgets(t *testing.T) {
-	require.NoError(t, tooldesc.CheckServer(docsServer(), tooldesc.DefaultBudget))
+	require.NoError(t, tooldescmcpgo.CheckServer(docsServer(), tooldesc.DefaultBudget))
 }
 
 // TestReadOnlyToolsAreNotDestructive: a read-only tool says so in full, or
