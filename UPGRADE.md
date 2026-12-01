@@ -1,0 +1,99 @@
+# Upgrade notes
+
+What an operator has to do or decide when upgrading, newest first. The
+release notes on GitHub list every change; this file covers the actions.
+
+A section is headed with the version that ships it (`## 1.26.0 — <title>`).
+A pull request that adds notes heads them `## Next — <title>`; the release
+renames each `Next` to its version.
+
+## Next — allowed hosts and trusted origins
+
+- **Browser and proxy access.** `/mcp` refuses cross-origin browser requests and,
+  on a loopback listener, a foreign `Host`. A proxy in the same pod that keeps the
+  public host needs `mcp.allowedHosts`; a web application on another origin
+  needs `mcp.allowedOrigins`. Unset, nothing changes.
+- **Tool approval on the muster MCPServer.** The chart renders
+  `muster.mcpServer.approval` as `spec.approval`, every tool `Allow`, the same
+  effect as before. Set `muster.mcpServer.approval: null` to render none; `{}`
+  does not clear it, Helm merges it into the default.
+
+## 1.25.0 — chart values on mcp-oauth's layout
+
+The chart takes mcp-oauth's value names for MCP servers (`oauth.resourceServer`,
+`oauth.authorizationServer`). The old names keep working, deprecated, throughout
+1.x (since 1.25.2); an installation that sets only old names renders the same
+issuer, client, CA and audiences. The install notes list each old name a
+release sets. The flags and variables the chart sets have the same mapping; see
+[the OAuth configuration guide](docs/sdk-upgrade.md#oauth-configuration).
+
+| Old | New |
+|---|---|
+| `oauth.baseURL` | `oauth.authorizationServer.issuer` |
+| `oauth.provider` | `oauth.authorizationServer.upstream.type` |
+| `oauth.dex.issuerURL` | `oauth.authorizationServer.upstream.issuer` |
+| `oauth.dex.clientID`, `oauth.google.clientID` | `oauth.authorizationServer.upstream.client.id` |
+| `oauth.dex.clientSecret`, `oauth.google.clientSecret`, `oauth.existingSecret` | `oauth.authorizationServer.upstream.client.secretKeyRef` |
+| `oauth.dex.caSecret` | `oauth.authorizationServer.upstream.certificateAuthority.secretKeyRef` |
+| `oauth.trustedAudiences` | the `audiences` of an `oauth.resourceServer.trustedIssuers` entry |
+| `oauth.sso.allowPrivateIPJWKSHosts` | the `allowPrivateIPJWKSHosts` of an `oauth.resourceServer.trustedIssuers` entry |
+| `oauth.allowPublicClientRegistration` | nothing: MCP clients register with client ID metadata documents |
+| `oauth.dex.allowPrivateURLs`, `oauth.sso.allowPrivateIPs` | nothing: they have no effect |
+
+- **Trusted issuers and a private Dex.** The entry the chart builds for Dex
+  lists the issuer host in `allowPrivateIPJWKSHosts`. An entry you write in
+  `oauth.resourceServer.trustedIssuers` is used as written: list a private JWKS
+  host in it, or every forwarded token is refused with 401.
+- **No authorization server of its own.** With
+  `oauth.authorizationServer.enabled: false` the chart needs a trusted issuer and
+  `oauth.resourceServer.authorizationServers`, and fails to render without them.
+  `oauth.authorizationServer.issuer` stays set: it is the server's public URL.
+- **Binary configuration.** Outside the chart, set
+  `OAUTH_INITIAL_ACCESS_TOKEN_FILE` instead of
+  `OAUTH_REGISTRATION_ACCESS_TOKEN_FILE`; the old name is a deprecated fallback.
+
+## 1.24.0 — OAuth through `OAUTH_*` variables
+
+Nothing to do for chart users. Outside the chart, model-manager reads
+mcp-oauth's `OAUTH_*` variables. The earlier flags and variables
+(`--oauth-base-url`, `--oauth-provider`, `--dex-*`, `--google-*`, and their
+`MODEL_MANAGER_OAUTH_*`, `DEX_*`, `GOOGLE_*` and `SSO_*` variables) keep
+working throughout 1.x, log a warning naming the replacement, and lose to an
+`OAUTH_*` variable. `OAUTH_PROVIDER=github` is refused at startup.
+
+## 1.23.0 — network policy on, private tasks, limits
+
+- **NetworkPolicy is on by default.** API ingress allows Muster and agentgateway
+  pods in the same namespace; metrics ingress allows kube-system Alloy pods
+  labelled `app.kubernetes.io/instance=alloy-metrics`. Another data plane or
+  collector goes in `networkPolicy.gatewayPeers` or
+  `networkPolicy.metricsPeers`. A backend on a port other than 443 and 6443,
+  such as an Ollama, Lemonade or LM Studio endpoint, needs its address in
+  `networkPolicy.egressCIDRs`.
+- **Limits.** Tool calls stop after 30 seconds and return at most 128 KiB; set
+  `MODEL_MANAGER_TOOL_TIMEOUT` and `MODEL_MANAGER_MAX_RESPONSE_BYTES` to change
+  them. REST requests above 1 MiB get 413.
+- **Shutdown.** The process takes up to 25 seconds to stop. Keep the pod's
+  termination grace period above it.
+
+See [the MCP policy and access upgrade guide](docs/sdk-upgrade.md) for
+recovery.
+
+## 1.22.0 — private JWKS hosts
+
+`oauth.sso.allowPrivateIPs` has no effect: the issuer host of the configured
+Dex may resolve to a private address without it. A JWKS on another private
+host goes in `oauth.sso.allowPrivateIPJWKSHosts`. A token exchange endpoint
+given as a private IP address is refused; use a hostname.
+
+## 1.21.0 — GitHub App pin removed
+
+Remove `github.authorizationServer`: the values schema refuses it.
+`github.enabled` needs `github.tokenExchange.tokenEndpoint`, or the chart fails
+to render.
+
+## 1.20.2 — obsolete private-URL settings
+
+`oauth.dex.allowPrivateURLs: true` fails chart rendering and startup in 1.20.2
+only; 1.20.3 accepts it again as a no-op that logs a warning. Remove it. A Dex
+on a private address needs no setting.

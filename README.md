@@ -1069,6 +1069,8 @@ traces: HTTP server spans, an `mcp.<method>` span per MCP request and a
 `tool.<name>` span per tool call, configured by the standard `OTEL_*`
 variables the chart renders from `observability.otel.*`).
 
+Upgrading: see [UPGRADE.md](UPGRADE.md) for what each release asks of an operator.
+
 ## Development
 
 See [docs/development.md](docs/development.md).
