@@ -585,6 +585,20 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
+                "allowedHosts": {
+                    "type": "array",
+                    "description": "Host header values the MCP endpoint is reached by (`MCP_ALLOWED_HOSTS`), for a proxy in the same pod that forwards to it and keeps the public host. Once set, every request's Host must be listed or loopback.",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "allowedOrigins": {
+                    "type": "array",
+                    "description": "Browser origins (`https://host[:port]`) trusted to call the MCP endpoint besides its own (`MCP_ALLOWED_ORIGINS`), for a web application on another origin.",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "enabled": {
                     "type": "boolean",
                     "description": "Serve the MCP streamable-HTTP endpoint alongside the REST API."

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/giantswarm/mcp-toolkit/httpx"
+
 	"github.com/mark3labs/mcp-go/client"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/stretchr/testify/assert"
@@ -147,4 +149,41 @@ func TestMCPNativeStatelessCompatibilityAndOrigin(t *testing.T) {
 		require.NoError(t, response.Body.Close())
 		require.Equal(t, http.StatusForbidden, response.StatusCode)
 	}
+}
+
+// A proxy in the same pod forwards to the loopback listener with the public
+// Host: refused until it is an allowed host, by the origin check and by
+// mcp-go's DNS rebinding check alike. A trusted browser origin is served.
+func TestMCPOriginPolicy(t *testing.T) {
+	const publicHost = "model-manager.example.test"
+	initialize := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}`
+	svc := service.New(nil, jobs.NewManager(jobs.WithAnonymousAccess(true)), nil, nil, service.Config{}, nil)
+	post := func(t *testing.T, origins httpx.OriginPolicy, host, origin string) int {
+		t.Helper()
+		server, err := New(Config{MCPEnabled: true, Origins: origins}, svc, api.NewMCPServer(svc, buildinfo.Info{Version: "test"}), nil)
+		require.NoError(t, err)
+		listener := httptest.NewServer(server.Handler())
+		defer listener.Close()
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, listener.URL+"/mcp", strings.NewReader(initialize))
+		require.NoError(t, err)
+		request.Host = host
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Accept", "application/json, text/event-stream")
+		if origin != "" {
+			request.Header.Set("Origin", origin)
+		}
+		response, err := listener.Client().Do(request)
+		require.NoError(t, err)
+		require.NoError(t, response.Body.Close())
+		return response.StatusCode
+	}
+
+	assert.Equal(t, http.StatusForbidden, post(t, httpx.OriginPolicy{}, publicHost, ""))
+	assert.Equal(t, http.StatusOK, post(t, httpx.OriginPolicy{AllowedHosts: []string{publicHost}}, publicHost, ""))
+	trusted := httpx.OriginPolicy{TrustedOrigins: []string{"https://portal.example.test"}}
+	assert.Equal(t, http.StatusOK, post(t, trusted, "localhost", "https://portal.example.test"))
+	assert.Equal(t, http.StatusForbidden, post(t, trusted, "localhost", "https://attacker.example.test"))
+
+	_, err := New(Config{MCPEnabled: true, Origins: httpx.OriginPolicy{TrustedOrigins: []string{"portal.example.test"}}}, svc, api.NewMCPServer(svc, buildinfo.Info{Version: "test"}), nil)
+	require.Error(t, err)
 }

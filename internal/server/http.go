@@ -24,6 +24,10 @@ type Config struct {
 	Addr       string
 	MCPEnabled bool
 	MCPPath    string
+	// Origins names the hosts a proxy forwards to the MCP endpoint and the
+	// browser origins it trusts (httpx.OriginPolicyFromEnv); the hosts also
+	// go to mcp-go's own DNS rebinding check.
+	Origins httpx.OriginPolicy
 	// ShutdownContext returns the application's shared dependency deadline.
 	ShutdownContext func() context.Context
 	// OAuth, when set, makes the server an OAuth 2.1 resource server: the MCP
@@ -84,8 +88,13 @@ func New(cfg Config, svc *service.Service, mcpSrv *mcpserver.MCPServer, log *slo
 	if cfg.MCPEnabled && mcpSrv != nil {
 		// mcp-go reads a POST body whole before validating it
 		// (CVE-2026-108859): the bound keeps that read to what the REST API accepts.
-		mcpHandler := mcpserver.NewStreamableHTTPServer(mcpSrv, mcpserver.WithEndpointPath(cfg.MCPPath), mcpserver.WithStateLess(true))
-		mux.Handle(cfg.MCPPath, httpx.ProtectOrigin(http.MaxBytesHandler(s.guard(mcpHandler), maxMCPBodyBytes)))
+		mcpHandler := mcpserver.NewStreamableHTTPServer(mcpSrv, mcpserver.WithEndpointPath(cfg.MCPPath), mcpserver.WithStateLess(true),
+			mcpserver.WithAllowedHosts(cfg.Origins.AllowedHosts...))
+		protected, err := httpx.ProtectOriginWith(http.MaxBytesHandler(s.guard(mcpHandler), maxMCPBodyBytes), cfg.Origins)
+		if err != nil {
+			return nil, fmt.Errorf("%s / %s: %w", httpx.EnvAllowedHosts, httpx.EnvAllowedOrigins, err)
+		}
+		mux.Handle(cfg.MCPPath, protected)
 	}
 
 	s.http = &http.Server{
