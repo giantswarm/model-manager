@@ -307,6 +307,14 @@ spec:
               value: "k8s.namespace.name=$(POD_NAMESPACE),k8s.pod.name=$(K8S_POD_NAME),k8s.node.name=$(K8S_NODE_NAME){{ with .resourceAttributes }},{{ . }}{{ end }}"
             {{- end }}
             {{- end }}
+            {{- with .Values.mcp.allowedHosts }}
+            - name: MCP_ALLOWED_HOSTS
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- with .Values.mcp.allowedOrigins }}
+            - name: MCP_ALLOWED_ORIGINS
+              value: {{ join "," . | quote }}
+            {{- end }}
             {{- if .Values.observability.metrics.enabled }}
             - name: OTEL_METRICS_EXPORTER
               value: prometheus

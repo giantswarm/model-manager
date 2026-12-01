@@ -1,0 +1,32 @@
+suite: mcp allowed hosts and origins
+templates:
+  - templates/deployment.yaml
+tests:
+  - it: renders neither variable by default
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MCP_ALLOWED_HOSTS
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MCP_ALLOWED_ORIGINS
+          any: true
+
+  - it: joins the lists into MCP_ALLOWED_HOSTS and MCP_ALLOWED_ORIGINS
+    set:
+      mcp.allowedHosts: [model-manager.example.com, model-manager.ns.svc]
+      mcp.allowedOrigins: ["https://portal.example.com"]
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MCP_ALLOWED_HOSTS
+            value: model-manager.example.com,model-manager.ns.svc
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MCP_ALLOWED_ORIGINS
+            value: https://portal.example.com
