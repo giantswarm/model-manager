@@ -8,7 +8,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/giantswarm/mcp-toolkit/logging"
+	"github.com/giantswarm/mcp-toolkit/telemetry/logging"
 	"github.com/spf13/cobra"
 
 	"github.com/giantswarm/model-manager/internal/buildinfo"
