@@ -170,10 +170,10 @@ mcp:
   # -- Host header values the MCP endpoint is reached by (`MCP_ALLOWED_HOSTS`),
   # for a proxy in the same pod that forwards to it and keeps the public host.
   # Once set, every request's Host must be listed or loopback.
-  allowedHosts: [] # @schema item: string
+  allowedHosts: []  # @schema item: string
   # -- Browser origins (`https://host[:port]`) trusted to call the MCP endpoint
   # besides its own (`MCP_ALLOWED_ORIGINS`), for a web application on another origin.
-  allowedOrigins: [] # @schema item: string
+  allowedOrigins: []  # @schema item: string
 
 oauth:
   # -- Make model-manager an OAuth 2.1 resource server (mcp-oauth): the MCP
