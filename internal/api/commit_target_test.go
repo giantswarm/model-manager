@@ -91,7 +91,7 @@ func fluxServer(t *testing.T, flux *unstructured.Unstructured) (*mcpserver.MCPSe
 	client := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
 		modelConfigGVR: "ModelConfigList",
 		{Group: wiring.LegacyKagentGroup, Version: "v1alpha3", Resource: wiring.ModelConfigResource}: "ModelConfigList",
-		{Version: "v1", Resource: "secrets"}:                    "SecretList",
+		{Version: "v1", Resource: "secrets"}:                         "SecretList",
 		modelConfigGVR.GroupVersion().WithResource("agents"):         "AgentList",
 		modelConfigGVR.GroupVersion().WithResource("agenttemplates"): "AgentTemplateList",
 		modelConfigGVR.GroupVersion().WithResource("harnesses"):      "HarnessList",
@@ -148,7 +148,8 @@ func TestAModelConfigsFluxLabelsCountOnlyWhenItsKustomizationListsIt(t *testing.
 		// empty for a pull request in giantswarm/lab-gitops; apply how they
 		// answer in mode apply, empty for a live write.
 		commit, apply string
-		// cause is in the refusal of mode apply.
+		// cause is in the refusal of mode apply (a forbidden read is answered
+		// without its message, as every forbidden is).
 		cause string
 	}{
 		{name: "listed in its Kustomization's inventory", labels: "flux", listed: true, apply: "gitops_owned: ", cause: "applied from git by Kustomization flux-giantswarm/flux"},
@@ -156,7 +157,7 @@ func TestAModelConfigsFluxLabelsCountOnlyWhenItsKustomizationListsIt(t *testing.
 		{name: "its Kustomization does not list it", labels: "flux", commit: "conflict: "},
 		{name: "its Kustomization is gone", labels: "gone", commit: "conflict: "},
 		{name: "its Kustomization has recorded no inventory yet", labels: "pending", commit: "invalid_request: ", apply: "gitops_owned: ", cause: "has recorded no inventory"},
-		{name: "the caller may not read its Kustomization", labels: "flux", listed: true, unreadable: true, commit: "forbidden: ", apply: "forbidden: ", cause: "Kustomization flux-giantswarm/flux"},
+		{name: "the caller may not read its Kustomization", labels: "flux", listed: true, unreadable: true, commit: "forbidden: ", apply: "forbidden: "},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			listed := []string{kagentNamespaceID}
