@@ -1022,16 +1022,24 @@ caller who may not read the Kustomization or its GitRepository gets
 `forbidden`, which names it. A kserve
 backend on a remote target splits the commit: the serving object
 lands on the target, its ModelConfig in the kagent namespace of
-model-manager's own cluster. The serving namespace's provenance is read on the
-target as the caller; the Flux objects are read on model-manager's cluster,
-where Flux applies to the target through `spec.kubeConfig`. An owning
-Kustomization must apply through one; its labels are followed without an
-inventory check there. For a namespace a HelmRelease renders
-there, the location is the one Kustomization in the HelmRelease's namespace
-that applies through the same kubeconfig Secret; none or several are refused.
-The ModelConfig follows the kagent namespace's provenance, and an explicit
-`repository`/`branch`/`path` names the serving object's location only, taken
-as named. Each
+model-manager's own cluster. The serving namespace is read on the target as
+the caller; the Flux objects are read on model-manager's cluster, where Flux
+applies to the target through `spec.kubeConfig`. The target's kubeconfig
+Secret is `<cluster>-kubeconfig` in the namespace `org-<organization>`, from
+the backend document's `target`; a target without `organization` finds no
+target there. A Kustomization's labels count on the target only when that
+Kustomization lives in the Secret's namespace, applies through that Secret
+(`spec.kubeConfig.secretRef`) and lists the object, or the Namespace, in its
+inventory; labels that name one applying to model-manager's own cluster,
+through a ConfigMap or through another Secret find none, as do labels it does
+not list. For a namespace a HelmRelease renders there, which its labels
+alone name, the HelmRelease must apply through the target's Secret, and the
+location is the one Kustomization in its namespace that applies through the
+same Secret; another Secret, none or several such Kustomizations find none.
+The ModelConfig follows the kagent namespace's provenance, and
+`repository`/`branch`/`path` name the serving object's location only, by
+the same rule: taken only where model-manager finds none on the target,
+otherwise that target or `conflict`. Each
 repository gets its own pull request, and the answer's `commit.also` lists the
 further locations. The files go under `<path>/model-manager/`, one per object, with the
 directory's `kustomization.yaml` and the parent's entry

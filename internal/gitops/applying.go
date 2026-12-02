@@ -13,6 +13,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/dynamic"
 
 	"github.com/giantswarm/model-manager/internal/backend"
@@ -32,8 +33,47 @@ import (
 // long as the labels say. dyn reads the Kustomization on the cluster obj
 // lives on.
 func Applying(ctx context.Context, dyn dynamic.Interface, obj *unstructured.Unstructured) (*Owner, error) {
-	r, err := resolve(ctx, dyn, obj)
+	r, err := resolve(ctx, localReader(dyn), obj)
 	return r.owner, err
+}
+
+// reader reads the Flux provenance of the objects on one cluster: flux is
+// the caller's client of the cluster Flux runs on (model-manager's own),
+// which reads the Kustomizations, GitRepositories and HelmReleases; objects
+// the caller's client of the objects' cluster, which reads their Namespace;
+// resolver gitops-commit's Flux resolver for that cluster. kubeConfig is the
+// Secret through which Flux applies to a remote cluster, nil for
+// model-manager's own.
+type reader struct {
+	flux, objects dynamic.Interface
+	resolver      *fluxtarget.Flux
+	kubeConfig    *types.NamespacedName
+}
+
+// localReader reads the objects on the cluster dyn reaches, where Flux runs.
+func localReader(dyn dynamic.Interface) reader {
+	return reader{flux: dyn, objects: dyn, resolver: fluxtarget.NewFlux(dyn)}
+}
+
+// remoteReader reads the objects on the cluster objects reaches, to which
+// Flux, on the cluster flux reaches, applies through the Secret kubeConfig.
+func remoteReader(flux, objects dynamic.Interface, kubeConfig types.NamespacedName) reader {
+	return reader{flux: flux, objects: objects, resolver: fluxtarget.NewFluxRemote(flux, objects, kubeConfig), kubeConfig: &kubeConfig}
+}
+
+// appliesHere reports whether the Flux object obj, a Kustomization or a
+// HelmRelease, applies to the reader's cluster: to model-manager's own when
+// it has no spec.kubeConfig; to a remote one when it lives in the Secret's
+// namespace and its spec.kubeConfig.secretRef names the Secret, with no
+// configMapRef. These are the resolver's rules.
+func (r reader) appliesHere(obj *unstructured.Unstructured) bool {
+	kubeConfig, _, _ := unstructured.NestedMap(obj.Object, "spec", "kubeConfig")
+	if r.kubeConfig == nil {
+		return len(kubeConfig) == 0
+	}
+	secret, _, _ := unstructured.NestedString(kubeConfig, "secretRef", "name")
+	configMap, _, _ := unstructured.NestedString(kubeConfig, "configMapRef", "name")
+	return obj.GetNamespace() == r.kubeConfig.Namespace && secret == r.kubeConfig.Name && configMap == ""
 }
 
 // resolved is the Flux resolver's answer for an object: its owner, as
@@ -51,19 +91,19 @@ type resolved struct {
 	notApplied error
 }
 
-// resolve asks gitops-commit's Flux resolver, reading with dyn, about obj's
-// Kustomization labels. An error is a read of the Kustomization that failed.
-func resolve(ctx context.Context, dyn dynamic.Interface, obj *unstructured.Unstructured) (resolved, error) {
+// resolve asks r's Flux resolver about obj's Kustomization labels. An error
+// is a read of the Kustomization that failed.
+func resolve(ctx context.Context, r reader, obj *unstructured.Unstructured) (resolved, error) {
 	owner := OwnerOf(obj.GetLabels())
 	if owner == nil || owner.Kind != KindKustomization {
 		return resolved{owner: owner}, nil
 	}
-	t, err := fluxtarget.NewFlux(dyn).ForObject(ctx, obj)
+	t, err := r.resolver.ForObject(ctx, obj)
 	switch {
 	case err == nil:
 		return resolved{owner: owner, target: t}, nil
 	case errors.Is(err, fluxtarget.ErrUnconfirmed):
-		gone, readErr := kustomizationGone(ctx, dyn, owner)
+		gone, readErr := kustomizationGone(ctx, r.flux, owner)
 		if readErr != nil {
 			return resolved{}, fmt.Errorf("read the Flux provenance of %s %s/%s: %w", obj.GetKind(), obj.GetNamespace(), obj.GetName(), readErr)
 		}
@@ -128,51 +168,33 @@ func refused(err error, gvr schema.GroupVersionResource) bool {
 	return details != nil && details.Group == gvr.Group && details.Kind == gvr.Resource
 }
 
-// Kept is the Kustomization that left obj behind: its labels name it, its
-// inventory does not list obj (Applying answers nil), and it does not prune
-// (spec.prune false), which Kept reads. The file was removed from git, and
+// kept is the Kustomization that left obj behind on r's cluster: its labels
+// name it, it applies to that cluster (appliesHere), r's resolver confirms no
+// owner because its inventory does not list obj, and it does not prune
+// (spec.prune false), which kept reads. The file was removed from git, and
 // Flux will not delete obj: only a live removal takes it away. nil for any
-// other object, one git still declares included. The resolver does not
-// confirm an object through a Kustomization that applies to another cluster
-// (spec.kubeConfig), so Kept reads that inventory itself, as the remote
-// commit path follows the labels. dyn reads the Kustomization, on the
-// cluster Flux runs on.
-func Kept(ctx context.Context, dyn dynamic.Interface, obj *unstructured.Unstructured) (*Owner, error) {
+// other object: one git still declares, and one whose labels name a
+// Kustomization that applies to another cluster, which never applied it.
+func kept(ctx context.Context, r reader, obj *unstructured.Unstructured) (*Owner, error) {
 	owner := OwnerOf(obj.GetLabels())
 	if owner == nil || owner.Kind != KindKustomization || owner.Namespace == "" {
 		return nil, nil
 	}
-	r, err := resolve(ctx, dyn, obj)
-	if err != nil || r.owner != nil {
+	res, err := resolve(ctx, r, obj)
+	if err != nil || res.owner != nil {
 		return nil, err
 	}
-	ks, err := dyn.Resource(KustomizationGVR).Namespace(owner.Namespace).Get(ctx, owner.Name, metav1.GetOptions{})
+	ks, err := r.flux.Resource(KustomizationGVR).Namespace(owner.Namespace).Get(ctx, owner.Name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read %s for whether it prunes %s %s/%s: %w", owner, obj.GetKind(), obj.GetNamespace(), obj.GetName(), err)
 	}
-	if prune, _, _ := unstructured.NestedBool(ks.Object, "spec", "prune"); prune {
-		return nil, nil
-	}
-	if kubeConfigSecret(ks) != "" && !dropped(ks, obj) {
+	if prune, _, _ := unstructured.NestedBool(ks.Object, "spec", "prune"); prune || !r.appliesHere(ks) {
 		return nil, nil
 	}
 	return owner, nil
-}
-
-// dropped reports whether the Kustomization ks has recorded an inventory that
-// does not list obj: an entry's id is kustomize-controller's
-// namespace_name_group_kind, the group empty for the core API.
-func dropped(ks, obj *unstructured.Unstructured) bool {
-	entries, recorded, _ := unstructured.NestedSlice(ks.Object, "status", "inventory", "entries")
-	gvk := obj.GroupVersionKind()
-	id := strings.Join([]string{obj.GetNamespace(), obj.GetName(), gvk.Group, gvk.Kind}, "_")
-	return recorded && !slices.ContainsFunc(entries, func(e any) bool {
-		entry, _ := e.(map[string]any)
-		return entry["id"] == id
-	})
 }
 
 // Refuse is ErrGitOpsOwned for an object Flux applies from git, or may still

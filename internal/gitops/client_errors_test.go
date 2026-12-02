@@ -20,7 +20,7 @@ func TestCommitClientSelectionErrors(t *testing.T) {
 			selectClient := func(context.Context) (dynamic.Interface, error) { return nil, selectionError }
 			request := Request{Namespace: "kagent", Write: []*unstructured.Unstructured{modelConfig("model")}, Verb: "wire", Subject: "model"}
 			if remote {
-				request.Cluster = &Cluster{Name: "workload", Dynamic: selectClient}
+				request.Cluster = &Cluster{Name: "workload", KubeConfig: &wcKubeConfig, Dynamic: selectClient}
 			} else {
 				committer.dyn = selectClient
 			}

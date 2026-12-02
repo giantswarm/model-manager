@@ -750,7 +750,7 @@ func TestARemoteRemovalNamesOnlyAKustomizationOfTheTargetThatLeftItBehind(t *tes
 		text         string
 	}{
 		{name: "a Kustomization through the target's Secret dropped it", labels: "wc-models", flux: nonPruning("wc-models", map[string]any{"secretRef": map[string]any{"name": "wc-kubeconfig"}}, "model-serving_other__Secret"),
-			text: "Flux does not prune org-lab/wc-models"},
+			text: "Flux does not prune Kustomization org-lab/wc-models"},
 		{name: "a Kustomization through a ConfigMap lists it", labels: "wc-config", flux: nonPruning("wc-config", map[string]any{"configMapRef": map[string]any{"name": "wc-kubeconfig"}}, servingID), text: "written live"},
 		{name: "a Kustomization through another Secret dropped it", labels: "other-wc", flux: nonPruning("other-wc", map[string]any{"secretRef": map[string]any{"name": "other-kubeconfig"}}, "model-serving_other__Secret"), text: "written live"},
 	} {
