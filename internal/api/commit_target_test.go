@@ -433,22 +433,30 @@ func wcKustomization(t *testing.T, name, secret string, ids ...string) *unstruct
 // Labels that name a Kustomization applying through another Secret or to
 // model-manager's own cluster, or one that does not list the object, open no
 // pull request, not even where they lead and git carries the file: the object
-// was written live. A target that names no organization finds no target.
+// was written live. They find no target of the object's own, so a target the
+// caller names is taken; where the Kustomization lists the object, another one
+// is refused. A target that names no organization finds no target.
 func TestUnloadModelOnARemoteTargetCommitsWhereTheTargetsKustomizationListsIt(t *testing.T) {
 	const servingID = "model-serving_tiny_serving.kserve.io_LLMInferenceService"
+	elsewhere := map[string]any{"repository": elsewhereRepo.String(), "branch": "main", "path": "other"}
 	for _, tc := range []struct {
 		name, labels string
 		// listed: the Kustomization wc-models lists the serving object.
 		listed       bool
 		organization string
-		// refusal is the answer's code and text, empty for a plan in
-		// wc-models' directory.
-		refusal, text string
+		target       map[string]any
+		// refusal is the answer's code and text, empty for a plan in repo
+		// and dir, applied by kustomization.
+		refusal, text            string
+		repo, dir, kustomization string
 	}{
-		{name: "a Kustomization through the target's Secret lists it", labels: "wc-models", listed: true, organization: "lab"},
+		{name: "a Kustomization through the target's Secret lists it", labels: "wc-models", listed: true, organization: "lab", repo: labFleet.String(), dir: "clusters/wc/wc-models/model-manager", kustomization: "org-lab/wc-models"},
 		{name: "forged labels name a Kustomization through another Secret", labels: "other-wc", organization: "lab", refusal: "conflict: ", text: "written live"},
 		{name: "forged labels name a Kustomization that applies to model-manager's own cluster", labels: "mc-apps", organization: "lab", refusal: "conflict: ", text: "written live"},
 		{name: "its Kustomization does not list it", labels: "wc-models", organization: "lab", refusal: "conflict: ", text: "written live"},
+		{name: "its Kustomization does not list it, to a target the caller names", labels: "wc-models", organization: "lab", target: elsewhere, repo: elsewhereRepo.String(), dir: "other/model-manager"},
+		{name: "a Kustomization through the target's Secret lists it, to another target the caller names", labels: "wc-models", listed: true, organization: "lab", target: elsewhere, refusal: "conflict: ",
+			text: `repository giantswarm/lab-fleet, branch main, path "clusters/wc/wc-models", which the Flux Kustomization org-lab/wc-models applies`},
 		{name: "the target names no organization", labels: "wc-models", listed: true, refusal: "invalid_request: ", text: "pass repository, branch and path"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -494,7 +502,9 @@ func TestUnloadModelOnARemoteTargetCommitsWhereTheTargetsKustomizationListsIt(t 
 			}
 			fake.AddBranch(labFleet, "main", files)
 
-			text, isErr := callTool(t, srv, ToolUnloadModel, map[string]any{"model": "tiny", "mode": "commit", "dryRun": true})
+			args := map[string]any{"model": "tiny", "mode": "commit", "dryRun": true}
+			maps.Copy(args, tc.target)
+			text, isErr := callTool(t, srv, ToolUnloadModel, args)
 			assert.Empty(t, fake.PullRequests())
 			if tc.refusal != "" {
 				require.True(t, isErr, text)
@@ -507,9 +517,9 @@ func TestUnloadModelOnARemoteTargetCommitsWhereTheTargetsKustomizationListsIt(t 
 				Commit gitops.Result `json:"commit"`
 			}
 			require.NoError(t, json.Unmarshal([]byte(text), &plan))
-			assert.Equal(t, labFleet.String(), plan.Commit.Repository)
-			assert.Equal(t, "clusters/wc/wc-models/model-manager", plan.Commit.Directory)
-			assert.Equal(t, "org-lab/wc-models", plan.Commit.Kustomization)
+			assert.Equal(t, tc.repo, plan.Commit.Repository)
+			assert.Equal(t, tc.dir, plan.Commit.Directory)
+			assert.Equal(t, tc.kustomization, plan.Commit.Kustomization)
 			assert.Equal(t, "wc", plan.Commit.Cluster)
 		})
 	}

@@ -511,10 +511,12 @@ func (p Part) on() string {
 // finds one, the caller's target must be that same directory of that
 // repository and branch, and the answer is the found target, with its
 // Kustomization and prune; another is refused (namedConflict), so a caller
-// never moves the files of what a Kustomization applies to another target. A
-// read that failed, and a source that gives no commit target, are errors
-// whether the caller names a target or not. The caller's target is checked
-// before anything is read.
+// never moves the files of what a Kustomization applies to another target.
+// Labels of the part's existing object that their Kustomization does not
+// apply find none too: a removal of that object follows its namespace only
+// without a caller's target. A read that failed, and a source that gives no
+// commit target, are errors whether the caller names a target or not. The
+// caller's target is checked before anything is read.
 func (c *Committer) locate(ctx context.Context, part Part, target Target) (location, error) {
 	labelled := part.labelled()
 	if labelled != nil && labelled.Kind == KindHelmRelease {
@@ -531,7 +533,7 @@ func (c *Committer) locate(ctx context.Context, part Part, target Target) (locat
 	switch {
 	case target.Empty():
 		return found, err
-	case foundNone(err):
+	case foundNone(err), err == nil && existing.notApplied != nil:
 		// An owner whose labels are unconfirmed still holds the write to its
 		// file: a second file would break the Kustomization's build.
 		named.owner = existing.owner
