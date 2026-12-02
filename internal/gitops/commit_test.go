@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -39,13 +40,16 @@ func obj(apiVersion, kind, ns, name string, labels map[string]any, spec map[stri
 }
 
 // cluster holds the kagent namespace applied by the Kustomization flux,
-// which builds ./platform from the GitRepository of lab-gitops.
+// which builds ./platform from the GitRepository of lab-gitops and lists the
+// Namespace in its inventory.
 func cluster(extra ...runtime.Object) dynamic.Interface {
+	flux := obj("kustomize.toolkit.fluxcd.io/v1", "Kustomization", "flux-giantswarm", "flux", nil, map[string]any{
+		"path": "./platform", "prune": true, "sourceRef": map[string]any{"kind": "GitRepository", "name": "lab-gitops"},
+	})
+	flux.Object["status"] = inventory("_kagent__Namespace")
 	objs := append([]runtime.Object{
 		obj("v1", "Namespace", "", "kagent", map[string]any{LabelKustomizeName: "flux", LabelKustomizeNamespace: "flux-giantswarm"}, nil),
-		obj("kustomize.toolkit.fluxcd.io/v1", "Kustomization", "flux-giantswarm", "flux", nil, map[string]any{
-			"path": "./platform", "prune": true, "sourceRef": map[string]any{"kind": "GitRepository", "name": "lab-gitops"},
-		}),
+		flux,
 		obj("source.toolkit.fluxcd.io/v1", "GitRepository", "flux-giantswarm", "lab-gitops", nil, map[string]any{
 			"url": "https://github.com/giantswarm/lab-gitops", "ref": map[string]any{"branch": "main"},
 		}),
@@ -295,11 +299,37 @@ func TestCommitRemovesTheFiles(t *testing.T) {
 	assert.NotContains(t, files, "platform/model-manager/kustomization.yaml", "the directory goes with its last file")
 }
 
+// inventory is a Kustomization's status that records ids as applied
+// (namespace_name_group_kind).
+func inventory(ids ...string) map[string]any {
+	entries := make([]any, 0, len(ids))
+	for _, id := range ids {
+		entries = append(entries, map[string]any{"id": id, "v": "v1"})
+	}
+	return map[string]any{"inventory": map[string]any{"entries": entries}}
+}
+
+// modelConfigID is how an inventory names modelConfig(name).
+func modelConfigID(name string) string { return "kagent_" + name + "_kagent.dev_ModelConfig" }
+
+// applied is modelConfig(name) as it exists on the cluster, labelled as
+// applied by the Kustomization flux-giantswarm/ks.
+func applied(name, ks string) *unstructured.Unstructured {
+	mc := modelConfig(name)
+	mc.SetLabels(map[string]string{LabelKustomizeName: ks, LabelKustomizeNamespace: "flux-giantswarm"})
+	return mc
+}
+
 func TestCommitRefusesAnObjectFluxAppliesFromAnotherFile(t *testing.T) {
 	fake := commit.NewFake()
 	fake.AddBranch(repo, "main", map[string][]byte{"platform/models.yaml": []byte("kind: ModelConfig\n")})
-	owner := &Owner{Kind: KindKustomization, Namespace: "flux-giantswarm", Name: "flux"}
-	_, err := committer(cluster(), fake).Commit(asPerson(), Request{Namespace: "kagent", Write: []*unstructured.Unstructured{modelConfig("x")}, Owner: owner, Verb: "wire", Subject: "x"})
+	dyn := cluster()
+	ks, err := dyn.Resource(KustomizationGVR).Namespace("flux-giantswarm").Get(context.Background(), "flux", metav1.GetOptions{})
+	require.NoError(t, err)
+	ks.Object["status"] = inventory("_kagent__Namespace", modelConfigID("x"))
+	_, err = dyn.Resource(KustomizationGVR).Namespace("flux-giantswarm").Update(context.Background(), ks, metav1.UpdateOptions{})
+	require.NoError(t, err)
+	_, err = committer(dyn, fake).Commit(asPerson(), Request{Namespace: "kagent", Write: []*unstructured.Unstructured{modelConfig("x")}, Existing: applied("x", "flux"), Verb: "wire", Subject: "x"})
 	require.ErrorIs(t, err, backend.ErrConflict)
 	assert.Contains(t, err.Error(), "change it in the file it is written in")
 }
@@ -325,8 +355,8 @@ func TestCommitTargets(t *testing.T) {
 	_, err = c.Commit(asPerson(), req)
 	require.ErrorIs(t, err, backend.ErrInvalid)
 
-	helm := &Owner{Kind: KindHelmRelease, Namespace: "giantswarm", Name: "agent-platform"}
-	_, err = c.Commit(asPerson(), Request{Namespace: "kagent", Write: req.Write, Owner: helm, Verb: "wire", Subject: "x"})
+	rendered := obj("kagent.dev/v1alpha3", "ModelConfig", "kagent", "x", map[string]any{LabelHelmName: "agent-platform", LabelHelmNamespace: "giantswarm"}, nil)
+	_, err = c.Commit(asPerson(), Request{Namespace: "kagent", Write: req.Write, Existing: rendered, Verb: "wire", Subject: "x"})
 	require.ErrorIs(t, err, backend.ErrConflict)
 	assert.True(t, strings.Contains(err.Error(), "release's values"))
 }
@@ -335,10 +365,10 @@ func TestCommitRefusesAKustomizationThatMovesTheNamespace(t *testing.T) {
 	ks := obj("kustomize.toolkit.fluxcd.io/v1", "Kustomization", "flux-giantswarm", "other", nil, map[string]any{
 		"path": "./x", "targetNamespace": "default", "sourceRef": map[string]any{"kind": "GitRepository", "name": "lab-gitops"},
 	})
+	ks.Object["status"] = inventory(modelConfigID("x"))
 	fake := commit.NewFake()
 	fake.AddBranch(repo, "main", map[string][]byte{})
-	owner := &Owner{Kind: KindKustomization, Namespace: "flux-giantswarm", Name: "other"}
-	_, err := committer(cluster(ks), fake).Commit(asPerson(), Request{Namespace: "kagent", Write: []*unstructured.Unstructured{modelConfig("x")}, Owner: owner, Verb: "wire", Subject: "x", DryRun: true})
+	_, err := committer(cluster(ks), fake).Commit(asPerson(), Request{Namespace: "kagent", Write: []*unstructured.Unstructured{modelConfig("x")}, Existing: applied("x", "other"), Verb: "wire", Subject: "x", DryRun: true})
 	require.ErrorIs(t, err, backend.ErrInvalid)
 	assert.Contains(t, err.Error(), "targetNamespace default")
 }

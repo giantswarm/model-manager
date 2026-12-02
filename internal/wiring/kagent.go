@@ -119,9 +119,9 @@ type ModelConfigRef struct {
 	// Managed is true when model-manager created the ModelConfig; others
 	// (the portal's, hand-written ones) are reported but never modified.
 	Managed bool `json:"managed"`
-	// GitOps is the Flux object that applies the ModelConfig from git; a
-	// ModelConfig with one is changed only in git (mode commit), whatever
-	// Managed says.
+	// GitOps is the Flux object that applies the ModelConfig from git, held
+	// to its Kustomization's inventory (gitops.Applying); a ModelConfig with
+	// one is changed only in git (mode commit), whatever Managed says.
 	GitOps *gitops.Owner `json:"gitops,omitempty"`
 	// ProviderModel is spec.model — the name the provider serves the model
 	// under (kserve: the LLMInferenceService name); Model is the backend's
@@ -559,12 +559,15 @@ func servedVersion(dc discovery.DiscoveryInterface, g metav1.APIGroup, want stri
 // written live). Replaces names an older ModelConfig of the same model the
 // write removes (the backend-chosen name converging, Ensure). Left is the
 // ModelConfig a removal leaves because this instance did not create it.
+// Existing is the ModelConfig as it exists whose provenance GitOps reports
+// (nil: a fresh create), from which mode commit finds the file it changes.
 type Rendered struct {
 	Name     string
 	Objects  []*unstructured.Unstructured
 	GitOps   *gitops.Owner
 	Replaces string
 	Left     *NotOwnedError
+	Existing *unstructured.Unstructured
 }
 
 // ModelConfig is the rendered ModelConfig, nil for a removal with nothing to
@@ -597,6 +600,7 @@ func (k *Kagent) render(ctx context.Context, model string, ep backend.AgentEndpo
 		if r.GitOps, err = gitops.Applying(ctx, client, obj); err != nil {
 			return nil, err
 		}
+		r.Existing = obj
 	}
 	return r, nil
 }
@@ -857,7 +861,7 @@ func (k *Kagent) removal(ctx context.Context, b backend.Name, model string, scop
 			return &Rendered{Name: obj.GetName(), Left: left}, nil
 		}
 	}
-	r := &Rendered{Name: obj.GetName(), Objects: []*unstructured.Unstructured{obj}, GitOps: owner}
+	r := &Rendered{Name: obj.GetName(), Objects: []*unstructured.Unstructured{obj}, GitOps: owner, Existing: obj}
 	sec, err := client.Resource(secretGVR).Namespace(k.namespace).Get(ctx, placeholderSecretName(obj.GetName()), metav1.GetOptions{})
 	switch {
 	case err == nil && sec.GetLabels()[ManagedByLabel] == ManagedByValue:

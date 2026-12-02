@@ -1,0 +1,250 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"testing"
+
+	"github.com/giantswarm/gitops-commit/commit"
+	mcpserver "github.com/mark3labs/mcp-go/server"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/dynamic"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
+	k8stesting "k8s.io/client-go/testing"
+
+	"github.com/giantswarm/model-manager/internal/backend"
+	"github.com/giantswarm/model-manager/internal/buildinfo"
+	"github.com/giantswarm/model-manager/internal/gitops"
+	"github.com/giantswarm/model-manager/internal/jobs"
+	"github.com/giantswarm/model-manager/internal/service"
+	"github.com/giantswarm/model-manager/internal/wiring"
+)
+
+var (
+	labGitops      = commit.Repository{Owner: "giantswarm", Name: "lab-gitops"}
+	elsewhereRepo  = commit.Repository{Owner: "giantswarm", Name: "elsewhere"}
+	modelConfigGVR = schema.GroupVersionResource{Group: wiring.KagentGroup, Version: "v1alpha3", Resource: wiring.ModelConfigResource}
+)
+
+// The inventory ids Flux records (namespace_name_group_kind) for the kagent
+// Namespace and for the ModelConfig wire_model writes for qwen3:0.6b.
+const (
+	kagentNamespaceID = "_kagent__Namespace"
+	modelConfigID     = "kagent_qwen3-0-6b_" + wiring.KagentGroup + "_ModelConfig"
+)
+
+// fluxKustomization is the Kustomization flux-giantswarm/name, which applies
+// ./name of the GitRepository repo, with prune, and lists ids in its
+// inventory.
+func fluxKustomization(name, repo string, ids ...string) *unstructured.Unstructured {
+	entries := make([]any, 0, len(ids))
+	for _, id := range ids {
+		entries = append(entries, map[string]any{"id": id, "v": "v1"})
+	}
+	return &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "kustomize.toolkit.fluxcd.io/v1", "kind": "Kustomization",
+		"metadata": map[string]any{"name": name, "namespace": "flux-giantswarm"},
+		"spec":     map[string]any{"path": "./" + name, "prune": true, "sourceRef": map[string]any{"kind": "GitRepository", "name": repo}},
+		"status":   map[string]any{"inventory": map[string]any{"entries": entries}},
+	}}
+}
+
+func gitRepository(repo commit.Repository) *unstructured.Unstructured {
+	return &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "source.toolkit.fluxcd.io/v1", "kind": "GitRepository",
+		"metadata": map[string]any{"name": repo.Name, "namespace": "flux-giantswarm"},
+		"spec":     map[string]any{"url": "https://github.com/" + repo.String(), "ref": map[string]any{"branch": "main"}},
+	}}
+}
+
+// fluxServer is the MCP server of a model-manager whose wirer (kagent) and
+// commit mode read client: the kagent namespace, whose labels name the
+// Kustomization flux-giantswarm/flux (flux, which applies ./flux of
+// giantswarm/lab-gitops), and the Kustomization flux-giantswarm/other, which
+// applies ./other of giantswarm/elsewhere and lists none of kagent's
+// objects. The caller holds a GitHub grant whose remote is fake;
+// giantswarm/elsewhere carries the ModelConfig's file in model-manager's
+// directory.
+func fluxServer(t *testing.T, flux *unstructured.Unstructured) (*mcpserver.MCPServer, *commit.Fake, *dynamicfake.FakeDynamicClient) {
+	t.Helper()
+	objs := []runtime.Object{
+		&unstructured.Unstructured{Object: map[string]any{
+			"apiVersion": "v1", "kind": "Namespace",
+			"metadata": map[string]any{"name": "kagent", "labels": map[string]any{gitops.LabelKustomizeName: "flux", gitops.LabelKustomizeNamespace: "flux-giantswarm"}},
+		}},
+		flux,
+		fluxKustomization("other", elsewhereRepo.Name, "kagent_unrelated__Secret"),
+		gitRepository(labGitops),
+		gitRepository(elsewhereRepo),
+	}
+	client := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
+		modelConfigGVR: "ModelConfigList",
+		{Group: wiring.LegacyKagentGroup, Version: "v1alpha3", Resource: wiring.ModelConfigResource}: "ModelConfigList",
+		{Version: "v1", Resource: "secrets"}:                    "SecretList",
+		modelConfigGVR.GroupVersion().WithResource("agents"):         "AgentList",
+		modelConfigGVR.GroupVersion().WithResource("agenttemplates"): "AgentTemplateList",
+		modelConfigGVR.GroupVersion().WithResource("harnesses"):      "HarnessList",
+	}, objs...)
+	fake := commit.NewFake()
+	fake.AddBranch(labGitops, "main", map[string][]byte{"flux/kustomization.yaml": []byte("resources: []\n")})
+	fake.AddBranch(elsewhereRepo, "main", map[string][]byte{
+		"other/kustomization.yaml":               []byte("resources:\n- model-manager\n"),
+		"other/model-manager/kustomization.yaml": []byte("resources:\n- qwen3-0-6b.yaml\n"),
+		"other/model-manager/qwen3-0-6b.yaml":    []byte("kind: ModelConfig\n"),
+	})
+	fb := newFakeBackend()
+	fb.models["qwen3:0.6b"] = backend.Model{Name: "qwen3:0.6b"}
+	wirer := wiring.NewKagent(client, nil, "kagent", wiring.DefaultAPIVersion, "", "kagent-model-manager")
+	svc := service.New([]backend.Backend{fb}, jobs.NewManager(jobs.WithAnonymousAccess(true)), wirer, &service.WiringInfo{Namespace: "kagent"}, service.Config{}, nil).
+		WithCommitter(gitops.NewCommitter(func(string) (gitops.Remote, error) { return gitops.FakeRemote{Fake: fake}, nil }, func(context.Context) (dynamic.Interface, error) { return client, nil }).
+			WithGitHubUser("model-manager", func(context.Context) (*gitops.GitHubUserAccessToken, error) {
+				return &gitops.GitHubUserAccessToken{Login: "jane", Token: "ghu_x"}, nil
+			}))
+	return NewMCPServer(svc, buildinfo.Info{Version: "test"}), fake, client
+}
+
+// labelModelConfig gives the ModelConfig kagent/qwen3-0-6b the Flux labels
+// of the Kustomization flux-giantswarm/name.
+func labelModelConfig(t *testing.T, client dynamic.Interface, name string) {
+	t.Helper()
+	res := client.Resource(modelConfigGVR).Namespace("kagent")
+	mc, err := res.Get(t.Context(), "qwen3-0-6b", metav1.GetOptions{})
+	require.NoError(t, err)
+	labels := mc.GetLabels()
+	labels[gitops.LabelKustomizeName], labels[gitops.LabelKustomizeNamespace] = name, "flux-giantswarm"
+	mc.SetLabels(labels)
+	_, err = res.Update(t.Context(), mc, metav1.UpdateOptions{})
+	require.NoError(t, err)
+}
+
+// A ModelConfig's Flux labels count, as applied from git and as its commit
+// target, only when the Kustomization they name lists it in its inventory.
+// Labels that name another Kustomization (forged), or whose Kustomization
+// does not list the ModelConfig, are written and removed live in mode apply,
+// and mode commit opens no pull request, not even where the labels lead and
+// git carries the file. Labels that cannot be confirmed, because the
+// Kustomization is gone or the caller may not read it, refuse the live write
+// and name the cause.
+func TestAModelConfigsFluxLabelsCountOnlyWhenItsKustomizationListsIt(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// labels is the Kustomization of flux-giantswarm the ModelConfig's
+		// labels name; listed: flux lists it; unreadable: the caller may not
+		// read Kustomizations.
+		labels             string
+		listed, unreadable bool
+		// commit is how wire_model and unwire_model answer in mode commit,
+		// empty for a pull request in giantswarm/lab-gitops; apply how they
+		// answer in mode apply, empty for a live write.
+		commit, apply string
+		// cause is in the refusal of mode apply.
+		cause string
+	}{
+		{name: "listed in its Kustomization's inventory", labels: "flux", listed: true, apply: "gitops_owned: ", cause: "applied from git by Kustomization flux-giantswarm/flux"},
+		{name: "forged labels name another Kustomization", labels: "other", commit: "conflict: "},
+		{name: "its Kustomization does not list it", labels: "flux", commit: "conflict: "},
+		{name: "its Kustomization is gone", labels: "gone", commit: "invalid_request: ", apply: "gitops_owned: ", cause: "Kustomization flux-giantswarm/gone, which does not exist"},
+		{name: "the caller may not read its Kustomization", labels: "flux", listed: true, unreadable: true, commit: "forbidden: ", apply: "forbidden: ", cause: "Kustomization flux-giantswarm/flux"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			listed := []string{kagentNamespaceID}
+			if tc.listed {
+				listed = append(listed, modelConfigID)
+			}
+			srv, fake, client := fluxServer(t, fluxKustomization("flux", labGitops.Name, listed...))
+			text, isErr := callTool(t, srv, ToolWireModel, map[string]any{"model": "qwen3:0.6b"})
+			require.False(t, isErr, text)
+			labelModelConfig(t, client, tc.labels)
+			if tc.listed {
+				fake.AddBranch(labGitops, "main", map[string][]byte{
+					"flux/kustomization.yaml":               []byte("resources:\n- model-manager\n"),
+					"flux/model-manager/kustomization.yaml": []byte("resources:\n- qwen3-0-6b.yaml\n"),
+					"flux/model-manager/qwen3-0-6b.yaml":    []byte("kind: ModelConfig\n"),
+				})
+			}
+			if tc.unreadable {
+				client.PrependReactor("get", "kustomizations", func(k8stesting.Action) (bool, runtime.Object, error) {
+					return true, nil, apierrors.NewForbidden(gitops.KustomizationGVR.GroupResource(), "flux", errors.New("RBAC: access denied"))
+				})
+			}
+
+			for _, tool := range []string{ToolWireModel, ToolUnwireModel} {
+				text, isErr := callTool(t, srv, tool, map[string]any{"model": "qwen3:0.6b", "mode": "commit"})
+				if tc.commit == "" {
+					require.False(t, isErr, "%s: %s", tool, text)
+					continue
+				}
+				require.True(t, isErr, "%s: %s", tool, text)
+				assert.Contains(t, text, tc.commit, tool)
+			}
+			for _, pr := range fake.PullRequests() {
+				assert.Equal(t, labGitops, pr.Repository, "a pull request goes where the listing Kustomization's files live, never where the labels alone lead")
+			}
+			if tc.commit == "" {
+				assert.Len(t, fake.PullRequests(), 2, "wire_model and unwire_model each open one")
+			} else {
+				assert.Empty(t, fake.PullRequests())
+			}
+
+			wired, wireErr := callTool(t, srv, ToolWireModel, map[string]any{"model": "qwen3:0.6b"})
+			unwired, unwireErr := callTool(t, srv, ToolUnwireModel, map[string]any{"model": "qwen3:0.6b"})
+			_, getErr := client.Resource(modelConfigGVR).Namespace("kagent").Get(t.Context(), "qwen3-0-6b", metav1.GetOptions{})
+			if tc.apply == "" {
+				require.False(t, wireErr, wired)
+				require.False(t, unwireErr, unwired)
+				assert.True(t, apierrors.IsNotFound(getErr), "the ModelConfig is removed live: %v", getErr)
+				return
+			}
+			for _, text := range []string{wired, unwired} {
+				assert.Contains(t, text, tc.apply)
+				assert.Contains(t, text, tc.cause)
+			}
+			require.NoError(t, getErr, "nothing is removed live")
+		})
+	}
+}
+
+// A new ModelConfig's commit target is the directory of the Kustomization
+// that lists the kagent Namespace in its inventory. A Namespace whose labels
+// name a Kustomization that does not list it, or one that moves its objects
+// to another namespace (spec.targetNamespace), gives no target.
+func TestANewModelConfigGoesWhereTheKustomizationListingItsNamespaceBuilds(t *testing.T) {
+	moving := fluxKustomization("flux", labGitops.Name, kagentNamespaceID)
+	require.NoError(t, unstructured.SetNestedField(moving.Object, "default", "spec", "targetNamespace"))
+	for _, tc := range []struct {
+		name    string
+		flux    *unstructured.Unstructured
+		refusal string
+	}{
+		{name: "its Kustomization lists the Namespace", flux: fluxKustomization("flux", labGitops.Name, kagentNamespaceID)},
+		{name: "its Kustomization does not list the Namespace", flux: fluxKustomization("flux", labGitops.Name), refusal: "pass repository, branch and path"},
+		{name: "its Kustomization moves objects to another namespace", flux: moving, refusal: "spec.targetNamespace default"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, fake, _ := fluxServer(t, tc.flux)
+			text, isErr := callTool(t, srv, ToolWireModel, map[string]any{"model": "qwen3:0.6b", "mode": "commit", "dryRun": true})
+			if tc.refusal != "" {
+				require.True(t, isErr, text)
+				assert.Contains(t, text, "invalid_request: ")
+				assert.Contains(t, text, tc.refusal)
+				return
+			}
+			require.False(t, isErr, text)
+			var plan struct {
+				Commit gitops.Result `json:"commit"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(text), &plan))
+			assert.Equal(t, labGitops.String(), plan.Commit.Repository)
+			assert.Equal(t, "flux/model-manager", plan.Commit.Directory)
+			assert.Equal(t, "flux-giantswarm/flux", plan.Commit.Kustomization)
+			assert.Empty(t, fake.PullRequests())
+		})
+	}
+}

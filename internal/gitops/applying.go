@@ -2,9 +2,13 @@ package gitops
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
+	"github.com/giantswarm/gitops-commit/provenance"
+	fluxtarget "github.com/giantswarm/gitops-commit/target"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -14,75 +18,115 @@ import (
 )
 
 // Applying is the Flux object that applies obj now, nil when none does. The
-// labels name it (OwnerOf); a Kustomization is held to its inventory
-// (status.inventory, what it applied last): an object the Kustomization no
-// longer lists — its file removed from git while the Kustomization does not
-// prune (spec.prune false), which leaves the object on the cluster with its
-// labels — is applied by nothing, and nothing reverts a live change to it. So
-// is one whose Kustomization is gone. A Kustomization that has recorded no
-// inventory yet has not said what it applies: the labels stand. A HelmRelease
-// renders obj for as long as the labels say. dyn reads the Kustomization on
-// the cluster obj lives on.
+// labels name it (OwnerOf). A Kustomization's labels count only when it lists
+// obj in its inventory (status.inventory, what it applied last; gitops-commit's
+// target.Flux): labels it does not list are applied by nothing, and nothing
+// reverts a live change. They are forged, or left behind: the object's file
+// was removed from git while the Kustomization does not prune (spec.prune
+// false), which leaves the object on the cluster with its labels. Labels the
+// Kustomization cannot confirm still stand, and the owner says why
+// (Unconfirmed): the Kustomization is gone or has recorded no inventory yet,
+// and Flux may still apply obj. A HelmRelease renders obj for as long as the
+// labels say. dyn reads the Kustomization on the cluster obj lives on.
 func Applying(ctx context.Context, dyn dynamic.Interface, obj *unstructured.Unstructured) (*Owner, error) {
-	owner := OwnerOf(obj.GetLabels())
-	if owner == nil || owner.Kind != KindKustomization {
-		return owner, nil
-	}
-	ks, err := labelling(ctx, dyn, owner, obj)
-	if ks == nil || err != nil {
-		return nil, err
-	}
-	if lists, recorded := inventoried(ks, obj); !recorded || lists {
-		return owner, nil
-	}
-	return nil, nil
+	r, err := resolve(ctx, dyn, obj)
+	return r.owner, err
 }
 
-// Kept is the Kustomization that left obj behind: its labels name it, it does
-// not prune (spec.prune false) and its recorded inventory no longer lists obj.
-// The file was removed from git, and Flux will not delete obj: only a live
-// removal takes it away. nil for any other object, one git still declares
-// included. dyn reads the Kustomization, on the cluster Flux runs on.
+// resolved is the Flux resolver's answer for an object: its owner, as
+// Applying reports it, and, for a Kustomization that lists the object, the
+// commit target.
+type resolved struct {
+	owner  *Owner
+	target fluxtarget.Target
+	// noTarget is why owner gives no commit target: its labels are
+	// unconfirmed, or the Kustomization's source is no GitHub branch or could
+	// not be read. nil with a target, and for an object owner is nil for.
+	noTarget error
+	// notApplied is the resolver's answer for Kustomization labels that do
+	// not count (owner nil): why the Kustomization does not apply the object.
+	notApplied error
+}
+
+// resolve asks gitops-commit's Flux resolver, reading with dyn, about obj's
+// Kustomization labels. An error is a read of the Kustomization that failed.
+func resolve(ctx context.Context, dyn dynamic.Interface, obj *unstructured.Unstructured) (resolved, error) {
+	owner := OwnerOf(obj.GetLabels())
+	if owner == nil || owner.Kind != KindKustomization {
+		return resolved{owner: owner}, nil
+	}
+	t, err := fluxtarget.NewFlux(dyn).ForObject(ctx, obj)
+	switch {
+	case err == nil:
+		return resolved{owner: owner, target: t}, nil
+	case errors.Is(err, fluxtarget.ErrUnconfirmed):
+		owner.Unconfirmed = strings.TrimPrefix(err.Error(), fluxtarget.ErrUnconfirmed.Error()+": ")
+		return resolved{owner: owner, noTarget: err}, nil
+	case errors.Is(err, fluxtarget.ErrNotApplied):
+		return resolved{notApplied: err}, nil
+	case afterInventory(err):
+		return resolved{owner: owner, noTarget: err}, nil
+	default:
+		return resolved{}, fmt.Errorf("read the Flux provenance of %s %s/%s: %w", obj.GetKind(), obj.GetNamespace(), obj.GetName(), err)
+	}
+}
+
+// sourceErrors are provenance's answers for a Kustomization whose source
+// gives no commit target: its GitRepository is gone, it is not a
+// GitRepository, it follows no branch, it is not on GitHub, or the path
+// leaves the repository.
+var sourceErrors = []error{provenance.ErrNotFound, provenance.ErrNotGit, provenance.ErrNoBranch, provenance.ErrNotGitHub, provenance.ErrInvalidPath, provenance.ErrUnknownObject}
+
+// afterInventory reports whether err, an error of the resolver that is no
+// answer about the labels, came after the inventory listed the object: the
+// Kustomization's source gives no commit target, or the API server answered
+// the read of its GitRepository. The object is applied from git then. Any
+// other error, the read of the Kustomization or a failure on the way, leaves
+// the labels undecided.
+func afterInventory(err error) bool {
+	if slices.ContainsFunc(sourceErrors, func(sentinel error) bool { return errors.Is(err, sentinel) }) {
+		return true
+	}
+	var status apierrors.APIStatus
+	if !errors.As(err, &status) {
+		return false
+	}
+	details := status.Status().Details
+	return details != nil && details.Group == GitRepositoryGVR.Group && details.Kind == GitRepositoryGVR.Resource
+}
+
+// Kept is the Kustomization that left obj behind: its labels name it, its
+// inventory does not list obj (Applying answers nil), and it does not prune
+// (spec.prune false), which Kept reads. The file was removed from git, and
+// Flux will not delete obj: only a live removal takes it away. nil for any
+// other object, one git still declares included, and for a Kustomization that
+// applies to another cluster (spec.kubeConfig), whose inventory the resolver
+// does not read. dyn reads the Kustomization, on the cluster Flux runs on.
 func Kept(ctx context.Context, dyn dynamic.Interface, obj *unstructured.Unstructured) (*Owner, error) {
 	owner := OwnerOf(obj.GetLabels())
-	if owner == nil || owner.Kind != KindKustomization {
+	if owner == nil || owner.Kind != KindKustomization || owner.Namespace == "" {
 		return nil, nil
 	}
-	ks, err := labelling(ctx, dyn, owner, obj)
-	if ks == nil || err != nil {
+	r, err := resolve(ctx, dyn, obj)
+	if err != nil || r.owner != nil {
 		return nil, err
 	}
-	if prune, _, _ := unstructured.NestedBool(ks.Object, "spec", "prune"); prune {
-		return nil, nil
-	}
-	if lists, recorded := inventoried(ks, obj); !recorded || lists {
-		return nil, nil
-	}
-	return owner, nil
-}
-
-// labelling reads the Kustomization owner that obj's labels name; nil when it
-// is gone.
-func labelling(ctx context.Context, dyn dynamic.Interface, owner *Owner, obj *unstructured.Unstructured) (*unstructured.Unstructured, error) {
 	ks, err := dyn.Resource(KustomizationGVR).Namespace(owner.Namespace).Get(ctx, owner.Name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("read %s for whether it still applies %s %s/%s: %w", owner, obj.GetKind(), obj.GetNamespace(), obj.GetName(), err)
+		return nil, fmt.Errorf("read %s for whether it prunes %s %s/%s: %w", owner, obj.GetKind(), obj.GetNamespace(), obj.GetName(), err)
 	}
-	return ks, nil
+	if prune, _, _ := unstructured.NestedBool(ks.Object, "spec", "prune"); prune || kubeConfigSecret(ks) != "" {
+		return nil, nil
+	}
+	return owner, nil
 }
 
-// inventoried reports whether the Kustomization ks has recorded an inventory
-// and whether it lists obj.
-func inventoried(ks, obj *unstructured.Unstructured) (lists, recorded bool) {
-	entries, recorded, _ := unstructured.NestedSlice(ks.Object, "status", "inventory", "entries")
-	return recorded && inventoryLists(entries, obj), recorded
-}
-
-// Refuse is ErrGitOpsOwned for an object Flux applies from git (Applying),
-// nil for one written live or left behind by its Kustomization.
+// Refuse is ErrGitOpsOwned for an object Flux applies from git, or may still
+// apply (Applying), nil for one written live or left behind by its
+// Kustomization.
 func Refuse(ctx context.Context, dyn dynamic.Interface, obj *unstructured.Unstructured) error {
 	owner, err := Applying(ctx, dyn, obj)
 	if err != nil {
@@ -92,23 +136,4 @@ func Refuse(ctx context.Context, dyn dynamic.Interface, obj *unstructured.Unstru
 		return nil
 	}
 	return fmt.Errorf("%w: %s", backend.ErrGitOpsOwned, Refusal(obj.GetKind(), obj.GetNamespace(), obj.GetName(), owner))
-}
-
-// inventoryLists reports whether the inventory entries name obj: an entry's
-// id is kustomize-controller's namespace_name_group_kind, the group empty
-// for the core API.
-func inventoryLists(entries []any, obj *unstructured.Unstructured) bool {
-	id := inventoryID(obj)
-	for _, e := range entries {
-		entry, _ := e.(map[string]any)
-		if entry["id"] == id {
-			return true
-		}
-	}
-	return false
-}
-
-func inventoryID(obj *unstructured.Unstructured) string {
-	gvk := obj.GroupVersionKind()
-	return strings.Join([]string{obj.GetNamespace(), obj.GetName(), gvk.Group, gvk.Kind}, "_")
 }

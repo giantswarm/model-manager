@@ -360,8 +360,11 @@ func splitForTarget(req *gitops.Request, b backend.Backend, serving, wiring []*u
 	req.Cluster = &gitops.Cluster{Name: t.Cluster, Dynamic: client.TargetDynamic}
 	req.Write, req.Remove = put(serving)
 	if len(wiring) > 0 {
-		part := gitops.Part{Namespace: wiring[0].GetNamespace(), Owner: gitops.OwnerOf(wiring[0].GetLabels())}
+		part := gitops.Part{Namespace: wiring[0].GetNamespace()}
 		part.Write, part.Remove = put(wiring)
+		if remove {
+			part.Existing = wiring[0] // the ModelConfig as it exists
+		}
 		req.Also = []gitops.Part{part}
 	}
 	return nil
@@ -384,7 +387,7 @@ func (s *Service) CommitUnload(ctx context.Context, name, ref string, target git
 	}
 	serving := plan.objects[0]
 	req := gitops.Request{
-		Namespace: serving.GetNamespace(), Owner: gitops.OwnerOf(serving.GetLabels()), Target: target,
+		Namespace: serving.GetNamespace(), Existing: serving, Target: target,
 		Verb: "unserve", Subject: serving.GetName(), Tool: "unload_model", DryRun: dryRun,
 		Summary: fmt.Sprintf("Stops serving the model `%s`: removes %s `%s/%s` and its ModelConfig", plan.Model, serving.GetKind(), serving.GetNamespace(), serving.GetName()),
 	}

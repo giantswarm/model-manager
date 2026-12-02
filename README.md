@@ -91,11 +91,17 @@ or delete is applied by Flux from git — it carries
 `kustomize.toolkit.fluxcd.io/name` or `helm.toolkit.fluxcd.io/name`, whatever
 its `app.kubernetes.io/managed-by` says — and a live change would be reverted
 on the next reconciliation; the message names the Flux object. Nothing was
-written. A Kustomization is held to its `status.inventory`: an object it no
-longer lists — its file removed from git while the Kustomization does not
-prune, which leaves the object on the cluster with its labels — or whose
-Kustomization is gone is applied by nothing, and the unload and unwire paths
-remove it live. A ModelConfig reports the owner that applies it as `gitops`
+written. A Kustomization is held to its `status.inventory`
+([gitops-commit](https://github.com/giantswarm/gitops-commit)'s `target`
+package): whoever may write an object may set its labels, so an object the
+Kustomization does not list — labels that name another Kustomization, or a
+file removed from git while the Kustomization does not prune, which leaves
+the object on the cluster with its labels — is applied by nothing, and the
+write, unload and unwire paths change or remove it live. Labels the
+Kustomization cannot confirm still refuse a live write, and the answer names
+the cause: the Kustomization is gone or has recorded no inventory yet (the
+owner then carries `unconfirmed`), or the caller may not read it
+(`forbidden`). A ModelConfig reports the owner that applies it as `gitops`
 (`list_model_configs`, the inventory held the same way: a leftover reports
 none), and the wiring
 reconciler and the unload, unwire and delete paths leave such a ModelConfig
@@ -983,16 +989,25 @@ weights are no GitOps objects): `mode: commit` answers `unsupported`, as it
 does for a load or unload on ollama, lemonade or lmstudio. Instead of writing the
 ModelConfig live, model-manager opens a pull request as the signed-in person
 in the GitOps repository that owns the kagent namespace. The repository
-follows from Flux provenance: the ModelConfig's own Kustomization when Flux
-applies it, else the namespace's (through the HelmRelease that renders it,
-where a chart creates the namespace), then the Kustomization's GitRepository
-and `spec.path`. Where there is none, `repository`, `branch` and `path` name
-it. A kserve backend on a remote target splits the commit: the serving object
+follows from Flux provenance, found by
+[gitops-commit](https://github.com/giantswarm/gitops-commit)'s `target`
+package: the ModelConfig's own Kustomization when its inventory lists the
+ModelConfig, else the Kustomization whose inventory lists the namespace
+(through the HelmRelease that renders it, where a chart creates the
+namespace), then the Kustomization's GitRepository and `spec.path`. Labels
+alone do not choose the repository: a write over an object whose labels its
+Kustomization does not list is refused (`conflict`: use mode apply), labels
+the Kustomization cannot confirm (it is gone or has recorded no inventory
+yet) and a namespace its Kustomization does not list give no target, and a
+namespace whose Kustomization sets another `spec.targetNamespace` is refused.
+Where there is none, `repository`, `branch` and `path` name it. A kserve
+backend on a remote target splits the commit: the serving object
 lands on the target, its ModelConfig in the kagent namespace of
 model-manager's own cluster. The serving namespace's provenance is read on the
 target as the caller; the Flux objects are read on model-manager's cluster,
 where Flux applies to the target through `spec.kubeConfig`. An owning
-Kustomization must apply through one. For a namespace a HelmRelease renders
+Kustomization must apply through one; its labels are followed without an
+inventory check there. For a namespace a HelmRelease renders
 there, the location is the one Kustomization in the HelmRelease's namespace
 that applies through the same kubeconfig Secret; none or several are refused.
 The ModelConfig follows the kagent namespace's provenance, and an explicit
@@ -1010,8 +1025,10 @@ and its author. Refused: an object Flux applies from a file outside
 `model-manager/` (change it where it is written), one a HelmRelease renders,
 a removal of an object that was written live, a removal of an object git no
 longer holds that a Kustomization with `prune: false` left behind (the answer
-names the Kustomization and offers `mode: apply`, which removes it live), and
-a Kustomization whose `targetNamespace` would move the objects.
+names the Kustomization and offers `mode: apply`, which removes it live), a
+removal of an object git does not hold whose labels name a Kustomization that
+cannot confirm them (neither mode removes it while they do), and a
+Kustomization whose `targetNamespace` would move the objects.
 
 Commit mode needs the person's GitHub authority, offered with the chart's
 `github.enabled`. With `github.tokenExchange`, the MCPServer forwards the
