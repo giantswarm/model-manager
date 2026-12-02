@@ -77,6 +77,30 @@ func TestStopRefusesAServingObjectFluxApplies(t *testing.T) {
 	assert.Contains(t, plan.Refusal.Error(), "Kustomization flux-giantswarm/models")
 }
 
+// A serving object whose Kustomization applies it from a source that is not
+// git is refused naming that source: mode commit would refuse it too.
+func TestStopNamesASourceThatIsNotGit(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	appliedFromGit(t, f, []string{ns(t, f) + "_tiny_serving.kserve.io_LLMInferenceService"})
+	res := f.dyn.Resource(gitops.KustomizationGVR).Namespace("flux-giantswarm")
+	ks, err := res.Get(ctx, "models", metav1.GetOptions{})
+	require.NoError(t, err)
+	require.NoError(t, unstructured.SetNestedStringMap(ks.Object, map[string]string{"kind": "OCIRepository", "name": "models"}, "spec", "sourceRef"))
+	_, err = res.Update(ctx, ks, metav1.UpdateOptions{})
+	require.NoError(t, err)
+	const source = "is applied by the Flux Kustomization flux-giantswarm/models from the OCIRepository flux-giantswarm/models, which is not a git source: a live write would be undone on the next reconciliation. Change it in that source"
+
+	_, err = f.b.Stop(ctx, "tiny")
+	require.ErrorIs(t, err, backend.ErrGitOpsOwned)
+	assert.Contains(t, err.Error(), source)
+
+	plan, err := f.b.StopPlan(ctx, "tiny")
+	require.NoError(t, err)
+	require.ErrorIs(t, plan.Refusal, backend.ErrGitOpsOwned)
+	assert.Contains(t, plan.Refusal.Error(), source)
+}
+
 // ns is the serving namespace of the fixture.
 func ns(t *testing.T, f *fixture) string {
 	t.Helper()

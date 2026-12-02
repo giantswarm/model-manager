@@ -843,7 +843,8 @@ func (k *Kagent) removal(ctx context.Context, b backend.Name, model string, scop
 	}
 	// One Flux applies from git is removed in git (commit mode), whoever
 	// rendered it; a live one — or one its Kustomization left behind — only
-	// in scope (kept).
+	// in scope (kept). The owner carries a source that is not git, which a
+	// refusal names (gitops.Sourced).
 	client, err := k.dyn(ctx)
 	if err != nil {
 		return nil, err
@@ -861,7 +862,7 @@ func (k *Kagent) removal(ctx context.Context, b backend.Name, model string, scop
 			return &Rendered{Name: obj.GetName(), Left: left}, nil
 		}
 	}
-	r := &Rendered{Name: obj.GetName(), Objects: []*unstructured.Unstructured{obj}, GitOps: owner, Existing: obj}
+	r := &Rendered{Name: obj.GetName(), Objects: []*unstructured.Unstructured{obj}, GitOps: gitops.Sourced(ctx, client, owner), Existing: obj}
 	sec, err := client.Resource(secretGVR).Namespace(k.namespace).Get(ctx, placeholderSecretName(obj.GetName()), metav1.GetOptions{})
 	switch {
 	case err == nil && sec.GetLabels()[ManagedByLabel] == ManagedByValue:

@@ -1122,13 +1122,18 @@ func (s *Service) unwireDeleted(ctx context.Context, name, ref string, notFound 
 
 // deleteRefusal is the refusal delete_model answers, with nothing deleted,
 // for the ModelConfig w would unwire: one Flux applies from git, or one this
-// instance leaves in place.
+// instance leaves in place. One Flux applies from a source that is not git
+// (Owner.Source) is not removed with unwire_model mode commit either.
 func deleteRefusal(model string, w *WirePlan) error {
 	switch {
 	case w == nil:
 		return nil
 	case w.GitOps != nil:
-		return fmt.Errorf("unwire %s: %w: %s; nothing was deleted — remove the ModelConfig with unwire_model mode commit, or repeat with unwire=false to delete the weights alone", model, backend.ErrGitOpsOwned, gitops.Refusal("ModelConfig", w.Namespace, w.ModelConfig, w.GitOps))
+		way := "remove the ModelConfig with unwire_model mode commit, or repeat with unwire=false to delete the weights alone"
+		if w.GitOps.Source != "" {
+			way = "repeat with unwire=false to delete the weights alone"
+		}
+		return fmt.Errorf("unwire %s: %w: %s; nothing was deleted — %s", model, backend.ErrGitOpsOwned, gitops.Refusal("ModelConfig", w.Namespace, w.ModelConfig, w.GitOps), way)
 	case w.Left != nil:
 		return fmt.Errorf("unwire %s: %w; nothing was deleted — repeat with unwire=false to delete the weights alone", model, w.Left)
 	}
