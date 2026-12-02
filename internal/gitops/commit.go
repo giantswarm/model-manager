@@ -17,6 +17,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/dynamic"
 	sigsyaml "sigs.k8s.io/yaml"
 
@@ -193,13 +194,20 @@ type Part struct {
 	Cluster   *Cluster
 }
 
-// Cluster is a remote cluster a part lands on: its name, and the caller's
-// client of it, which reads the namespace's Flux provenance there. The Flux
-// objects themselves are read on model-manager's own cluster, where Flux
-// runs and applies to the remote one through spec.kubeConfig.
+// Cluster is a remote cluster a part lands on: its name, the kubeconfig
+// Secret through which Flux applies to it, and the caller's client of it,
+// which reads the namespace there. The Flux objects themselves are read on
+// model-manager's own cluster, where Flux runs and applies to the remote one
+// through spec.kubeConfig.
 type Cluster struct {
-	Name    string
-	Dynamic func(ctx context.Context) (dynamic.Interface, error)
+	Name string
+	// KubeConfig is the Secret, by namespace and name, that a Flux object on
+	// model-manager's own cluster names in spec.kubeConfig.secretRef to apply
+	// to this cluster: only such a Kustomization applies the part's objects
+	// there. nil when model-manager cannot name it; then it finds no commit
+	// target on the cluster.
+	KubeConfig *types.NamespacedName
+	Dynamic    func(ctx context.Context) (dynamic.Interface, error)
 }
 
 // parts are the request's parts, the first one first.
