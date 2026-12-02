@@ -67,13 +67,16 @@ func gitRepository(repo commit.Repository) *unstructured.Unstructured {
 // fluxServer is the MCP server of a model-manager whose wirer (kagent) and
 // commit mode read client: the kagent namespace, whose labels name the
 // Kustomization flux-giantswarm/flux (flux, which applies ./flux of
-// giantswarm/lab-gitops), and the Kustomization flux-giantswarm/other, which
-// applies ./other of giantswarm/elsewhere and lists none of kagent's
-// objects. The caller holds a GitHub grant whose remote is fake;
+// giantswarm/lab-gitops), the Kustomization flux-giantswarm/other, which
+// applies ./other of giantswarm/elsewhere and lists none of kagent's objects,
+// and the Kustomization flux-giantswarm/pending, which has recorded no
+// inventory yet. The caller holds a GitHub grant whose remote is fake;
 // giantswarm/elsewhere carries the ModelConfig's file in model-manager's
 // directory.
 func fluxServer(t *testing.T, flux *unstructured.Unstructured) (*mcpserver.MCPServer, *commit.Fake, *dynamicfake.FakeDynamicClient) {
 	t.Helper()
+	pending := fluxKustomization("pending", labGitops.Name)
+	delete(pending.Object, "status")
 	objs := []runtime.Object{
 		&unstructured.Unstructured{Object: map[string]any{
 			"apiVersion": "v1", "kind": "Namespace",
@@ -81,6 +84,7 @@ func fluxServer(t *testing.T, flux *unstructured.Unstructured) (*mcpserver.MCPSe
 		}},
 		flux,
 		fluxKustomization("other", elsewhereRepo.Name, "kagent_unrelated__Secret"),
+		pending,
 		gitRepository(labGitops),
 		gitRepository(elsewhereRepo),
 	}
@@ -126,12 +130,12 @@ func labelModelConfig(t *testing.T, client dynamic.Interface, name string) {
 
 // A ModelConfig's Flux labels count, as applied from git and as its commit
 // target, only when the Kustomization they name lists it in its inventory.
-// Labels that name another Kustomization (forged), or whose Kustomization
-// does not list the ModelConfig, are written and removed live in mode apply,
-// and mode commit opens no pull request, not even where the labels lead and
-// git carries the file. Labels that cannot be confirmed, because the
-// Kustomization is gone or the caller may not read it, refuse the live write
-// and name the cause.
+// Labels that name another Kustomization (forged), a Kustomization that does
+// not list the ModelConfig, or one that is gone are written and removed live
+// in mode apply, and mode commit opens no pull request, not even where the
+// labels lead and git carries the file. Labels an existing Kustomization
+// cannot confirm, because it has recorded no inventory yet or the caller may
+// not read it, refuse the live write and name the cause.
 func TestAModelConfigsFluxLabelsCountOnlyWhenItsKustomizationListsIt(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -150,7 +154,8 @@ func TestAModelConfigsFluxLabelsCountOnlyWhenItsKustomizationListsIt(t *testing.
 		{name: "listed in its Kustomization's inventory", labels: "flux", listed: true, apply: "gitops_owned: ", cause: "applied from git by Kustomization flux-giantswarm/flux"},
 		{name: "forged labels name another Kustomization", labels: "other", commit: "conflict: "},
 		{name: "its Kustomization does not list it", labels: "flux", commit: "conflict: "},
-		{name: "its Kustomization is gone", labels: "gone", commit: "invalid_request: ", apply: "gitops_owned: ", cause: "Kustomization flux-giantswarm/gone, which does not exist"},
+		{name: "its Kustomization is gone", labels: "gone", commit: "conflict: "},
+		{name: "its Kustomization has recorded no inventory yet", labels: "pending", commit: "invalid_request: ", apply: "gitops_owned: ", cause: "has recorded no inventory"},
 		{name: "the caller may not read its Kustomization", labels: "flux", listed: true, unreadable: true, commit: "forbidden: ", apply: "forbidden: ", cause: "Kustomization flux-giantswarm/flux"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

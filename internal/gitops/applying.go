@@ -23,11 +23,13 @@ import (
 // target.Flux): labels it does not list are applied by nothing, and nothing
 // reverts a live change. They are forged, or left behind: the object's file
 // was removed from git while the Kustomization does not prune (spec.prune
-// false), which leaves the object on the cluster with its labels. Labels the
-// Kustomization cannot confirm still stand, and the owner says why
-// (Unconfirmed): the Kustomization is gone or has recorded no inventory yet,
-// and Flux may still apply obj. A HelmRelease renders obj for as long as the
-// labels say. dyn reads the Kustomization on the cluster obj lives on.
+// false), which leaves the object on the cluster with its labels. So is obj
+// when the Kustomization is gone: nothing applies it again. Labels an
+// existing Kustomization cannot confirm still stand, and the owner says why
+// (Unconfirmed): it has recorded no inventory yet, or obj's inventory id is
+// ambiguous, and Flux may still apply obj. A HelmRelease renders obj for as
+// long as the labels say. dyn reads the Kustomization on the cluster obj
+// lives on.
 func Applying(ctx context.Context, dyn dynamic.Interface, obj *unstructured.Unstructured) (*Owner, error) {
 	r, err := resolve(ctx, dyn, obj)
 	return r.owner, err
@@ -60,6 +62,13 @@ func resolve(ctx context.Context, dyn dynamic.Interface, obj *unstructured.Unstr
 	case err == nil:
 		return resolved{owner: owner, target: t}, nil
 	case errors.Is(err, fluxtarget.ErrUnconfirmed):
+		gone, readErr := kustomizationGone(ctx, dyn, owner)
+		if readErr != nil {
+			return resolved{}, fmt.Errorf("read the Flux provenance of %s %s/%s: %w", obj.GetKind(), obj.GetNamespace(), obj.GetName(), readErr)
+		}
+		if gone {
+			return resolved{notApplied: err}, nil
+		}
 		owner.Unconfirmed = strings.TrimPrefix(err.Error(), fluxtarget.ErrUnconfirmed.Error()+": ")
 		return resolved{owner: owner, noTarget: err}, nil
 	case errors.Is(err, fluxtarget.ErrNotApplied):
@@ -69,6 +78,21 @@ func resolve(ctx context.Context, dyn dynamic.Interface, obj *unstructured.Unstr
 	default:
 		return resolved{}, fmt.Errorf("read the Flux provenance of %s %s/%s: %w", obj.GetKind(), obj.GetNamespace(), obj.GetName(), err)
 	}
+}
+
+// kustomizationGone tells the resolver's ErrUnconfirmed for a Kustomization
+// that does not exist, whose labels are left over and name nothing that
+// applies the object again, from the one for a Kustomization that exists and
+// cannot confirm them yet: it reads the Kustomization owner.
+func kustomizationGone(ctx context.Context, dyn dynamic.Interface, owner *Owner) (bool, error) {
+	_, err := dyn.Resource(KustomizationGVR).Namespace(owner.Namespace).Get(ctx, owner.Name, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return true, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("get %s: %w", owner, err)
+	}
+	return false, nil
 }
 
 // sourceErrors are provenance's answers for a Kustomization whose source

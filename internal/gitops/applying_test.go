@@ -60,7 +60,7 @@ func TestApplyingHoldsAKustomizationToItsInventory(t *testing.T) {
 		"dropped from the inventory": {cluster: fluxCluster(kustomization([]string{"model-serving_other__Secret"})), object: servingObject()},
 		"inventory recorded empty":   {cluster: fluxCluster(kustomization([]string{})), object: servingObject()},
 		"no inventory recorded yet":  {cluster: fluxCluster(kustomization(nil)), object: servingObject(), owner: models, unconfirmed: "has recorded no inventory"},
-		"kustomization gone":         {cluster: fluxCluster(), object: servingObject(), owner: models, unconfirmed: "which does not exist"},
+		"kustomization gone":         {cluster: fluxCluster(), object: servingObject()},
 		"rendered by a helm release": {cluster: fluxCluster(), object: obj("v1", "Secret", "kagent", "key", map[string]any{LabelHelmName: "agent-platform", LabelHelmNamespace: "giantswarm"}, nil), owner: &Owner{Kind: KindHelmRelease, Namespace: "giantswarm", Name: "agent-platform"}},
 		"written live":               {cluster: fluxCluster(), object: obj("v1", "Secret", "kagent", "key", nil, nil)},
 	} {

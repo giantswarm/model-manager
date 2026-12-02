@@ -96,11 +96,11 @@ written. A Kustomization is held to its `status.inventory`
 package): whoever may write an object may set its labels, so an object the
 Kustomization does not list — labels that name another Kustomization, or a
 file removed from git while the Kustomization does not prune, which leaves
-the object on the cluster with its labels — is applied by nothing, and the
-write, unload and unwire paths change or remove it live. Labels the
-Kustomization cannot confirm still refuse a live write, and the answer names
-the cause: the Kustomization is gone or has recorded no inventory yet (the
-owner then carries `unconfirmed`), or the caller may not read it
+the object on the cluster with its labels — or whose Kustomization is gone
+is applied by nothing, and the write, unload and unwire paths change or
+remove it live. Labels an existing Kustomization cannot confirm still refuse
+a live write, and the answer names the cause: it has recorded no inventory
+yet (the owner then carries `unconfirmed`), or the caller may not read it
 (`forbidden`). A ModelConfig reports the owner that applies it as `gitops`
 (`list_model_configs`, the inventory held the same way: a leftover reports
 none), and the wiring
@@ -996,10 +996,11 @@ ModelConfig, else the Kustomization whose inventory lists the namespace
 (through the HelmRelease that renders it, where a chart creates the
 namespace), then the Kustomization's GitRepository and `spec.path`. Labels
 alone do not choose the repository: a write over an object whose labels its
-Kustomization does not list is refused (`conflict`: use mode apply), labels
-the Kustomization cannot confirm (it is gone or has recorded no inventory
-yet) and a namespace its Kustomization does not list give no target, and a
-namespace whose Kustomization sets another `spec.targetNamespace` is refused.
+Kustomization does not list, or name a Kustomization that is gone, is
+refused (`conflict`: use mode apply), labels a Kustomization cannot confirm
+yet (it has recorded no inventory) and a namespace its Kustomization does not
+list give no target, and a namespace whose Kustomization sets another
+`spec.targetNamespace` is refused.
 Where there is none, `repository`, `branch` and `path` name it. A kserve
 backend on a remote target splits the commit: the serving object
 lands on the target, its ModelConfig in the kagent namespace of
@@ -1027,7 +1028,7 @@ a removal of an object that was written live, a removal of an object git no
 longer holds that a Kustomization with `prune: false` left behind (the answer
 names the Kustomization and offers `mode: apply`, which removes it live), a
 removal of an object git does not hold whose labels name a Kustomization that
-cannot confirm them (neither mode removes it while they do), and a
+has recorded no inventory yet (call again once Flux applied it), and a
 Kustomization whose `targetNamespace` would move the objects.
 
 Commit mode needs the person's GitHub authority, offered with the chart's

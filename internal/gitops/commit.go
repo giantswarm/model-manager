@@ -456,7 +456,7 @@ func (c *Committer) notInDirectory(ctx context.Context, loc location, obj *unstr
 		return err
 	}
 	if owner != nil && owner.Unconfirmed != "" {
-		return fmt.Errorf("%w: %s is not in %s (no %s on %s), and %s: model-manager removes it neither live nor in git while its labels name that Kustomization", backend.ErrConflict, what, loc.Repository, p, loc.Branch, owner.Unconfirmed)
+		return fmt.Errorf("%w: %s is not in %s (no %s on %s), and %s: call again once Flux applied that Kustomization", backend.ErrConflict, what, loc.Repository, p, loc.Branch, owner.Unconfirmed)
 	}
 	return fmt.Errorf("%w: %s is not in %s (no %s on %s): it was written live — remove it with mode apply", backend.ErrConflict, what, loc.Repository, p, loc.Branch)
 }
@@ -594,7 +594,11 @@ func (c *Committer) namespaceLocation(ctx context.Context, dyn dynamic.Interface
 			return location{}, err
 		}
 		if r.owner == nil || r.owner.Kind != KindKustomization {
-			return location{}, fmt.Errorf("%w: %s is not applied by a Flux Kustomization that lists it: commit mode needs the repository — pass repository, branch and path", backend.ErrInvalid, owner)
+			why := ""
+			if r.notApplied != nil {
+				why = " (" + r.notApplied.Error() + ")"
+			}
+			return location{}, fmt.Errorf("%w: %s is not applied by a Flux Kustomization that lists it%s: commit mode needs the repository — pass repository, branch and path", backend.ErrInvalid, owner, why)
 		}
 		return listedLocation(ctx, dyn, r, part)
 	}

@@ -51,13 +51,10 @@ func applying(ids ...string) *unstructured.Unstructured {
 // the kagent namespace in group.
 func inventoryID(group, name string) string { return "kagent_" + name + "_" + group + "_ModelConfig" }
 
-// A ModelConfig Flux applies, or may still apply because the Kustomization
-// its labels name is gone, is neither updated nor deleted live.
 func TestGitOpsOwnedModelConfigIsNeverWrittenLive(t *testing.T) {
 	for name, flux := range map[string]map[string]any{
-		"kustomization":      kustomizeLabels,
-		"kustomization gone": {gitops.LabelKustomizeName: "gone", gitops.LabelKustomizeNamespace: "flux-giantswarm"},
-		"helm release":       {gitops.LabelHelmName: "agent-platform", gitops.LabelHelmNamespace: "giantswarm"},
+		"kustomization": kustomizeLabels,
+		"helm release":  {gitops.LabelHelmName: "agent-platform", gitops.LabelHelmNamespace: "giantswarm"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
@@ -107,6 +104,7 @@ func TestModelConfigItsKustomizationLeftBehindIsWrittenLive(t *testing.T) {
 	// inventory no longer lists them.
 	for name, ks := range map[string][]runtime.Object{
 		"dropped from the inventory": {applying(inventoryID(KagentGroup, "other"))},
+		"kustomization gone":         nil,
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
@@ -217,7 +215,7 @@ func TestListReportsTheOwnerTheWriteToolsActOn(t *testing.T) {
 	}{
 		"listed in the inventory":    {kustomizeLabels, []runtime.Object{applying(inventoryID(KagentGroup, "qwen3-0-6b-gguf"))}, true},
 		"dropped from the inventory": {kustomizeLabels, []runtime.Object{applying(inventoryID(KagentGroup, "other"))}, false},
-		"kustomization gone":         {kustomizeLabels, nil, true},
+		"kustomization gone":         {kustomizeLabels, nil, false},
 		"no inventory recorded yet":  {kustomizeLabels, []runtime.Object{noInventory()}, true},
 		"without flux labels":        {nil, []runtime.Object{applying(inventoryID(KagentGroup, "qwen3-0-6b-gguf"))}, false},
 	} {
@@ -242,7 +240,7 @@ func TestListReportsTheOwnerTheWriteToolsActOn(t *testing.T) {
 				}
 				require.NotNil(t, ref.GitOps)
 				owner := *ref.GitOps
-				owner.Unconfirmed = ""
+				owner.Unconfirmed = "" // set before the Kustomization recorded an inventory
 				assert.Equal(t, gitops.Owner{Kind: gitops.KindKustomization, Namespace: "flux-giantswarm", Name: "flux"}, owner)
 			}
 

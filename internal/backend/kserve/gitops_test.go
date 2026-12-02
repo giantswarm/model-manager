@@ -58,40 +58,23 @@ func labelFromGit(t *testing.T, f *fixture, name string, inventory []string) str
 	return ns
 }
 
-// A serving object its Kustomization lists is refused live, and so is one
-// whose labels name a Kustomization that is gone: Flux may still apply it,
-// and the refusal names the cause.
 func TestStopRefusesAServingObjectFluxApplies(t *testing.T) {
-	for name, tc := range map[string]struct {
-		listed bool
-		cause  string
-	}{
-		"listed in the inventory": {true, "is applied from git by Kustomization flux-giantswarm/models"},
-		"kustomization gone":      {false, "Kustomization flux-giantswarm/models, which does not exist"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			f := newFixture(t)
-			ctx := context.Background()
-			var inventory []string
-			if tc.listed {
-				inventory = []string{ns(t, f) + "_tiny_serving.kserve.io_LLMInferenceService"}
-			}
-			ns := appliedFromGit(t, f, inventory)
+	f := newFixture(t)
+	ctx := context.Background()
+	ns := appliedFromGit(t, f, []string{ns(t, f) + "_tiny_serving.kserve.io_LLMInferenceService"})
 
-			_, err := f.b.Stop(ctx, "tiny")
-			require.ErrorIs(t, err, backend.ErrGitOpsOwned)
-			assert.Contains(t, err.Error(), tc.cause)
-			left, err := f.b.getServing(ctx, ns, "tiny")
-			require.NoError(t, err)
-			assert.NotNil(t, left, "the serving object stays")
+	_, err := f.b.Stop(ctx, "tiny")
+	require.ErrorIs(t, err, backend.ErrGitOpsOwned)
+	assert.Contains(t, err.Error(), "Kustomization flux-giantswarm/models")
+	left, err := f.b.getServing(ctx, ns, "tiny")
+	require.NoError(t, err)
+	assert.NotNil(t, left, "the serving object stays")
 
-			plan, err := f.b.StopPlan(ctx, "tiny")
-			require.NoError(t, err)
-			require.Len(t, plan.Objects, 1, "the plan lists the object, for mode commit to remove it in git")
-			require.ErrorIs(t, plan.Refusal, backend.ErrGitOpsOwned, "and carries the refusal the live call answers")
-			assert.Contains(t, plan.Refusal.Error(), tc.cause)
-		})
-	}
+	plan, err := f.b.StopPlan(ctx, "tiny")
+	require.NoError(t, err)
+	require.Len(t, plan.Objects, 1, "the plan lists the object, for mode commit to remove it in git")
+	require.ErrorIs(t, plan.Refusal, backend.ErrGitOpsOwned, "and carries the refusal the live call answers")
+	assert.Contains(t, plan.Refusal.Error(), "Kustomization flux-giantswarm/models")
 }
 
 // ns is the serving namespace of the fixture.
@@ -103,6 +86,7 @@ func ns(t *testing.T, f *fixture) string {
 func TestStopDeletesAServingObjectItsKustomizationNoLongerApplies(t *testing.T) {
 	for name, inventory := range map[string][]string{
 		"dropped from the inventory": {"model-serving_other_serving.kserve.io_LLMInferenceService"},
+		"kustomization gone":         nil,
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t)
@@ -133,7 +117,7 @@ func TestTheReadAndTheLoadHoldTheOwnerToTheInventory(t *testing.T) {
 	}{
 		"listed in the inventory":    {[]string{"model-serving_mid_serving.kserve.io_LLMInferenceService"}, true},
 		"dropped from the inventory": {[]string{"model-serving_other_serving.kserve.io_LLMInferenceService"}, false},
-		"kustomization gone":         {nil, true},
+		"kustomization gone":         {nil, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
@@ -151,9 +135,7 @@ func TestTheReadAndTheLoadHoldTheOwnerToTheInventory(t *testing.T) {
 			dry, loadErr := f.b.Serve(ctx, backend.LoadRequest{Preset: "mid", Placement: backend.PlacementCopies, Nodes: []string{sparkB}, DryRun: true})
 			if tc.owned {
 				require.NotNil(t, loaded[0].GitOps)
-				owner := *loaded[0].GitOps
-				owner.Unconfirmed = ""
-				assert.Equal(t, gitops.Owner{Kind: gitops.KindKustomization, Namespace: "flux-giantswarm", Name: "models"}, owner)
+				assert.Equal(t, gitops.Owner{Kind: gitops.KindKustomization, Namespace: "flux-giantswarm", Name: "models"}, *loaded[0].GitOps)
 				require.ErrorIs(t, plan.Refusal, backend.ErrGitOpsOwned)
 				require.ErrorIs(t, loadErr, backend.ErrConflict, "copies are added in git, not live")
 				return
