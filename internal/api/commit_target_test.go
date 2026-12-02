@@ -73,7 +73,7 @@ func gitRepository(repo commit.Repository) *unstructured.Unstructured {
 // inventory yet. The caller holds a GitHub grant whose remote is fake;
 // giantswarm/elsewhere carries the ModelConfig's file in model-manager's
 // directory.
-func fluxServer(t *testing.T, flux *unstructured.Unstructured) (*mcpserver.MCPServer, *commit.Fake, *dynamicfake.FakeDynamicClient) {
+func fluxServer(t *testing.T, flux *unstructured.Unstructured, b backend.Backend) (*mcpserver.MCPServer, *commit.Fake, *dynamicfake.FakeDynamicClient) {
 	t.Helper()
 	pending := fluxKustomization("pending", labGitops.Name)
 	delete(pending.Object, "status")
@@ -99,14 +99,18 @@ func fluxServer(t *testing.T, flux *unstructured.Unstructured) (*mcpserver.MCPSe
 	fake := commit.NewFake()
 	fake.AddBranch(labGitops, "main", map[string][]byte{"flux/kustomization.yaml": []byte("resources: []\n")})
 	fake.AddBranch(elsewhereRepo, "main", map[string][]byte{
-		"other/kustomization.yaml":               []byte("resources:\n- model-manager\n"),
-		"other/model-manager/kustomization.yaml": []byte("resources:\n- qwen3-0-6b.yaml\n"),
-		"other/model-manager/qwen3-0-6b.yaml":    []byte("kind: ModelConfig\n"),
+		"other/kustomization.yaml":                          []byte("resources:\n- model-manager\n"),
+		"other/model-manager/kustomization.yaml":            []byte("resources:\n- qwen3-0-6b.yaml\n"),
+		"other/model-manager/qwen3-0-6b.yaml":               []byte("kind: ModelConfig\n"),
+		"other/model-manager/tiny-llminferenceservice.yaml": []byte("kind: LLMInferenceService\n"),
 	})
-	fb := newFakeBackend()
-	fb.models["qwen3:0.6b"] = backend.Model{Name: "qwen3:0.6b"}
+	if b == nil {
+		fb := newFakeBackend()
+		fb.models["qwen3:0.6b"] = backend.Model{Name: "qwen3:0.6b"}
+		b = fb
+	}
 	wirer := wiring.NewKagent(client, nil, "kagent", wiring.DefaultAPIVersion, "", "kagent-model-manager")
-	svc := service.New([]backend.Backend{fb}, jobs.NewManager(jobs.WithAnonymousAccess(true)), wirer, &service.WiringInfo{Namespace: "kagent"}, service.Config{}, nil).
+	svc := service.New([]backend.Backend{b}, jobs.NewManager(jobs.WithAnonymousAccess(true)), wirer, &service.WiringInfo{Namespace: "kagent"}, service.Config{}, nil).
 		WithCommitter(gitops.NewCommitter(func(string) (gitops.Remote, error) { return gitops.FakeRemote{Fake: fake}, nil }, func(context.Context) (dynamic.Interface, error) { return client, nil }).
 			WithGitHubUser("model-manager", func(context.Context) (*gitops.GitHubUserAccessToken, error) {
 				return &gitops.GitHubUserAccessToken{Login: "jane", Token: "ghu_x"}, nil
@@ -148,8 +152,7 @@ func TestAModelConfigsFluxLabelsCountOnlyWhenItsKustomizationListsIt(t *testing.
 		// empty for a pull request in giantswarm/lab-gitops; apply how they
 		// answer in mode apply, empty for a live write.
 		commit, apply string
-		// cause is in the refusal of mode apply (a forbidden read is answered
-		// without its message, as every forbidden is).
+		// cause is in the refusal of mode apply.
 		cause string
 	}{
 		{name: "listed in its Kustomization's inventory", labels: "flux", listed: true, apply: "gitops_owned: ", cause: "applied from git by Kustomization flux-giantswarm/flux"},
@@ -157,14 +160,14 @@ func TestAModelConfigsFluxLabelsCountOnlyWhenItsKustomizationListsIt(t *testing.
 		{name: "its Kustomization does not list it", labels: "flux", commit: "conflict: "},
 		{name: "its Kustomization is gone", labels: "gone", commit: "conflict: "},
 		{name: "its Kustomization has recorded no inventory yet", labels: "pending", commit: "invalid_request: ", apply: "gitops_owned: ", cause: "has recorded no inventory"},
-		{name: "the caller may not read its Kustomization", labels: "flux", listed: true, unreadable: true, commit: "forbidden: ", apply: "forbidden: "},
+		{name: "the caller may not read its Kustomization", labels: "flux", listed: true, unreadable: true, commit: "forbidden: ", apply: "forbidden: ", cause: "you may not read Kustomization flux-giantswarm/flux"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			listed := []string{kagentNamespaceID}
 			if tc.listed {
 				listed = append(listed, modelConfigID)
 			}
-			srv, fake, client := fluxServer(t, fluxKustomization("flux", labGitops.Name, listed...))
+			srv, fake, client := fluxServer(t, fluxKustomization("flux", labGitops.Name, listed...), nil)
 			text, isErr := callTool(t, srv, ToolWireModel, map[string]any{"model": "qwen3:0.6b"})
 			require.False(t, isErr, text)
 			labelModelConfig(t, client, tc.labels)
@@ -234,7 +237,7 @@ func TestANewModelConfigGoesWhereTheKustomizationListingItsNamespaceBuilds(t *te
 		{name: "its Kustomization moves objects to another namespace", flux: moving, refusal: "spec.targetNamespace default"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			srv, fake, _ := fluxServer(t, tc.flux)
+			srv, fake, _ := fluxServer(t, tc.flux, nil)
 			text, isErr := callTool(t, srv, ToolWireModel, map[string]any{"model": "qwen3:0.6b", "mode": "commit", "dryRun": true})
 			if tc.refusal != "" {
 				require.True(t, isErr, text)
@@ -250,6 +253,41 @@ func TestANewModelConfigGoesWhereTheKustomizationListingItsNamespaceBuilds(t *te
 			assert.Equal(t, labGitops.String(), plan.Commit.Repository)
 			assert.Equal(t, "flux/model-manager", plan.Commit.Directory)
 			assert.Equal(t, "flux-giantswarm/flux", plan.Commit.Kustomization)
+			assert.Empty(t, fake.PullRequests())
+		})
+	}
+}
+
+// servingBackend is the fake backend with a serving object an unload
+// removes, as kserve plans it (backend.StopPlanner).
+type servingBackend struct {
+	*fakeBackend
+	serving *unstructured.Unstructured
+}
+
+func (s servingBackend) StopPlan(context.Context, string) (*backend.StopPlan, error) {
+	return &backend.StopPlan{Model: s.serving.GetName(), Objects: []*unstructured.Unstructured{s.serving}}, nil
+}
+
+// unload_model in mode commit removes a serving object's file only where the
+// Kustomization that lists it builds. Labels that name another Kustomization
+// (forged), or one that does not list the object, open no pull request, not
+// even where they lead and git carries the file: the object was written live.
+func TestUnloadModelCommitsNothingWhereForgedLabelsLead(t *testing.T) {
+	for name, labels := range map[string]string{
+		"forged labels name another Kustomization": "other",
+		"its Kustomization does not list it":       "flux",
+	} {
+		t.Run(name, func(t *testing.T) {
+			serving := &unstructured.Unstructured{Object: map[string]any{
+				"apiVersion": "serving.kserve.io/v1alpha1", "kind": "LLMInferenceService",
+				"metadata": map[string]any{"name": "tiny", "namespace": "kagent", "labels": map[string]any{gitops.LabelKustomizeName: labels, gitops.LabelKustomizeNamespace: "flux-giantswarm"}},
+			}}
+			srv, fake, _ := fluxServer(t, fluxKustomization("flux", labGitops.Name, kagentNamespaceID), servingBackend{fakeBackend: newFakeBackend(), serving: serving})
+			text, isErr := callTool(t, srv, ToolUnloadModel, map[string]any{"model": "tiny", "mode": "commit"})
+			require.True(t, isErr, text)
+			assert.Contains(t, text, "conflict: ")
+			assert.Contains(t, text, "written live")
 			assert.Empty(t, fake.PullRequests())
 		})
 	}

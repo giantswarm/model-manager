@@ -12,6 +12,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
 
 	"github.com/giantswarm/model-manager/internal/backend"
@@ -73,8 +74,14 @@ func resolve(ctx context.Context, dyn dynamic.Interface, obj *unstructured.Unstr
 		return resolved{owner: owner, noTarget: err}, nil
 	case errors.Is(err, fluxtarget.ErrNotApplied):
 		return resolved{notApplied: err}, nil
-	case afterInventory(err):
+	case sourceError(err):
+		// The inventory lists obj; its source gives no commit target.
 		return resolved{owner: owner, noTarget: err}, nil
+	case refused(err, GitRepositoryGVR):
+		// The inventory lists obj; the caller may not read where its file lives.
+		return resolved{owner: owner, noTarget: fmt.Errorf("%w: you may not read the GitRepository that %s builds from", backend.ErrForbidden, owner)}, nil
+	case refused(err, KustomizationGVR):
+		return resolved{}, fmt.Errorf("%w: you may not read %s, which the labels of %s %s/%s name: model-manager cannot confirm whether Flux applies the object", backend.ErrForbidden, owner, obj.GetKind(), obj.GetNamespace(), obj.GetName())
 	default:
 		return resolved{}, fmt.Errorf("read the Flux provenance of %s %s/%s: %w", obj.GetKind(), obj.GetNamespace(), obj.GetName(), err)
 	}
@@ -101,31 +108,35 @@ func kustomizationGone(ctx context.Context, dyn dynamic.Interface, owner *Owner)
 // leaves the repository.
 var sourceErrors = []error{provenance.ErrNotFound, provenance.ErrNotGit, provenance.ErrNoBranch, provenance.ErrNotGitHub, provenance.ErrInvalidPath, provenance.ErrUnknownObject}
 
-// afterInventory reports whether err, an error of the resolver that is no
-// answer about the labels, came after the inventory listed the object: the
-// Kustomization's source gives no commit target, or the API server answered
-// the read of its GitRepository. The object is applied from git then. Any
-// other error, the read of the Kustomization or a failure on the way, leaves
-// the labels undecided.
-func afterInventory(err error) bool {
-	if slices.ContainsFunc(sourceErrors, func(sentinel error) bool { return errors.Is(err, sentinel) }) {
-		return true
-	}
+// sourceError reports whether err is provenance's answer that a
+// Kustomization's source gives no commit target. The resolver answers it
+// only after the inventory listed the object.
+func sourceError(err error) bool {
+	return slices.ContainsFunc(sourceErrors, func(sentinel error) bool { return errors.Is(err, sentinel) })
+}
+
+// refused reports whether err is the API server refusing the caller's read
+// of a gvr object. The answer itself stays out of model-manager's messages,
+// which the API layer shows: the caller sees what model-manager could not
+// read, not the server's text.
+func refused(err error, gvr schema.GroupVersionResource) bool {
 	var status apierrors.APIStatus
-	if !errors.As(err, &status) {
+	if !apierrors.IsForbidden(err) || !errors.As(err, &status) {
 		return false
 	}
 	details := status.Status().Details
-	return details != nil && details.Group == GitRepositoryGVR.Group && details.Kind == GitRepositoryGVR.Resource
+	return details != nil && details.Group == gvr.Group && details.Kind == gvr.Resource
 }
 
 // Kept is the Kustomization that left obj behind: its labels name it, its
 // inventory does not list obj (Applying answers nil), and it does not prune
 // (spec.prune false), which Kept reads. The file was removed from git, and
 // Flux will not delete obj: only a live removal takes it away. nil for any
-// other object, one git still declares included, and for a Kustomization that
-// applies to another cluster (spec.kubeConfig), whose inventory the resolver
-// does not read. dyn reads the Kustomization, on the cluster Flux runs on.
+// other object, one git still declares included. The resolver does not
+// confirm an object through a Kustomization that applies to another cluster
+// (spec.kubeConfig), so Kept reads that inventory itself, as the remote
+// commit path follows the labels. dyn reads the Kustomization, on the
+// cluster Flux runs on.
 func Kept(ctx context.Context, dyn dynamic.Interface, obj *unstructured.Unstructured) (*Owner, error) {
 	owner := OwnerOf(obj.GetLabels())
 	if owner == nil || owner.Kind != KindKustomization || owner.Namespace == "" {
@@ -142,10 +153,26 @@ func Kept(ctx context.Context, dyn dynamic.Interface, obj *unstructured.Unstruct
 	if err != nil {
 		return nil, fmt.Errorf("read %s for whether it prunes %s %s/%s: %w", owner, obj.GetKind(), obj.GetNamespace(), obj.GetName(), err)
 	}
-	if prune, _, _ := unstructured.NestedBool(ks.Object, "spec", "prune"); prune || kubeConfigSecret(ks) != "" {
+	if prune, _, _ := unstructured.NestedBool(ks.Object, "spec", "prune"); prune {
+		return nil, nil
+	}
+	if kubeConfigSecret(ks) != "" && !dropped(ks, obj) {
 		return nil, nil
 	}
 	return owner, nil
+}
+
+// dropped reports whether the Kustomization ks has recorded an inventory that
+// does not list obj: an entry's id is kustomize-controller's
+// namespace_name_group_kind, the group empty for the core API.
+func dropped(ks, obj *unstructured.Unstructured) bool {
+	entries, recorded, _ := unstructured.NestedSlice(ks.Object, "status", "inventory", "entries")
+	gvk := obj.GroupVersionKind()
+	id := strings.Join([]string{obj.GetNamespace(), obj.GetName(), gvk.Group, gvk.Kind}, "_")
+	return recorded && !slices.ContainsFunc(entries, func(e any) bool {
+		entry, _ := e.(map[string]any)
+		return entry["id"] == id
+	})
 }
 
 // Refuse is ErrGitOpsOwned for an object Flux applies from git, or may still

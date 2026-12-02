@@ -320,18 +320,44 @@ func applied(name, ks string) *unstructured.Unstructured {
 	return mc
 }
 
+// listIn makes the inventory of the Kustomization flux-giantswarm/name
+// record ids.
+func listIn(t *testing.T, dyn dynamic.Interface, name string, ids ...string) {
+	t.Helper()
+	res := dyn.Resource(KustomizationGVR).Namespace("flux-giantswarm")
+	ks, err := res.Get(context.Background(), name, metav1.GetOptions{})
+	require.NoError(t, err)
+	ks.Object["status"] = inventory(ids...)
+	_, err = res.Update(context.Background(), ks, metav1.UpdateOptions{})
+	require.NoError(t, err)
+}
+
+// A write never adds a second file for an object Flux applies, or may still
+// apply, from another file of the same build: kustomize would fail on the
+// duplicate. That holds for the target of the Kustomization that lists the
+// object, and for a target the caller names when the Kustomization the labels
+// name has recorded no inventory yet.
 func TestCommitRefusesAnObjectFluxAppliesFromAnotherFile(t *testing.T) {
-	fake := commit.NewFake()
-	fake.AddBranch(repo, "main", map[string][]byte{"platform/models.yaml": []byte("kind: ModelConfig\n")})
-	dyn := cluster()
-	ks, err := dyn.Resource(KustomizationGVR).Namespace("flux-giantswarm").Get(context.Background(), "flux", metav1.GetOptions{})
-	require.NoError(t, err)
-	ks.Object["status"] = inventory("_kagent__Namespace", modelConfigID("x"))
-	_, err = dyn.Resource(KustomizationGVR).Namespace("flux-giantswarm").Update(context.Background(), ks, metav1.UpdateOptions{})
-	require.NoError(t, err)
-	_, err = committer(dyn, fake).Commit(asPerson(), Request{Namespace: "kagent", Write: []*unstructured.Unstructured{modelConfig("x")}, Existing: applied("x", "flux"), Verb: "wire", Subject: "x"})
-	require.ErrorIs(t, err, backend.ErrConflict)
-	assert.Contains(t, err.Error(), "change it in the file it is written in")
+	pending := obj("kustomize.toolkit.fluxcd.io/v1", "Kustomization", "flux-giantswarm", "pending", nil, map[string]any{
+		"path": "./platform", "sourceRef": map[string]any{"kind": "GitRepository", "name": "lab-gitops"},
+	})
+	for name, tc := range map[string]struct {
+		labels string
+		target Target
+	}{
+		"listed by its Kustomization":               {labels: "flux"},
+		"unconfirmed, to a target the caller names": {labels: "pending", target: Target{Repository: "giantswarm/lab-gitops", Branch: "main", Path: "platform"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake := commit.NewFake()
+			fake.AddBranch(repo, "main", map[string][]byte{"platform/models.yaml": []byte("kind: ModelConfig\n")})
+			dyn := cluster(pending)
+			listIn(t, dyn, "flux", "_kagent__Namespace", modelConfigID("x"))
+			_, err := committer(dyn, fake).Commit(asPerson(), Request{Namespace: "kagent", Write: []*unstructured.Unstructured{modelConfig("x")}, Existing: applied("x", tc.labels), Target: tc.target, Verb: "wire", Subject: "x"})
+			require.ErrorIs(t, err, backend.ErrConflict)
+			assert.Contains(t, err.Error(), "change it in the file it is written in")
+		})
+	}
 }
 
 func TestCommitTargets(t *testing.T) {
@@ -371,6 +397,54 @@ func TestCommitRefusesAKustomizationThatMovesTheNamespace(t *testing.T) {
 	_, err := committer(cluster(ks), fake).Commit(asPerson(), Request{Namespace: "kagent", Write: []*unstructured.Unstructured{modelConfig("x")}, Existing: applied("x", "other"), Verb: "wire", Subject: "x", DryRun: true})
 	require.ErrorIs(t, err, backend.ErrInvalid)
 	assert.Contains(t, err.Error(), "targetNamespace default")
+}
+
+// A part's object of another namespace (a load's ModelConfig beside its
+// serving object) is held to the targetNamespace of the Kustomization that
+// lists the part's Namespace: Flux would move it.
+func TestCommitRefusesANamespacesKustomizationThatMovesAnotherNamespacesObject(t *testing.T) {
+	serving := obj("kustomize.toolkit.fluxcd.io/v1", "Kustomization", "flux-giantswarm", "serving", nil, map[string]any{
+		"path": "./serving", "targetNamespace": "model-serving", "sourceRef": map[string]any{"kind": "GitRepository", "name": "lab-gitops"},
+	})
+	serving.Object["status"] = inventory("_model-serving__Namespace")
+	dyn := cluster(serving, obj("v1", "Namespace", "", "model-serving", map[string]any{LabelKustomizeName: "serving", LabelKustomizeNamespace: "flux-giantswarm"}, nil))
+	isvc := obj("serving.kserve.io/v1alpha2", "LLMInferenceService", "model-serving", "x", nil, nil)
+	fake := commit.NewFake()
+	fake.AddBranch(repo, "main", map[string][]byte{})
+	_, err := committer(dyn, fake).Commit(asPerson(), Request{Namespace: "model-serving", Write: []*unstructured.Unstructured{isvc, modelConfig("x")}, Verb: "serve", Subject: "x", DryRun: true})
+	require.ErrorIs(t, err, backend.ErrInvalid)
+	assert.Contains(t, err.Error(), "targetNamespace model-serving, which would move ModelConfig x out of kagent")
+}
+
+// A new object in a namespace a HelmRelease renders goes where the
+// Kustomization that lists the HelmRelease builds: the HelmRelease applies no
+// file of the new object, so nothing refuses its creation. A HelmRelease that
+// no Kustomization lists gives no target.
+func TestCommitInANamespaceAHelmReleaseRenders(t *testing.T) {
+	const releaseID = "giantswarm_agent-platform_helm.toolkit.fluxcd.io_HelmRelease"
+	for name, listed := range map[string]bool{"its Kustomization lists the HelmRelease": true, "no Kustomization lists the HelmRelease": false} {
+		t.Run(name, func(t *testing.T) {
+			dyn := cluster(
+				obj("v1", "Namespace", "", "charted", map[string]any{LabelHelmName: "agent-platform", LabelHelmNamespace: "giantswarm"}, nil),
+				obj("helm.toolkit.fluxcd.io/v2", "HelmRelease", "giantswarm", "agent-platform", map[string]any{LabelKustomizeName: "flux", LabelKustomizeNamespace: "flux-giantswarm"}, nil),
+			)
+			if listed {
+				listIn(t, dyn, "flux", "_kagent__Namespace", releaseID)
+			}
+			fake := commit.NewFake()
+			fake.AddBranch(repo, "main", map[string][]byte{"platform/kustomization.yaml": []byte("resources: []\n")})
+			mc := obj("kagent.dev/v1alpha3", "ModelConfig", "charted", "x", nil, map[string]any{"provider": "Ollama"})
+			res, err := committer(dyn, fake).Commit(asPerson(), Request{Namespace: "charted", Write: []*unstructured.Unstructured{mc}, Verb: "wire", Subject: "x", DryRun: true})
+			if !listed {
+				require.ErrorIs(t, err, backend.ErrInvalid)
+				assert.Contains(t, err.Error(), "HelmRelease giantswarm/agent-platform is not applied by a Flux Kustomization that lists it")
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, "platform/model-manager", res.Directory)
+			assert.Equal(t, "flux-giantswarm/flux", res.Kustomization)
+		})
+	}
 }
 
 func TestServingObjectAndItsModelConfigGetTheirOwnFiles(t *testing.T) {

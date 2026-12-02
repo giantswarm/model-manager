@@ -84,6 +84,13 @@ func TestKeptIsANonPruningKustomizationThatDroppedTheObject(t *testing.T) {
 	models := &Owner{Kind: KindKustomization, Namespace: "flux-giantswarm", Name: "models"}
 	pruning := kustomization([]string{})
 	pruning.Object["spec"].(map[string]any)["prune"] = true
+	// remote applies to another cluster (spec.kubeConfig), whose objects the
+	// resolver does not confirm: Kept reads its inventory itself.
+	remote := func(inventory []string) runtime.Object {
+		ks := kustomization(inventory)
+		ks.Object["spec"].(map[string]any)["kubeConfig"] = map[string]any{"secretRef": map[string]any{"name": "wc-kubeconfig"}}
+		return ks
+	}
 	for name, tc := range map[string]struct {
 		cluster dynamic.Interface
 		object  *unstructured.Unstructured
@@ -96,6 +103,8 @@ func TestKeptIsANonPruningKustomizationThatDroppedTheObject(t *testing.T) {
 		"the kustomization prunes":   {fluxCluster(pruning), servingObject(), nil},
 		"kustomization gone":         {fluxCluster(), servingObject(), nil},
 		"written live":               {fluxCluster(), obj("v1", "Secret", "kagent", "key", nil, nil), nil},
+		"dropped by a remote one":    {fluxCluster(remote([]string{"model-serving_other__Secret"})), servingObject(), models},
+		"listed by a remote one":     {fluxCluster(remote([]string{servingID})), servingObject(), nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			kept, err := Kept(context.Background(), tc.cluster, tc.object)
@@ -111,10 +120,8 @@ func TestApplyingReportsAKustomizationItCannotRead(t *testing.T) {
 		return true, nil, apierrors.NewForbidden(KustomizationGVR.GroupResource(), "models", fmt.Errorf("no"))
 	})
 	_, err := Applying(context.Background(), cluster, servingObject())
-	require.Error(t, err)
-	assert.True(t, apierrors.IsForbidden(err), "the read's own error is kept: %v", err)
-	assert.Contains(t, err.Error(), "Kustomization flux-giantswarm/models")
-	assert.Contains(t, err.Error(), "LLMInferenceService model-serving/tiny")
+	require.ErrorIs(t, err, backend.ErrForbidden)
+	assert.Contains(t, err.Error(), "you may not read Kustomization flux-giantswarm/models, which the labels of LLMInferenceService model-serving/tiny name", "the answer names the read, not the API server's text")
 }
 
 // A Kustomization that lists the object applies it, also when the caller may

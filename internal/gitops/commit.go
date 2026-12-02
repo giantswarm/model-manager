@@ -524,13 +524,12 @@ func (c *Committer) locate(ctx context.Context, part Part, target Target) (locat
 			return location{}, err
 		}
 	}
-	confirmed := existing.owner != nil && existing.owner.Unconfirmed == ""
 	switch {
 	case !target.Empty():
+		// An owner whose labels are unconfirmed still holds the write to its
+		// file: a second file would break the Kustomization's build.
 		loc, err := explicitLocation(target)
-		if confirmed {
-			loc.owner = existing.owner
-		}
+		loc.owner = existing.owner
 		return loc, err
 	case existing.owner != nil:
 		return listedLocation(ctx, dyn, existing, part)
@@ -554,24 +553,37 @@ func explicitLocation(target Target) (location, error) {
 
 // listedLocation is the location of r, the resolver's answer for an object
 // whose Kustomization labels it found, on model-manager's own cluster: the
-// directory of the Kustomization that lists it, refused when that
-// Kustomization's targetNamespace would move the part's objects (which the
-// resolver's target does not carry, so dyn reads it). Labels the
-// Kustomization cannot confirm, and a source that gives no commit target,
-// need the caller's target.
+// directory of the Kustomization that lists it (targetLocation), with r's
+// owner. Labels the Kustomization cannot confirm, and a source that gives no
+// commit target, need the caller's target; a GitRepository the caller may
+// not read is refused.
 func listedLocation(ctx context.Context, dyn dynamic.Interface, r resolved, part Part) (location, error) {
-	if r.noTarget != nil {
+	switch {
+	case errors.Is(r.noTarget, backend.ErrForbidden):
+		return location{}, r.noTarget
+	case r.noTarget != nil:
 		return location{}, fmt.Errorf("%w: %v: commit mode needs the repository — pass repository, branch and path", backend.ErrInvalid, r.noTarget)
 	}
-	ks, err := dyn.Resource(KustomizationGVR).Namespace(r.owner.Namespace).Get(ctx, r.owner.Name, metav1.GetOptions{})
+	loc, err := targetLocation(ctx, dyn, r.target, part)
+	loc.owner = r.owner
+	return loc, err
+}
+
+// targetLocation is the location of t, refused when its Kustomization's
+// targetNamespace would move one of the part's objects out of its namespace
+// (moves). The resolver's target does not carry spec.targetNamespace, so dyn
+// reads it.
+func targetLocation(ctx context.Context, dyn dynamic.Interface, t fluxtarget.Target, part Part) (location, error) {
+	k := t.Kustomization
+	owner := &Owner{Kind: KindKustomization, Namespace: k.Namespace, Name: k.Name}
+	ks, err := dyn.Resource(KustomizationGVR).Namespace(k.Namespace).Get(ctx, k.Name, metav1.GetOptions{})
 	if err != nil {
-		return location{}, fmt.Errorf("get %s: %w", r.owner, err)
+		return location{}, fmt.Errorf("get %s: %w", owner, err)
 	}
-	if err := moves(r.owner, ks, part); err != nil {
+	if err := moves(owner, ks, part); err != nil {
 		return location{}, err
 	}
-	k := r.target.Kustomization
-	return location{Location: r.target.Location, kustomization: k.Namespace + "/" + k.Name, prune: k.Prune, owner: r.owner}, nil
+	return location{Location: t.Location, kustomization: k.Namespace + "/" + k.Name, prune: k.Prune}, nil
 }
 
 // namespaceLocation is where a new object of the part's namespace on
@@ -600,13 +612,19 @@ func (c *Committer) namespaceLocation(ctx context.Context, dyn dynamic.Interface
 			}
 			return location{}, fmt.Errorf("%w: %s is not applied by a Flux Kustomization that lists it%s: commit mode needs the repository — pass repository, branch and path", backend.ErrInvalid, owner, why)
 		}
-		return listedLocation(ctx, dyn, r, part)
+		// The HelmRelease is no object the commit changes: a new object has
+		// no owner in the location.
+		loc, err := listedLocation(ctx, dyn, r, part)
+		loc.owner = nil
+		return loc, err
 	}
 	t, err := fluxtarget.NewFlux(dyn).ForNamespace(ctx, part.Namespace)
 	switch {
 	case err == nil:
-		return location{Location: t.Location, kustomization: t.Kustomization.Namespace + "/" + t.Kustomization.Name, prune: t.Kustomization.Prune}, nil
-	case errors.Is(err, fluxtarget.ErrNotApplied), afterInventory(err):
+		// ForNamespace holds spec.targetNamespace to the namespace; an object
+		// of another namespace in the part (a load's ModelConfig) is held here.
+		return targetLocation(ctx, dyn, t, part)
+	case errors.Is(err, fluxtarget.ErrNotApplied), sourceError(err):
 		return location{}, fmt.Errorf("%w: namespace %s on %s: %v — commit mode needs the repository: pass repository, branch and path, or use mode apply", backend.ErrInvalid, part.Namespace, part.on(), err)
 	case errors.Is(err, fluxtarget.ErrTargetNamespace):
 		return location{}, fmt.Errorf("%w: %v, which would move the objects out of %s: pass repository, branch and path", backend.ErrInvalid, err, part.Namespace)
