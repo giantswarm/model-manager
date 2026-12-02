@@ -395,6 +395,126 @@ func (s servingBackend) StopPlan(context.Context, string) (*backend.StopPlan, er
 	return &backend.StopPlan{Model: s.serving.GetName(), Objects: []*unstructured.Unstructured{s.serving}}, nil
 }
 
+// remoteServingBackend is servingBackend on a remote target, whose
+// namespaces the caller's client of it reads.
+type remoteServingBackend struct {
+	servingBackend
+	target backend.Target
+	client dynamic.Interface
+}
+
+func (r remoteServingBackend) Target() *backend.Target { return r.target.Identity() }
+
+func (r remoteServingBackend) TargetDynamic(context.Context) (dynamic.Interface, error) {
+	return r.client, nil
+}
+
+// labFleet is the fleet repository of the remote target wc.
+var labFleet = commit.Repository{Owner: "giantswarm", Name: "lab-fleet"}
+
+// wcKustomization is the Kustomization org-lab/name, which applies
+// ./clusters/wc/name of giantswarm/lab-fleet through the kubeconfig Secret
+// secret (empty: to model-manager's own cluster), with prune, and lists ids
+// in its inventory.
+func wcKustomization(t *testing.T, name, secret string, ids ...string) *unstructured.Unstructured {
+	t.Helper()
+	ks := fluxKustomization(name, labFleet.Name, ids...)
+	ks.SetNamespace("org-lab")
+	require.NoError(t, unstructured.SetNestedField(ks.Object, "./clusters/wc/"+name, "spec", "path"))
+	if secret != "" {
+		require.NoError(t, unstructured.SetNestedField(ks.Object, secret, "spec", "kubeConfig", "secretRef", "name"))
+	}
+	return ks
+}
+
+// unload_model in mode commit on a remote target removes the serving
+// object's file where a Kustomization that applies through the target's
+// kubeconfig Secret (org-<organization>/<cluster>-kubeconfig) lists it.
+// Labels that name a Kustomization applying through another Secret or to
+// model-manager's own cluster, or one that does not list the object, open no
+// pull request, not even where they lead and git carries the file: the object
+// was written live. A target that names no organization finds no target.
+func TestUnloadModelOnARemoteTargetCommitsWhereTheTargetsKustomizationListsIt(t *testing.T) {
+	const servingID = "model-serving_tiny_serving.kserve.io_LLMInferenceService"
+	for _, tc := range []struct {
+		name, labels string
+		// listed: the Kustomization wc-models lists the serving object.
+		listed       bool
+		organization string
+		// refusal is the answer's code and text, empty for a plan in
+		// wc-models' directory.
+		refusal, text string
+	}{
+		{name: "a Kustomization through the target's Secret lists it", labels: "wc-models", listed: true, organization: "lab"},
+		{name: "forged labels name a Kustomization through another Secret", labels: "other-wc", organization: "lab", refusal: "conflict: ", text: "written live"},
+		{name: "forged labels name a Kustomization that applies to model-manager's own cluster", labels: "mc-apps", organization: "lab", refusal: "conflict: ", text: "written live"},
+		{name: "its Kustomization does not list it", labels: "wc-models", organization: "lab", refusal: "conflict: ", text: "written live"},
+		{name: "the target names no organization", labels: "wc-models", listed: true, refusal: "invalid_request: ", text: "pass repository, branch and path"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			serving := &unstructured.Unstructured{Object: map[string]any{
+				"apiVersion": "serving.kserve.io/v1alpha1", "kind": "LLMInferenceService",
+				"metadata": map[string]any{"name": "tiny", "namespace": "model-serving", "labels": map[string]any{gitops.LabelKustomizeName: tc.labels, gitops.LabelKustomizeNamespace: "org-lab"}},
+			}}
+			target := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme(), &unstructured.Unstructured{Object: map[string]any{
+				"apiVersion": "v1", "kind": "Namespace",
+				"metadata": map[string]any{"name": "model-serving", "labels": map[string]any{gitops.LabelKustomizeName: "wc-apps", gitops.LabelKustomizeNamespace: "org-lab"}},
+			}})
+			b := remoteServingBackend{
+				servingBackend: servingBackend{fakeBackend: newFakeBackend(), serving: serving},
+				target:         backend.Target{Cluster: "wc", Organization: tc.organization, ServingNamespace: "model-serving"},
+				client:         target,
+			}
+			srv, fake, client := fluxServer(t, fluxKustomization("flux", labGitops.Name, kagentNamespaceID), b)
+			var models []string
+			if tc.listed {
+				models = append(models, servingID)
+			}
+			lab := gitRepository(labFleet)
+			lab.SetNamespace("org-lab")
+			for _, obj := range []*unstructured.Unstructured{
+				lab,
+				wcKustomization(t, "wc-apps", "wc-kubeconfig", "_model-serving__Namespace"),
+				wcKustomization(t, "wc-models", "wc-kubeconfig", models...),
+				wcKustomization(t, "other-wc", "other-kubeconfig", servingID),
+				wcKustomization(t, "mc-apps", "", servingID),
+			} {
+				gvr := gitops.KustomizationGVR
+				if obj.GetKind() == "GitRepository" {
+					gvr = gitops.GitRepositoryGVR
+				}
+				_, err := client.Resource(gvr).Namespace("org-lab").Create(t.Context(), obj, metav1.CreateOptions{})
+				require.NoError(t, err)
+			}
+			files := map[string][]byte{"clusters/wc/wc-apps/kustomization.yaml": []byte("resources: []\n")}
+			for _, dir := range []string{"wc-models", "other-wc", "mc-apps"} {
+				files["clusters/wc/"+dir+"/kustomization.yaml"] = []byte("resources:\n- model-manager\n")
+				files["clusters/wc/"+dir+"/model-manager/kustomization.yaml"] = []byte("resources:\n- tiny-llminferenceservice.yaml\n")
+				files["clusters/wc/"+dir+"/model-manager/tiny-llminferenceservice.yaml"] = []byte("kind: LLMInferenceService\n")
+			}
+			fake.AddBranch(labFleet, "main", files)
+
+			text, isErr := callTool(t, srv, ToolUnloadModel, map[string]any{"model": "tiny", "mode": "commit", "dryRun": true})
+			assert.Empty(t, fake.PullRequests())
+			if tc.refusal != "" {
+				require.True(t, isErr, text)
+				assert.Contains(t, text, tc.refusal)
+				assert.Contains(t, text, tc.text)
+				return
+			}
+			require.False(t, isErr, text)
+			var plan struct {
+				Commit gitops.Result `json:"commit"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(text), &plan))
+			assert.Equal(t, labFleet.String(), plan.Commit.Repository)
+			assert.Equal(t, "clusters/wc/wc-models/model-manager", plan.Commit.Directory)
+			assert.Equal(t, "org-lab/wc-models", plan.Commit.Kustomization)
+			assert.Equal(t, "wc", plan.Commit.Cluster)
+		})
+	}
+}
+
 // unload_model in mode commit removes a serving object's file only where the
 // Kustomization that lists it builds. Labels that name another Kustomization
 // (forged), or one that does not list the object, open no pull request, not

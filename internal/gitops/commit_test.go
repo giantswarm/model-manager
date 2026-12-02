@@ -15,6 +15,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/dynamic"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	k8stesting "k8s.io/client-go/testing"
@@ -519,11 +520,14 @@ func wcKustomization(name, secret string) runtime.Object {
 	return obj("kustomize.toolkit.fluxcd.io/v1", "Kustomization", "org-lab", name, nil, spec)
 }
 
+// wcKubeConfig is the Secret through which Flux applies to the target wc.
+var wcKubeConfig = types.NamespacedName{Namespace: "org-lab", Name: "wc-kubeconfig"}
+
 func servingRequest(target dynamic.Interface) Request {
 	isvc := obj("serving.kserve.io/v1alpha2", "LLMInferenceService", "model-serving", "qwen3", map[string]any{"app.kubernetes.io/managed-by": "model-manager"}, map[string]any{"model": map[string]any{"name": "qwen3"}})
 	return Request{
 		Namespace: "model-serving", Write: []*unstructured.Unstructured{isvc},
-		Cluster: &Cluster{Name: "wc", Dynamic: func(context.Context) (dynamic.Interface, error) { return target, nil }},
+		Cluster: &Cluster{Name: "wc", KubeConfig: &wcKubeConfig, Dynamic: func(context.Context) (dynamic.Interface, error) { return target, nil }},
 		Also:    []Part{{Namespace: "kagent", Write: []*unstructured.Unstructured{modelConfig("qwen3")}}},
 		Verb:    "serve", Subject: "qwen3", Tool: "load_model", Summary: "Serves qwen3",
 	}
@@ -619,18 +623,157 @@ func TestCommitOnARemoteTargetNeedsOneKustomizationApplyingThere(t *testing.T) {
 	}
 }
 
-func TestCommitOnARemoteTargetRefusesAKustomizationApplyingLocally(t *testing.T) {
-	local, _ := remoteClusters(wcKustomization("mc-apps", ""))
-	target := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{namespaceGVR: "NamespaceList"},
-		obj("v1", "Namespace", "", "model-serving", map[string]any{LabelKustomizeName: "mc-apps", LabelKustomizeNamespace: "org-lab"}, nil))
-	_, err := committer(local, commit.NewFake()).Commit(asPerson(), servingRequest(target))
-	require.ErrorIs(t, err, backend.ErrInvalid)
-	assert.Contains(t, err.Error(), "applies to model-manager's own cluster")
+// servingNamespaceID is how an inventory names the target's model-serving
+// Namespace.
+const servingNamespaceID = "_model-serving__Namespace"
+
+// listing is the Kustomization ks with ids recorded in its inventory.
+func listing(ks runtime.Object, ids ...string) *unstructured.Unstructured {
+	u := ks.(*unstructured.Unstructured)
+	u.Object["status"] = inventory(ids...)
+	return u
 }
 
-// staleNamespace is a namespace whose Flux labels name an owner that is gone:
-// what disable_model_serving leaves behind.
-func staleNamespace(name string, labels map[string]any) dynamic.Interface {
+// labelledBy is the Flux labels of the Kustomization org-lab/name.
+func labelledBy(name string) map[string]any {
+	return map[string]any{LabelKustomizeName: name, LabelKustomizeNamespace: "org-lab"}
+}
+
+// A remote part's commit target is the directory of a Kustomization that
+// applies through the target's kubeconfig Secret and lists the part's
+// Namespace; a Namespace a HelmRelease renders goes where the one
+// Kustomization applying through the HelmRelease's Secret builds, and that
+// Secret must be the target's. Everything else finds none, and a target the
+// caller names is taken only there: where model-manager finds one, the
+// caller's must be that one. A read that fails is an error either way.
+func TestARemotePartsTargetIsHeldToTheTargetsKubeconfigSecret(t *testing.T) {
+	elsewhere := commit.Repository{Owner: "acme", Name: "fleet"}
+	named := Target{Repository: "acme/fleet", Branch: "main", Path: "elsewhere"}
+	wcApps := func() runtime.Object { return listing(wcKustomization("wc-apps", "wc-kubeconfig"), servingNamespaceID) }
+	otherRelease := func() []runtime.Object {
+		return []runtime.Object{
+			obj("helm.toolkit.fluxcd.io/v2", "HelmRelease", "org-lab", "other-connectivity", nil, map[string]any{"kubeConfig": map[string]any{"secretRef": map[string]any{"name": "other-kubeconfig"}}}),
+			wcKustomization("other-wc", "other-kubeconfig"),
+		}
+	}
+	moving := listing(wcKustomization("moving", "wc-kubeconfig"), servingNamespaceID)
+	require.NoError(t, unstructured.SetNestedField(moving.Object, "default", "spec", "targetNamespace"))
+	for _, tc := range []struct {
+		name string
+		// labels are the Flux labels of the target's model-serving Namespace;
+		// flux the Flux objects on model-manager's own cluster besides
+		// remoteClusters'.
+		labels map[string]any
+		flux   []runtime.Object
+		// noKubeConfig: model-manager cannot name the target's Secret.
+		noKubeConfig bool
+		// forbidden is a resource the caller may not get: namespaces on the
+		// target, kustomizations on model-manager's own cluster.
+		forbidden string
+		target    Target
+		// refusal and text are the answer's error, nil for a plan in dir,
+		// applied by kustomization.
+		refusal            error
+		text               string
+		dir, kustomization string
+	}{
+		{name: "a Kustomization through the target's Secret lists the Namespace", labels: labelledBy("wc-apps"), flux: []runtime.Object{wcApps()}, dir: "clusters/wc/wc-apps/model-manager", kustomization: "org-lab/wc-apps"},
+		{name: "a Kustomization through the target's Secret does not list the Namespace", labels: labelledBy("wc-apps"), flux: []runtime.Object{listing(wcKustomization("wc-apps", "wc-kubeconfig"))}, refusal: backend.ErrInvalid, text: "does not list it in its inventory"},
+		{name: "the labels name a Kustomization through another Secret", labels: labelledBy("other-wc"), flux: []runtime.Object{listing(wcKustomization("other-wc", "other-kubeconfig"), servingNamespaceID)}, refusal: backend.ErrInvalid, text: "applies through Secret org-lab/other-kubeconfig, not through Secret org-lab/wc-kubeconfig"},
+		{name: "the labels name a Kustomization that applies to model-manager's own cluster", labels: labelledBy("mc-apps"), flux: []runtime.Object{listing(wcKustomization("mc-apps", ""), servingNamespaceID)}, refusal: backend.ErrInvalid, text: "applies to its own cluster (no spec.kubeConfig), not through Secret org-lab/wc-kubeconfig"},
+		{name: "a Kustomization through the target's Secret moves the objects", labels: labelledBy("moving"), flux: []runtime.Object{moving}, refusal: backend.ErrInvalid, text: "sets spec.targetNamespace default"},
+		{name: "a HelmRelease through another Secret renders the Namespace", labels: map[string]any{LabelHelmName: "other-connectivity", LabelHelmNamespace: "org-lab"}, flux: otherRelease(), refusal: backend.ErrInvalid, text: "HelmRelease org-lab/other-connectivity, which does not apply through the kubeconfig Secret org-lab/wc-kubeconfig"},
+		{name: "model-manager cannot name the target's Secret", labels: labelledBy("wc-apps"), flux: []runtime.Object{wcApps()}, noKubeConfig: true, refusal: backend.ErrInvalid, text: "cannot name the kubeconfig Secret through which Flux applies to cluster wc"},
+		{name: "another target where a Kustomization through the target's Secret lists the Namespace", labels: labelledBy("wc-apps"), flux: []runtime.Object{wcApps()}, target: named, refusal: backend.ErrConflict,
+			text: `repository giantswarm/lab-fleet, branch main, path "clusters/wc/wc-apps", which the Flux Kustomization org-lab/wc-apps applies`},
+		{name: "the found target, written otherwise", labels: labelledBy("wc-apps"), flux: []runtime.Object{wcApps()}, target: Target{Repository: "GiantSwarm/Lab-Fleet", Branch: "main", Path: "./clusters/wc/wc-apps/"}, dir: "clusters/wc/wc-apps/model-manager", kustomization: "org-lab/wc-apps"},
+		{name: "a named target where the labels name a Kustomization through another Secret", labels: labelledBy("other-wc"), flux: []runtime.Object{listing(wcKustomization("other-wc", "other-kubeconfig"), servingNamespaceID)}, target: named, dir: "elsewhere/model-manager"},
+		{name: "a named target where a HelmRelease through another Secret renders the Namespace", labels: map[string]any{LabelHelmName: "other-connectivity", LabelHelmNamespace: "org-lab"}, flux: otherRelease(), target: named, dir: "elsewhere/model-manager"},
+		{name: "a named target where model-manager cannot name the target's Secret", labels: labelledBy("wc-apps"), flux: []runtime.Object{wcApps()}, noKubeConfig: true, target: named, dir: "elsewhere/model-manager"},
+		{name: "a named target in a Namespace without Flux labels", flux: []runtime.Object{wcApps()}, target: named, dir: "elsewhere/model-manager"},
+		{name: "a named target in a Namespace the caller cannot read", labels: labelledBy("wc-apps"), flux: []runtime.Object{wcApps()}, forbidden: "namespaces", target: named, dir: "elsewhere/model-manager"},
+		{name: "a named target where the caller may not read the Namespace's Kustomization", labels: labelledBy("wc-apps"), flux: []runtime.Object{wcApps()}, forbidden: "kustomizations", target: named, refusal: backend.ErrForbidden, text: "you may not read Kustomization org-lab/wc-apps"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			local, _ := remoteClusters(tc.flux...)
+			target := namespaceOn("model-serving", tc.labels)
+			switch tc.forbidden {
+			case "namespaces":
+				target.(*dynamicfake.FakeDynamicClient).PrependReactor("get", "namespaces", func(k8stesting.Action) (bool, runtime.Object, error) {
+					return true, nil, apierrors.NewForbidden(namespaceGVR.GroupResource(), "model-serving", errors.New("no"))
+				})
+			case "kustomizations":
+				local.(*dynamicfake.FakeDynamicClient).PrependReactor("get", "kustomizations", func(k8stesting.Action) (bool, runtime.Object, error) {
+					return true, nil, apierrors.NewForbidden(KustomizationGVR.GroupResource(), "wc-apps", errors.New("no"))
+				})
+			}
+			fake := commit.NewFake()
+			fake.AddBranch(repo, "main", map[string][]byte{"platform/kustomization.yaml": []byte("resources: []\n")})
+			fake.AddBranch(fleet, "main", map[string][]byte{})
+			fake.AddBranch(elsewhere, "main", map[string][]byte{})
+			req := servingRequest(target)
+			req.Target, req.DryRun = tc.target, true
+			if tc.noKubeConfig {
+				req.Cluster.KubeConfig = nil
+			}
+
+			res, err := committer(local, fake).Commit(asPerson(), req)
+			if tc.refusal != nil {
+				require.ErrorIs(t, err, tc.refusal)
+				assert.Contains(t, err.Error(), tc.text)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, "wc", res.Cluster)
+			assert.Equal(t, tc.dir, res.Directory)
+			assert.Equal(t, tc.kustomization, res.Kustomization)
+		})
+	}
+}
+
+// A removal on a remote target of an object git no longer holds names the
+// Kustomization that left it behind only where that Kustomization applies
+// through the target's kubeconfig Secret and does not prune. Labels that name
+// one applying through a ConfigMap or through another Secret do not count:
+// the object was written live.
+func TestARemoteRemovalNamesOnlyAKustomizationOfTheTargetThatLeftItBehind(t *testing.T) {
+	const servingID = "model-serving_qwen3_serving.kserve.io_LLMInferenceService"
+	nonPruning := func(name string, kubeConfig map[string]any, ids ...string) runtime.Object {
+		ks := listing(wcKustomization(name, ""), ids...)
+		ks.Object["spec"].(map[string]any)["prune"] = false
+		ks.Object["spec"].(map[string]any)["kubeConfig"] = kubeConfig
+		return ks
+	}
+	for _, tc := range []struct {
+		name, labels string
+		flux         runtime.Object
+		text         string
+	}{
+		{name: "a Kustomization through the target's Secret dropped it", labels: "wc-models", flux: nonPruning("wc-models", map[string]any{"secretRef": map[string]any{"name": "wc-kubeconfig"}}, "model-serving_other__Secret"),
+			text: "Flux does not prune org-lab/wc-models"},
+		{name: "a Kustomization through a ConfigMap lists it", labels: "wc-config", flux: nonPruning("wc-config", map[string]any{"configMapRef": map[string]any{"name": "wc-kubeconfig"}}, servingID), text: "written live"},
+		{name: "a Kustomization through another Secret dropped it", labels: "other-wc", flux: nonPruning("other-wc", map[string]any{"secretRef": map[string]any{"name": "other-kubeconfig"}}, "model-serving_other__Secret"), text: "written live"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			local, _ := remoteClusters(listing(wcKustomization("wc-apps", "wc-kubeconfig"), servingNamespaceID), tc.flux)
+			fake := commit.NewFake()
+			fake.AddBranch(fleet, "main", map[string][]byte{"clusters/wc/wc-apps/kustomization.yaml": []byte("resources: []\n")})
+			isvc := obj("serving.kserve.io/v1alpha2", "LLMInferenceService", "model-serving", "qwen3", labelledBy(tc.labels), nil)
+			req := servingRequest(namespaceOn("model-serving", labelledBy("wc-apps")))
+			req.Write, req.Remove, req.Existing, req.Also = nil, []*unstructured.Unstructured{isvc}, isvc, nil
+
+			_, err := committer(local, fake).Commit(asPerson(), req)
+			require.ErrorIs(t, err, backend.ErrConflict)
+			assert.Contains(t, err.Error(), tc.text)
+			assert.Empty(t, fake.PullRequests())
+		})
+	}
+}
+
+// namespaceOn is a cluster holding the Namespace name with labels: a remote
+// target's, or one whose Flux labels name an owner that is gone, what
+// disable_model_serving leaves behind.
+func namespaceOn(name string, labels map[string]any) dynamic.Interface {
 	return dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{namespaceGVR: "NamespaceList"},
 		obj("v1", "Namespace", "", name, labels, nil))
 }
@@ -656,7 +799,7 @@ func TestCommitRefusesANamespaceWhoseOwnerIsGone(t *testing.T) {
 		t.Run("remote "+kind, func(t *testing.T) {
 			local, _ := remoteClusters(wcKustomization("wc-out-of-band", "wc-kubeconfig"))
 			fake := commit.NewFake()
-			_, err := committer(local, fake).Commit(asPerson(), servingRequest(staleNamespace("model-serving", labels)))
+			_, err := committer(local, fake).Commit(asPerson(), servingRequest(namespaceOn("model-serving", labels)))
 			require.ErrorIs(t, err, backend.ErrInvalid)
 			assert.Contains(t, err.Error(), "namespace model-serving on cluster wc")
 			assert.Contains(t, err.Error(), kind+" org-old/")
