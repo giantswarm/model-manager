@@ -1009,12 +1009,15 @@ git (an OCIRepository, a Bucket) is named, since Flux applies the object from
 there; another cause is named after `no commit target`.
 `repository`, `branch` and `path` name the target only where model-manager
 finds none: where the same call without them answers one of the refusals
-above that ask for them or for mode apply, or where the caller cannot read
-the namespace. Where it finds one, they must name that same directory of that
-repository (compared without case) and branch, and the answer is the target
-found with its Kustomization; another is refused (`conflict`, naming the
-target found and its Kustomization), and nothing is written. A source that
-gives no GitHub target and a read that fails are refused with them too: a
+above that ask for them or for mode apply, where the caller cannot read the
+namespace, or where the source of the namespace's Kustomization gives no
+GitHub target (the object written is not the Namespace or the HelmRelease
+that Kustomization lists). Where it finds one, they must name that same
+directory of that repository (compared without case) and branch, and the
+answer is the target found with its Kustomization; another is refused
+(`conflict`, naming the target found and its Kustomization), and nothing is
+written. An existing object that a Kustomization lists from a source that
+gives no GitHub target, and a read that fails, are refused with them too: a
 caller who may not read the Kustomization or its GitRepository gets
 `forbidden`, which names it. A kserve
 backend on a remote target splits the commit: the serving object

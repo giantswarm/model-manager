@@ -576,8 +576,9 @@ func (c *Committer) find(ctx context.Context, dyn dynamic.Interface, existing re
 // of its own for a part, so that a target the caller names takes its place
 // (locate): an object whose labels no Kustomization lists, labels a
 // Kustomization cannot confirm, a Kustomization whose targetNamespace would
-// move the part's objects, and a namespace no Kustomization applies, or that
-// the caller cannot read. The answer is the wrapped error's.
+// move the part's objects, a namespace no Kustomization applies, or that the
+// caller cannot read, and a namespace whose Kustomization's source gives no
+// commit target. The answer is the wrapped error's.
 type noTargetError struct{ error }
 
 func (e noTargetError) Unwrap() error { return e.error }
@@ -658,8 +659,11 @@ func targetLocation(ctx context.Context, dyn dynamic.Interface, t fluxtarget.Tar
 // for a namespace a HelmRelease renders, of the Kustomization that lists that
 // HelmRelease. A namespace without Flux labels, or whose labels name a Flux
 // object that does not apply it, finds none, and so does a Namespace the
-// caller cannot read (forbidden, or not found); a source that gives no
-// commit target is refused (sourceRefusal).
+// caller cannot read (forbidden, or not found). Neither does a Namespace or
+// HelmRelease that its Kustomization applies from a source that gives no
+// commit target: the part's object is not that object, so the caller's
+// target is taken, and without one the answer refuses, naming that source
+// (sourceRefusal).
 func (c *Committer) namespaceLocation(ctx context.Context, dyn dynamic.Interface, part Part) (location, error) {
 	owner, err := c.namespaceOwner(ctx, part)
 	switch {
@@ -687,6 +691,9 @@ func (c *Committer) namespaceLocation(ctx context.Context, dyn dynamic.Interface
 			}
 			return location{}, noTargetError{fmt.Errorf("%w: %s is not applied by a Flux Kustomization that lists it%s: commit mode needs the repository — pass repository, branch and path", backend.ErrInvalid, owner, why)}
 		}
+		if sourceError(r.noTarget) {
+			return location{}, noTargetError{sourceRefusal(ctx, dyn, describe(hr.GetKind(), hr.GetNamespace(), hr.GetName()), r.owner, r.noTarget)}
+		}
 		// The HelmRelease is no object the commit changes: a new object has
 		// no owner in the location.
 		loc, err := listedLocation(ctx, dyn, r, hr, part)
@@ -704,7 +711,7 @@ func (c *Committer) namespaceLocation(ctx context.Context, dyn dynamic.Interface
 	case errors.Is(err, fluxtarget.ErrTargetNamespace):
 		return location{}, noTargetError{fmt.Errorf("%w: %v, which would move the objects out of %s: pass repository, branch and path", backend.ErrInvalid, err, part.Namespace)}
 	case sourceError(err):
-		return location{}, sourceRefusal(ctx, dyn, describe("Namespace", "", part.Namespace), owner, err)
+		return location{}, noTargetError{sourceRefusal(ctx, dyn, describe("Namespace", "", part.Namespace), owner, err)}
 	case refused(err, KustomizationGVR):
 		return location{}, fmt.Errorf("%w: you may not read %s, which the labels of namespace %s name: model-manager cannot find the commit target of a write there", backend.ErrForbidden, owner, part.Namespace)
 	case refused(err, GitRepositoryGVR):

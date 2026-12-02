@@ -419,22 +419,28 @@ func TestCommitRefusesANamespacesKustomizationThatMovesAnotherNamespacesObject(t
 // A new object in a namespace a HelmRelease renders goes where the
 // Kustomization that lists the HelmRelease builds: the HelmRelease applies no
 // file of the new object, so nothing refuses its creation. A HelmRelease that
-// no Kustomization lists gives no target, and one its Kustomization applies
-// from a source that is not git is refused, naming that source, also to a
-// target the caller names.
+// no Kustomization lists gives no target, and so does one its Kustomization
+// applies from a source that is not git: the new object is not the
+// HelmRelease, so a target the caller names is taken, and without one the
+// answer refuses, naming that source.
 func TestCommitInANamespaceAHelmReleaseRenders(t *testing.T) {
 	const releaseID = "giantswarm_agent-platform_helm.toolkit.fluxcd.io_HelmRelease"
+	fleet := Target{Repository: "acme/fleet", Branch: "main", Path: "charted"}
 	for name, tc := range map[string]struct {
 		listed bool
 		// sourceKind is the kind of source the Kustomization builds from,
 		// empty for its GitRepository.
 		sourceKind string
 		target     Target
-		refusal    string
+		// refusal is the answer's text, empty for a plan in dir, applied by
+		// kustomization.
+		refusal, dir, kustomization string
 	}{
-		"its Kustomization lists the HelmRelease":                       {listed: true},
-		"no Kustomization lists the HelmRelease":                        {refusal: "HelmRelease giantswarm/agent-platform is not applied by a Flux Kustomization that lists it"},
-		"its Kustomization lists the HelmRelease from an OCIRepository": {listed: true, sourceKind: "OCIRepository", target: Target{Repository: "acme/fleet", Branch: "main"}, refusal: "HelmRelease giantswarm/agent-platform is applied by the Flux Kustomization flux-giantswarm/flux from the OCIRepository flux-giantswarm/lab-gitops, which is not a git source: Flux applies it from there"},
+		"its Kustomization lists the HelmRelease": {listed: true, dir: "platform/model-manager", kustomization: "flux-giantswarm/flux"},
+		"no Kustomization lists the HelmRelease":  {refusal: "HelmRelease giantswarm/agent-platform is not applied by a Flux Kustomization that lists it"},
+		"its Kustomization lists the HelmRelease from an OCIRepository": {listed: true, sourceKind: "OCIRepository",
+			refusal: "HelmRelease giantswarm/agent-platform is applied by the Flux Kustomization flux-giantswarm/flux from the OCIRepository flux-giantswarm/lab-gitops, which is not a git source: Flux applies it from there"},
+		"its Kustomization lists the HelmRelease from an OCIRepository, to a target the caller names": {listed: true, sourceKind: "OCIRepository", target: fleet, dir: "charted/model-manager"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dyn := cluster(
@@ -454,6 +460,7 @@ func TestCommitInANamespaceAHelmReleaseRenders(t *testing.T) {
 			}
 			fake := commit.NewFake()
 			fake.AddBranch(repo, "main", map[string][]byte{"platform/kustomization.yaml": []byte("resources: []\n")})
+			fake.AddBranch(commit.Repository{Owner: "acme", Name: "fleet"}, "main", map[string][]byte{})
 			mc := obj("kagent.dev/v1alpha3", "ModelConfig", "charted", "x", nil, map[string]any{"provider": "Ollama"})
 			res, err := committer(dyn, fake).Commit(asPerson(), Request{Namespace: "charted", Write: []*unstructured.Unstructured{mc}, Target: tc.target, Verb: "wire", Subject: "x", DryRun: true})
 			if tc.refusal != "" {
@@ -462,8 +469,8 @@ func TestCommitInANamespaceAHelmReleaseRenders(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, "platform/model-manager", res.Directory)
-			assert.Equal(t, "flux-giantswarm/flux", res.Kustomization)
+			assert.Equal(t, tc.dir, res.Directory)
+			assert.Equal(t, tc.kustomization, res.Kustomization)
 		})
 	}
 }

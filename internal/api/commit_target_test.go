@@ -294,9 +294,10 @@ func TestACallerNamedTargetIsTakenOnlyWhereModelManagerFindsNone(t *testing.T) {
 		{name: "a namespace the caller cannot read", listed: []string{kagentNamespaceID}, forbidden: schema.GroupResource{Resource: "namespaces"}, target: elsewhere, repo: elsewhereRepo.String(), dir: "other/model-manager"},
 		{name: "a namespace whose Kustomization the caller cannot read", listed: []string{kagentNamespaceID}, forbidden: gitops.KustomizationGVR.GroupResource(), target: elsewhere, refusal: "forbidden: ", text: "you may not read Kustomization flux-giantswarm/flux"},
 		{name: "a namespace whose GitRepository the caller cannot read", listed: []string{kagentNamespaceID}, forbidden: gitops.GitRepositoryGVR.GroupResource(), target: elsewhere, refusal: "forbidden: ", text: "you may not read the GitRepository that Kustomization flux-giantswarm/flux builds from"},
-		{name: "a namespace its Kustomization applies from a GitRepository that is gone", listed: []string{kagentNamespaceID}, source: "gone", target: elsewhere, refusal: "invalid_request: ", text: "no commit target: flux object not found: gitrepository flux-giantswarm/gone"},
+		{name: "a namespace its Kustomization applies from a GitRepository that is gone", listed: []string{kagentNamespaceID}, source: "gone", refusal: "invalid_request: ", text: "no commit target: flux object not found: gitrepository flux-giantswarm/gone"},
+		{name: "a namespace its Kustomization applies from a GitRepository that is gone, to a target the caller names", listed: []string{kagentNamespaceID}, source: "gone", target: elsewhere, repo: elsewhereRepo.String(), dir: "other/model-manager"},
 		{name: "a namespace its Kustomization applies from an OCIRepository", listed: []string{kagentNamespaceID}, source: "models", sourceKind: "OCIRepository", refusal: "invalid_request: ", text: nonGitNamespace},
-		{name: "a namespace its Kustomization applies from an OCIRepository, to a target the caller names", listed: []string{kagentNamespaceID}, source: "models", sourceKind: "OCIRepository", target: elsewhere, refusal: "invalid_request: ", text: nonGitNamespace},
+		{name: "a namespace its Kustomization applies from an OCIRepository, to a target the caller names", listed: []string{kagentNamespaceID}, source: "models", sourceKind: "OCIRepository", target: elsewhere, repo: elsewhereRepo.String(), dir: "other/model-manager"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			flux := fluxKustomization("flux", cmp.Or(tc.source, labGitops.Name), tc.listed...)
