@@ -84,11 +84,11 @@ func TestKeptIsANonPruningKustomizationThatDroppedTheObject(t *testing.T) {
 	models := &Owner{Kind: KindKustomization, Namespace: "flux-giantswarm", Name: "models"}
 	pruning := kustomization([]string{})
 	pruning.Object["spec"].(map[string]any)["prune"] = true
-	// remote applies to another cluster (spec.kubeConfig), whose objects the
-	// resolver does not confirm: Kept reads its inventory itself.
-	remote := func(inventory []string) runtime.Object {
+	// remote applies to another cluster (spec.kubeConfig): it never applied
+	// an object of model-manager's own cluster.
+	remote := func(kubeConfig map[string]any, inventory []string) runtime.Object {
 		ks := kustomization(inventory)
-		ks.Object["spec"].(map[string]any)["kubeConfig"] = map[string]any{"secretRef": map[string]any{"name": "wc-kubeconfig"}}
+		ks.Object["spec"].(map[string]any)["kubeConfig"] = kubeConfig
 		return ks
 	}
 	for name, tc := range map[string]struct {
@@ -96,20 +96,20 @@ func TestKeptIsANonPruningKustomizationThatDroppedTheObject(t *testing.T) {
 		object  *unstructured.Unstructured
 		kept    *Owner
 	}{
-		"dropped from the inventory": {fluxCluster(kustomization([]string{"model-serving_other__Secret"})), servingObject(), models},
-		"inventory recorded empty":   {fluxCluster(kustomization([]string{})), servingObject(), models},
-		"listed in the inventory":    {fluxCluster(kustomization([]string{servingID})), servingObject(), nil},
-		"no inventory recorded yet":  {fluxCluster(kustomization(nil)), servingObject(), nil},
-		"the kustomization prunes":   {fluxCluster(pruning), servingObject(), nil},
-		"kustomization gone":         {fluxCluster(), servingObject(), nil},
-		"written live":               {fluxCluster(), obj("v1", "Secret", "kagent", "key", nil, nil), nil},
-		"dropped by a remote one":    {fluxCluster(remote([]string{"model-serving_other__Secret"})), servingObject(), models},
-		"listed by a remote one":     {fluxCluster(remote([]string{servingID})), servingObject(), nil},
+		"dropped from the inventory":                   {fluxCluster(kustomization([]string{"model-serving_other__Secret"})), servingObject(), models},
+		"inventory recorded empty":                     {fluxCluster(kustomization([]string{})), servingObject(), models},
+		"listed in the inventory":                      {fluxCluster(kustomization([]string{servingID})), servingObject(), nil},
+		"no inventory recorded yet":                    {fluxCluster(kustomization(nil)), servingObject(), nil},
+		"the kustomization prunes":                     {fluxCluster(pruning), servingObject(), nil},
+		"kustomization gone":                           {fluxCluster(), servingObject(), nil},
+		"written live":                                 {fluxCluster(), obj("v1", "Secret", "kagent", "key", nil, nil), nil},
+		"dropped by one through a kubeconfig Secret":   {fluxCluster(remote(map[string]any{"secretRef": map[string]any{"name": "wc-kubeconfig"}}, []string{"model-serving_other__Secret"})), servingObject(), nil},
+		"listed by one through a kubeconfig ConfigMap": {fluxCluster(remote(map[string]any{"configMapRef": map[string]any{"name": "wc-kubeconfig"}}, []string{servingID})), servingObject(), nil},
 	} {
 		t.Run(name, func(t *testing.T) {
-			kept, err := Kept(context.Background(), tc.cluster, tc.object)
+			left, err := kept(context.Background(), localReader(tc.cluster), tc.object)
 			require.NoError(t, err)
-			assert.Equal(t, tc.kept, kept)
+			assert.Equal(t, tc.kept, left)
 		})
 	}
 }

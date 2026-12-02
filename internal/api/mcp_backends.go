@@ -74,7 +74,7 @@ func (t *tools) registerBackendTools(s *mcpserver.MCPServer) {
 		mcp.WithString(argCredentialsSecret, mcp.Description("kserve: Secret in the serving namespace holding the Hugging Face token (optional)")),
 		mcp.WithString(argCredentialsKey, mcp.Description("Key in that Secret (default token)")),
 		mcp.WithString(argCluster, mcp.Description("kserve: target cluster name; local (default) is the cluster model-manager runs on")),
-		mcp.WithString(argOrganization, mcp.Description("kserve: the target cluster's organization")),
+		mcp.WithString(argOrganization, mcp.Description("kserve: the target's organization; names its kubeconfig Secret org-<organization>/<cluster>-kubeconfig (none: mode commit finds no target)")),
 		mcp.WithString(argAPIServer, mcp.Description("kserve: the target apiserver URL (required unless cluster is local)")),
 		mcp.WithString(argCABundle, mcp.Description("kserve: the target apiserver's CA bundle, PEM (required unless cluster is local)")),
 		mcp.WithString(argServingNamespace, mcp.Description("kserve: the serving namespace on the target (required)")),

@@ -2,6 +2,7 @@ package gitops
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/dynamic"
 	sigsyaml "sigs.k8s.io/yaml"
 
@@ -193,13 +195,20 @@ type Part struct {
 	Cluster   *Cluster
 }
 
-// Cluster is a remote cluster a part lands on: its name, and the caller's
-// client of it, which reads the namespace's Flux provenance there. The Flux
-// objects themselves are read on model-manager's own cluster, where Flux
-// runs and applies to the remote one through spec.kubeConfig.
+// Cluster is a remote cluster a part lands on: its name, the kubeconfig
+// Secret through which Flux applies to it, and the caller's client of it,
+// which reads the namespace there. The Flux objects themselves are read on
+// model-manager's own cluster, where Flux runs and applies to the remote one
+// through spec.kubeConfig.
 type Cluster struct {
-	Name    string
-	Dynamic func(ctx context.Context) (dynamic.Interface, error)
+	Name string
+	// KubeConfig is the Secret, by namespace and name, that a Flux object on
+	// model-manager's own cluster names in spec.kubeConfig.secretRef to apply
+	// to this cluster: only such a Kustomization applies the part's objects
+	// there. nil when model-manager cannot name it; then it finds no commit
+	// target on the cluster.
+	KubeConfig *types.NamespacedName
+	Dynamic    func(ctx context.Context) (dynamic.Interface, error)
 }
 
 // parts are the request's parts, the first one first.
@@ -401,7 +410,7 @@ func (c *Committer) plan(ctx context.Context, remote Remote, loc location, part 
 // model-manager's directory (a second file would make the Kustomization's
 // build fail on the duplicate), and a removal of an object that is not in
 // the directory at all: written live, or left behind by a Kustomization that
-// does not prune (Kept) — either way removed live, in mode apply — or
+// does not prune (kept) — either way removed live, in mode apply — or
 // applied by Flux from another file, or carrying labels its Kustomization
 // cannot confirm.
 func (c *Committer) inDirectory(ctx context.Context, remote Remote, loc location, part Part) error {
@@ -414,7 +423,7 @@ func (c *Committer) inDirectory(ctx context.Context, remote Remote, loc location
 		case err != nil && !errors.Is(err, commit.ErrFileNotFound):
 			return c.commitError(err)
 		case removal:
-			return c.notInDirectory(ctx, loc, obj, p)
+			return c.notInDirectory(ctx, loc, part, obj, p)
 		case obj.GetKind() == part.firstKind() && loc.owner != nil:
 			return fmt.Errorf("%w: %s %s/%s is applied from git by %s, but not from %s on %s: change it in the file it is written in", backend.ErrConflict, obj.GetKind(), obj.GetNamespace(), obj.GetName(), loc.owner, p, loc.Branch)
 		}
@@ -434,27 +443,32 @@ func (c *Committer) inDirectory(ctx context.Context, remote Remote, loc location
 	return nil
 }
 
-// notInDirectory is the refusal of a removal of obj, whose file p is not in
-// the location: left behind by a Kustomization that does not prune (Kept),
-// carrying labels its Kustomization cannot confirm, which mode apply refuses
-// as well, or else written live.
-func (c *Committer) notInDirectory(ctx context.Context, loc location, obj *unstructured.Unstructured, p string) error {
-	client, err := c.dyn(ctx)
-	if err != nil {
-		return err
-	}
-	kept, err := Kept(ctx, client, obj)
-	if err != nil {
-		return err
-	}
+// notInDirectory is the refusal of a removal of obj, the part's object, whose
+// file p is not in the location: left behind by a Kustomization that does not
+// prune (kept), carrying labels its Kustomization cannot confirm, which mode
+// apply refuses as well, or else written live. Both are read on the cluster
+// the part lands on (reader).
+func (c *Committer) notInDirectory(ctx context.Context, loc location, part Part, obj *unstructured.Unstructured, p string) error {
 	what := fmt.Sprintf("%s %s/%s", obj.GetKind(), obj.GetNamespace(), obj.GetName())
-	if kept != nil {
-		return fmt.Errorf("%w: %s is no longer in git (no %s on %s), and Flux does not prune %s (spec.prune false): its file's removal left the object on the installation, dropped from the Kustomization's inventory — repeat the call in mode apply, and model-manager removes it live", backend.ErrConflict, what, p, loc.Branch, kept)
+	if part.Cluster != nil && part.Cluster.KubeConfig == nil {
+		return fmt.Errorf("%w: %s is not in %s (no %s on %s), and %s, so it cannot tell whether Flux applies the object — remove it with mode apply if it was written live", backend.ErrConflict, what, loc.Repository, p, loc.Branch, noKubeConfig(part))
 	}
-	owner, err := Applying(ctx, client, obj)
+	r, err := c.reader(ctx, part)
 	if err != nil {
 		return err
 	}
+	left, err := kept(ctx, r, obj)
+	if err != nil {
+		return err
+	}
+	if left != nil {
+		return fmt.Errorf("%w: %s is no longer in git (no %s on %s), and Flux does not prune %s (spec.prune false): its file's removal left the object on the installation, dropped from the Kustomization's inventory — repeat the call in mode apply, and model-manager removes it live", backend.ErrConflict, what, p, loc.Branch, left)
+	}
+	res, err := resolve(ctx, r, obj)
+	if err != nil {
+		return err
+	}
+	owner := res.owner
 	if owner != nil && owner.Unconfirmed != "" {
 		return fmt.Errorf("%w: %s is not in %s (no %s on %s), and %s: call again once Flux applied that Kustomization", backend.ErrConflict, what, loc.Repository, p, loc.Branch, owner.Unconfirmed)
 	}
@@ -487,41 +501,26 @@ func (p Part) on() string {
 	return "cluster " + p.Cluster.Name
 }
 
-// locate is a part's location. On model-manager's own cluster it is the one
-// model-manager finds (find): gitops-commit's Flux resolver follows the Flux
-// provenance of the part's existing object, else of its namespace, and an
-// object's Kustomization labels count only when its inventory lists the
-// object. A target that the caller names takes its place only where
-// model-manager finds none (foundNone). Where it finds one, the caller's
-// target must be that same directory of that repository and branch, and the
-// answer is the found target, with its Kustomization and prune; another is
-// refused (namedConflict), so a caller never moves the files of what a
-// Kustomization applies to another target. A read that failed, and a source
-// that gives no commit target, are errors whether the caller names a target
-// or not. The caller's target is checked before anything is read. A remote
-// part takes the caller's target as it is, and otherwise follows the labels
-// (resolveRemote).
+// locate is a part's location: the one model-manager finds (find), where
+// gitops-commit's Flux resolver follows the Flux provenance of the part's
+// existing object, else of its namespace, on the cluster the part lands on.
+// An object's Kustomization labels count only when its inventory lists the
+// object, and on a remote cluster only when that Kustomization applies
+// through the cluster's kubeconfig Secret. A target that the caller names
+// takes its place only where model-manager finds none (foundNone). Where it
+// finds one, the caller's target must be that same directory of that
+// repository and branch, and the answer is the found target, with its
+// Kustomization and prune; another is refused (namedConflict), so a caller
+// never moves the files of what a Kustomization applies to another target.
+// Labels of the part's existing object that their Kustomization does not
+// apply find none too: a removal of that object follows its namespace only
+// without a caller's target. A read that failed, and a source that gives no
+// commit target, are errors whether the caller names a target or not. The
+// caller's target is checked before anything is read.
 func (c *Committer) locate(ctx context.Context, part Part, target Target) (location, error) {
 	labelled := part.labelled()
 	if labelled != nil && labelled.Kind == KindHelmRelease {
 		return location{}, fmt.Errorf("%w: the object is rendered by %s: change the release's values in git", backend.ErrConflict, labelled)
-	}
-	if part.Cluster != nil {
-		if !target.Empty() {
-			loc, err := explicitLocation(target)
-			loc.owner = labelled
-			return loc, err
-		}
-		owner := labelled
-		if owner == nil {
-			var err error
-			if owner, err = c.namespaceOwner(ctx, part); err != nil {
-				return location{}, err
-			}
-		}
-		loc, err := c.resolveRemote(ctx, owner, part)
-		loc.owner = labelled
-		return loc, err
 	}
 	var named location
 	if !target.Empty() {
@@ -530,21 +529,11 @@ func (c *Committer) locate(ctx context.Context, part Part, target Target) (locat
 			return location{}, err
 		}
 	}
-	dyn, err := c.dyn(ctx)
-	if err != nil {
-		return location{}, err
-	}
-	var existing resolved
-	if part.Existing != nil {
-		if existing, err = resolve(ctx, dyn, part.Existing); err != nil {
-			return location{}, err
-		}
-	}
-	found, err := c.find(ctx, dyn, existing, part)
+	found, existing, err := c.find(ctx, part)
 	switch {
 	case target.Empty():
 		return found, err
-	case foundNone(err):
+	case foundNone(err), err == nil && existing.notApplied != nil:
 		// An owner whose labels are unconfirmed still holds the write to its
 		// file: a second file would break the Kustomization's build.
 		named.owner = existing.owner
@@ -557,19 +546,61 @@ func (c *Committer) locate(ctx context.Context, part Part, target Target) (locat
 	return found, nil
 }
 
-// find is the location model-manager finds for a part on its own cluster,
-// the answer of a call that names no target: the directory of the
-// Kustomization that lists the part's existing object (listedLocation), with
-// existing the resolver's answer for that object, else the namespace's
-// (namespaceLocation). An answer in which it finds none is a noTargetError.
-func (c *Committer) find(ctx context.Context, dyn dynamic.Interface, existing resolved, part Part) (location, error) {
+// find is the location model-manager finds for a part on the cluster it
+// lands on, the answer of a call that names no target, with the resolver's
+// answer for the part's existing object: the directory of the Kustomization
+// that lists that object (listedLocation), else the namespace's
+// (namespaceLocation). An answer in which it finds none is a noTargetError,
+// and so is a remote cluster whose kubeconfig Secret model-manager cannot
+// name (reader).
+func (c *Committer) find(ctx context.Context, part Part) (location, resolved, error) {
+	r, err := c.reader(ctx, part)
+	if err != nil {
+		return location{}, resolved{}, err
+	}
+	var existing resolved
+	if part.Existing != nil {
+		if existing, err = resolve(ctx, r, part.Existing); err != nil {
+			return location{}, resolved{}, err
+		}
+	}
+	var loc location
 	switch {
 	case existing.owner != nil:
-		return listedLocation(ctx, dyn, existing, part.Existing, part)
+		loc, err = listedLocation(ctx, r.flux, existing, part.Existing, part)
 	case existing.notApplied != nil && len(part.Write) > 0:
-		return location{}, noTargetError{fmt.Errorf("%w: %v: %s %s/%s is not applied from git, whatever its labels say — change it with mode apply", backend.ErrConflict, existing.notApplied, part.Existing.GetKind(), part.Existing.GetNamespace(), part.Existing.GetName())}
+		err = noTargetError{fmt.Errorf("%w: %v: %s %s/%s is not applied from git, whatever its labels say — change it with mode apply", backend.ErrConflict, existing.notApplied, part.Existing.GetKind(), part.Existing.GetNamespace(), part.Existing.GetName())}
+	default:
+		loc, err = c.namespaceLocation(ctx, r, part)
 	}
-	return c.namespaceLocation(ctx, dyn, part)
+	return loc, existing, err
+}
+
+// reader is the Flux provenance reader of the cluster the part lands on. On a
+// remote cluster model-manager finds no target when it cannot name the
+// kubeconfig Secret through which Flux applies there.
+func (c *Committer) reader(ctx context.Context, part Part) (reader, error) {
+	dyn, err := c.dyn(ctx)
+	if err != nil {
+		return reader{}, err
+	}
+	if part.Cluster == nil {
+		return localReader(dyn), nil
+	}
+	if part.Cluster.KubeConfig == nil {
+		return reader{}, noTargetError{fmt.Errorf("%w: %s: commit mode needs the repository — pass repository, branch and path", backend.ErrInvalid, noKubeConfig(part))}
+	}
+	objects, err := part.Cluster.Dynamic(ctx)
+	if err != nil {
+		return reader{}, err
+	}
+	return remoteReader(dyn, objects, *part.Cluster.KubeConfig), nil
+}
+
+// noKubeConfig says why model-manager cannot hold a remote part to the Flux
+// objects that apply there: it cannot name the cluster's kubeconfig Secret.
+func noKubeConfig(part Part) string {
+	return fmt.Sprintf("model-manager cannot name the kubeconfig Secret through which Flux applies to %s, as the kserve backend's target names no organization (spec.kserve.target.organization)", part.on())
 }
 
 // noTargetError is an answer in which model-manager finds no commit target
@@ -653,19 +684,20 @@ func targetLocation(ctx context.Context, dyn dynamic.Interface, t fluxtarget.Tar
 	return location{Location: t.Location, kustomization: k.Namespace + "/" + k.Name, prune: k.Prune}, nil
 }
 
-// namespaceLocation is where a new object of the part's namespace on
-// model-manager's own cluster goes: the directory of the Kustomization that
-// lists the Namespace in its inventory (gitops-commit's ForNamespace), or,
-// for a namespace a HelmRelease renders, of the Kustomization that lists that
-// HelmRelease. A namespace without Flux labels, or whose labels name a Flux
-// object that does not apply it, finds none, and so does a Namespace the
-// caller cannot read (forbidden, or not found). Neither does a Namespace or
-// HelmRelease that its Kustomization applies from a source that gives no
-// commit target: the part's object is not that object, so the caller's
-// target is taken, and without one the answer refuses, naming that source
-// (sourceRefusal).
-func (c *Committer) namespaceLocation(ctx context.Context, dyn dynamic.Interface, part Part) (location, error) {
-	owner, err := c.namespaceOwner(ctx, part)
+// namespaceLocation is where a new object of the part's namespace goes: the
+// directory of the Kustomization that lists the Namespace in its inventory
+// (gitops-commit's ForNamespace, through r's resolver), or, for a namespace a
+// HelmRelease renders, of the Kustomization that lists that HelmRelease on
+// model-manager's own cluster, and on a remote one of the Kustomization that
+// applies through the HelmRelease's kubeconfig Secret (releaseLocation). A
+// namespace without Flux labels, or whose labels name a Flux object that
+// does not apply it, finds none, and so does a Namespace the caller cannot
+// read (forbidden, or not found). Neither does a Namespace or HelmRelease
+// that its Kustomization applies from a source that gives no commit target:
+// the part's object is not that object, so the caller's target is taken, and
+// without one the answer refuses, naming that source (sourceRefusal).
+func (c *Committer) namespaceLocation(ctx context.Context, r reader, part Part) (location, error) {
+	owner, err := namespaceOwner(ctx, r, part)
 	switch {
 	case errors.Is(err, backend.ErrInvalid), apierrors.IsForbidden(err), apierrors.IsNotFound(err):
 		return location{}, noTargetError{err}
@@ -673,6 +705,9 @@ func (c *Committer) namespaceLocation(ctx context.Context, dyn dynamic.Interface
 		return location{}, err
 	}
 	if owner.Kind == KindHelmRelease {
+		if r.kubeConfig != nil {
+			return c.releaseLocation(ctx, r, owner, part)
+		}
 		hr, err := c.owner(ctx, HelmReleaseGVR, owner, part)
 		switch {
 		case errors.Is(err, backend.ErrInvalid):
@@ -680,38 +715,38 @@ func (c *Committer) namespaceLocation(ctx context.Context, dyn dynamic.Interface
 		case err != nil:
 			return location{}, err
 		}
-		r, err := resolve(ctx, dyn, hr)
+		res, err := resolve(ctx, r, hr)
 		if err != nil {
 			return location{}, err
 		}
-		if r.owner == nil || r.owner.Kind != KindKustomization {
+		if res.owner == nil || res.owner.Kind != KindKustomization {
 			why := ""
-			if r.notApplied != nil {
-				why = " (" + r.notApplied.Error() + ")"
+			if res.notApplied != nil {
+				why = " (" + res.notApplied.Error() + ")"
 			}
 			return location{}, noTargetError{fmt.Errorf("%w: %s is not applied by a Flux Kustomization that lists it%s: commit mode needs the repository — pass repository, branch and path", backend.ErrInvalid, owner, why)}
 		}
-		if sourceError(r.noTarget) {
-			return location{}, noTargetError{sourceRefusal(ctx, dyn, describe(hr.GetKind(), hr.GetNamespace(), hr.GetName()), r.owner, r.noTarget)}
+		if sourceError(res.noTarget) {
+			return location{}, noTargetError{sourceRefusal(ctx, r.flux, describe(hr.GetKind(), hr.GetNamespace(), hr.GetName()), res.owner, res.noTarget)}
 		}
 		// The HelmRelease is no object the commit changes: a new object has
 		// no owner in the location.
-		loc, err := listedLocation(ctx, dyn, r, hr, part)
+		loc, err := listedLocation(ctx, r.flux, res, hr, part)
 		loc.owner = nil
 		return loc, err
 	}
-	t, err := fluxtarget.NewFlux(dyn).ForNamespace(ctx, part.Namespace)
+	t, err := r.resolver.ForNamespace(ctx, part.Namespace)
 	switch {
 	case err == nil:
 		// ForNamespace holds spec.targetNamespace to the namespace; an object
 		// of another namespace in the part (a load's ModelConfig) is held here.
-		return targetLocation(ctx, dyn, t, part)
+		return targetLocation(ctx, r.flux, t, part)
 	case errors.Is(err, fluxtarget.ErrNotApplied):
 		return location{}, noTargetError{fmt.Errorf("%w: namespace %s on %s: %v — commit mode needs the repository: pass repository, branch and path, or use mode apply", backend.ErrInvalid, part.Namespace, part.on(), err)}
 	case errors.Is(err, fluxtarget.ErrTargetNamespace):
 		return location{}, noTargetError{fmt.Errorf("%w: %v, which would move the objects out of %s: pass repository, branch and path", backend.ErrInvalid, err, part.Namespace)}
 	case sourceError(err):
-		return location{}, noTargetError{sourceRefusal(ctx, dyn, describe("Namespace", "", part.Namespace), owner, err)}
+		return location{}, noTargetError{sourceRefusal(ctx, r.flux, describe("Namespace", "", part.Namespace), owner, err)}
 	case refused(err, KustomizationGVR):
 		return location{}, fmt.Errorf("%w: you may not read %s, which the labels of namespace %s name: model-manager cannot find the commit target of a write there", backend.ErrForbidden, owner, part.Namespace)
 	case refused(err, GitRepositoryGVR):
@@ -723,18 +758,8 @@ func (c *Committer) namespaceLocation(ctx context.Context, dyn dynamic.Interface
 
 // namespaceOwner is the Flux object the part's namespace carries, read on
 // the cluster the part lands on.
-func (c *Committer) namespaceOwner(ctx context.Context, part Part) (*Owner, error) {
-	var dyn dynamic.Interface
-	var err error
-	if part.Cluster != nil {
-		dyn, err = part.Cluster.Dynamic(ctx)
-	} else {
-		dyn, err = c.dyn(ctx)
-	}
-	if err != nil {
-		return nil, err
-	}
-	ns, err := dyn.Resource(namespaceGVR).Get(ctx, part.Namespace, metav1.GetOptions{})
+func namespaceOwner(ctx context.Context, r reader, part Part) (*Owner, error) {
+	ns, err := r.objects.Resource(namespaceGVR).Get(ctx, part.Namespace, metav1.GetOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("read namespace %s on %s for its Flux provenance: %w", part.Namespace, part.on(), err)
 	}
@@ -745,56 +770,46 @@ func (c *Committer) namespaceOwner(ctx context.Context, part Part) (*Owner, erro
 	return owner, nil
 }
 
-// resolveRemote is the location of a part on a remote cluster, whose
-// objects Flux on model-manager's own cluster applies through
-// spec.kubeConfig: an owning Kustomization must apply through one; an owning
-// HelmRelease (which renders the namespace there) names the cluster's
-// kubeconfig Secret, and the location is the one Kustomization in its
-// namespace applying through the same Secret. It follows the labels:
-// gitops-commit's resolver does not confirm an object through a
-// Kustomization that applies to another cluster.
-func (c *Committer) resolveRemote(ctx context.Context, owner *Owner, part Part) (location, error) {
-	dyn, err := c.dyn(ctx)
-	if err != nil {
-		return location{}, err
-	}
+// releaseLocation is where a new object goes in a namespace on a remote
+// cluster that the HelmRelease owner renders, by the namespace's labels: the
+// directory of the one Kustomization in owner's namespace that applies
+// through the cluster's kubeconfig Secret, which the HelmRelease must apply
+// through too (appliesHere). A HelmRelease outside the Secret's namespace,
+// which cannot name it, finds none before it is read; so do one that is gone
+// or applies through another Secret, none or several such Kustomizations,
+// and one of the failures of kustomizationLocation.
+func (c *Committer) releaseLocation(ctx context.Context, r reader, owner *Owner, part Part) (location, error) {
 	elsewhere := fmt.Sprintf("pass repository, branch and path of a directory a Flux Kustomization applies to %s", part.on())
-	if owner.Kind == KindKustomization {
-		ks, err := c.owner(ctx, KustomizationGVR, owner, part)
-		if err != nil {
-			return location{}, err
-		}
-		if kubeConfigSecret(ks) == "" {
-			return location{}, fmt.Errorf("%w: %s applies to model-manager's own cluster, not to %s (no spec.kubeConfig): its files would land there — %s", backend.ErrInvalid, owner, part.on(), elsewhere)
-		}
-		return c.locationOf(ctx, owner, ks, part)
+	if owner.Namespace != r.kubeConfig.Namespace {
+		return location{}, noTargetError{fmt.Errorf("%w: namespace %s on %s is labelled as rendered by %s, which cannot apply through the kubeconfig Secret %s of %s: a HelmRelease's spec.kubeConfig names a Secret in its own namespace — %s", backend.ErrInvalid, part.Namespace, part.on(), owner, r.kubeConfig, part.on(), elsewhere)}
 	}
 	hr, err := c.owner(ctx, HelmReleaseGVR, owner, part)
-	if err != nil {
+	switch {
+	case errors.Is(err, backend.ErrInvalid):
+		return location{}, noTargetError{err}
+	case err != nil:
 		return location{}, err
 	}
-	secret := kubeConfigSecret(hr)
-	if secret == "" {
-		return location{}, fmt.Errorf("%w: namespace %s on %s is rendered by %s, which has no spec.kubeConfig naming that cluster — %s", backend.ErrInvalid, part.Namespace, part.on(), owner, elsewhere)
+	if !r.appliesHere(hr) {
+		return location{}, noTargetError{fmt.Errorf("%w: namespace %s on %s is rendered by %s, which does not apply through the kubeconfig Secret %s of %s — %s", backend.ErrInvalid, part.Namespace, part.on(), owner, r.kubeConfig, part.on(), elsewhere)}
 	}
-	list, err := dyn.Resource(KustomizationGVR).Namespace(owner.Namespace).List(ctx, metav1.ListOptions{})
+	list, err := r.flux.Resource(KustomizationGVR).Namespace(owner.Namespace).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		return location{}, fmt.Errorf("list Kustomizations in %s: %w", owner.Namespace, err)
 	}
 	var matches []*unstructured.Unstructured
 	var names []string
 	for i := range list.Items {
-		if kubeConfigSecret(&list.Items[i]) == secret {
+		if r.appliesHere(&list.Items[i]) {
 			matches = append(matches, &list.Items[i])
 			names = append(names, owner.Namespace+"/"+list.Items[i].GetName())
 		}
 	}
 	if len(matches) != 1 {
-		return location{}, fmt.Errorf("%w: namespace %s on %s is rendered by %s; %d Flux Kustomizations in %s apply through its kubeconfig Secret %s (%s), and commit mode needs exactly one — %s",
-			backend.ErrInvalid, part.Namespace, part.on(), owner, len(matches), owner.Namespace, secret, strings.Join(names, ", "), elsewhere)
+		return location{}, noTargetError{fmt.Errorf("%w: namespace %s on %s is rendered by %s; %d Flux Kustomizations in %s apply through its kubeconfig Secret %s (%s), and commit mode needs exactly one — %s",
+			backend.ErrInvalid, part.Namespace, part.on(), owner, len(matches), owner.Namespace, r.kubeConfig, strings.Join(names, ", "), elsewhere)}
 	}
-	ks := matches[0]
-	return c.locationOf(ctx, &Owner{Kind: KindKustomization, Namespace: ks.GetNamespace(), Name: ks.GetName()}, ks, part)
+	return kustomizationLocation(ctx, r.flux, matches[0], part)
 }
 
 // owner reads the Flux object owner names on model-manager's own cluster. One
@@ -815,12 +830,6 @@ func (c *Committer) owner(ctx context.Context, gvr schema.GroupVersionResource, 
 	return obj, nil
 }
 
-// kubeConfigSecret is the Secret a Flux object's spec.kubeConfig names, ""
-// for one applying to its own cluster.
-func kubeConfigSecret(obj *unstructured.Unstructured) string {
-	return nested(obj, "spec", "kubeConfig", "secretRef", "name")
-}
-
 // moves refuses the Kustomization ks (owner) when its targetNamespace would
 // move the part's objects out of their namespace.
 func moves(owner *Owner, ks *unstructured.Unstructured, part Part) error {
@@ -836,38 +845,40 @@ func moves(owner *Owner, ks *unstructured.Unstructured, part Part) error {
 	return nil
 }
 
-// locationOf is the Kustomization ks's (owner's) GitRepository and path on a
-// remote part, a Kustomization whose targetNamespace would move the part's
-// objects out of its namespace refused.
-func (c *Committer) locationOf(ctx context.Context, owner *Owner, ks *unstructured.Unstructured, part Part) (location, error) {
-	dyn, err := c.dyn(ctx)
-	if err != nil {
-		return location{}, err
-	}
+// kustomizationLocation is the directory of the Kustomization ks in its
+// GitRepository, which dyn reads (gitops-commit's provenance), for a
+// namespace on a remote cluster that a HelmRelease renders
+// (releaseLocation): the resolver confirms no HelmRelease. A Kustomization
+// whose targetNamespace would move the part's objects, and a source that
+// gives no commit target, find none; a read that fails is an error.
+func kustomizationLocation(ctx context.Context, dyn dynamic.Interface, ks *unstructured.Unstructured, part Part) (location, error) {
+	owner := &Owner{Kind: KindKustomization, Namespace: ks.GetNamespace(), Name: ks.GetName()}
 	if err := moves(owner, ks, part); err != nil {
-		return location{}, err
+		return location{}, noTargetError{err}
 	}
-	src := provenance.SourceRef{Kind: nested(ks, "spec", "sourceRef", "kind"), Name: nested(ks, "spec", "sourceRef", "name"), Namespace: nested(ks, "spec", "sourceRef", "namespace")}
-	flux := provenance.Flux{Kustomizations: []provenance.Kustomization{{Name: owner.Name, Namespace: owner.Namespace, SourceRef: src, Path: nested(ks, "spec", "path")}}}
-	if src.Kind == provenance.KindGitRepository {
-		srcNS := src.Namespace
-		if srcNS == "" {
-			srcNS = owner.Namespace
-		}
-		repo, err := dyn.Resource(GitRepositoryGVR).Namespace(srcNS).Get(ctx, src.Name, metav1.GetOptions{})
-		if err != nil && !apierrors.IsNotFound(err) {
-			return location{}, fmt.Errorf("get GitRepository %s/%s: %w", srcNS, src.Name, err)
-		}
-		if err == nil {
-			flux.GitRepositories = []provenance.GitRepository{{Name: src.Name, Namespace: srcNS, URL: nested(repo, "spec", "url"), Branch: nested(repo, "spec", "ref", "branch")}}
-		}
+	var flux provenance.Flux
+	if err := flux.Add(ks.Object); err != nil {
+		return location{}, fmt.Errorf("read %s: %w", owner, err)
 	}
-	loc, err := flux.Resolve(owner.Namespace, owner.Name)
+	k := flux.Kustomizations[0]
+	if k.SourceRef.Kind == provenance.KindGitRepository {
+		ns := cmp.Or(k.SourceRef.Namespace, k.Namespace)
+		repo, err := dyn.Resource(GitRepositoryGVR).Namespace(ns).Get(ctx, k.SourceRef.Name, metav1.GetOptions{})
+		switch {
+		case err == nil:
+			if err := flux.Add(repo.Object); err != nil {
+				return location{}, fmt.Errorf("read GitRepository %s/%s: %w", ns, k.SourceRef.Name, err)
+			}
+		case !apierrors.IsNotFound(err):
+			return location{}, fmt.Errorf("get GitRepository %s/%s: %w", ns, k.SourceRef.Name, err)
+		}
+		// A missing GitRepository is provenance.ErrNotFound from Resolve.
+	}
+	loc, err := flux.Resolve(k.Namespace, k.Name)
 	if err != nil {
-		return location{}, fmt.Errorf("%w: %s: %v — pass repository, branch and path", backend.ErrInvalid, owner, err)
+		return location{}, noTargetError{fmt.Errorf("%w: %s: no commit target: %v — pass repository, branch and path", backend.ErrInvalid, owner, err)}
 	}
-	prune, _, _ := unstructured.NestedBool(ks.Object, "spec", "prune")
-	return location{Location: loc, kustomization: owner.Namespace + "/" + owner.Name, prune: prune}, nil
+	return location{Location: loc, kustomization: k.Namespace + "/" + k.Name, prune: k.Prune}, nil
 }
 
 // fileOf is an object's file in the directory: named after a ModelConfig

@@ -7,6 +7,22 @@ A section is headed with the version that ships it (`## 1.26.0 — <title>`).
 A pull request that adds notes heads them `## Next — <title>`; the release
 renames each `Next` to its version.
 
+## Next — mode commit on a remote kserve target
+
+- **`organization` on remote kserve documents.** Mode commit on a remote
+  target now confirms the serving object's Flux provenance through the
+  target's kubeconfig Secret, `<cluster>-kubeconfig` in `org-<organization>`.
+  A remote kserve document without `spec.kserve.target.organization` finds no
+  commit target on the cluster: `load_model` and `unload_model` in mode commit
+  answer `invalid_request` unless the call names `repository`, `branch` and
+  `path`. Set `organization` on such documents.
+- **The Flux objects that apply to the target.** Only a Kustomization in
+  `org-<organization>` that applies through that Secret
+  (`spec.kubeConfig.secretRef`) and lists the object or its Namespace gives a
+  target, and a HelmRelease that renders the serving namespace must apply
+  through that Secret too. A fleet that applies to the cluster through another
+  Secret finds none: the call needs `repository`, `branch` and `path`.
+
 ## Next — allowed hosts and trusted origins
 
 - **Browser and proxy access.** `/mcp` refuses cross-origin browser requests and,

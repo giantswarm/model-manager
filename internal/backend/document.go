@@ -10,6 +10,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"sigs.k8s.io/yaml"
 )
@@ -425,6 +426,21 @@ func (t Target) Identity() *Target {
 		return nil
 	}
 	return &Target{Cluster: t.Cluster, Organization: t.Organization}
+}
+
+// KubeConfigSecret is the Secret through which Flux on model-manager's own
+// cluster applies to a remote target (a Kustomization's
+// spec.kubeConfig.secretRef), which commit mode holds the target's Flux
+// provenance to: <cluster>-kubeconfig in the organization's namespace
+// org-<organization>, where Cluster API keeps a workload cluster's
+// kubeconfig. nil for the local target, and for a target that names no
+// organization: model-manager cannot name the Secret, and commit mode finds
+// no target there. This is the one place of the rule.
+func (t Target) KubeConfigSecret() *types.NamespacedName {
+	if t.Local() || t.Organization == "" {
+		return nil
+	}
+	return &types.NamespacedName{Namespace: "org-" + t.Organization, Name: t.Cluster + "-kubeconfig"}
 }
 
 // kserveClusterName is the backend name of a serving cluster's kserve

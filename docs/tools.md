@@ -99,7 +99,7 @@ One backend per name (default: the kind); kserve takes one per serving cluster, 
       "type": "string"
     },
     "organization": {
-      "description": "kserve: the target cluster's organization",
+      "description": "kserve: the target's organization; names its kubeconfig Secret org-<organization>/<cluster>-kubeconfig (none: mode commit finds no target)",
       "type": "string"
     },
     "servingNamespace": {
