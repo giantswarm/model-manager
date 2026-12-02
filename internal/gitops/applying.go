@@ -176,15 +176,12 @@ func dropped(ks, obj *unstructured.Unstructured) bool {
 }
 
 // Refuse is ErrGitOpsOwned for an object Flux applies from git, or may still
-// apply (Applying), nil for one written live or left behind by its
-// Kustomization.
+// apply (Applying, RefuseOwned), nil for one written live or left behind by
+// its Kustomization.
 func Refuse(ctx context.Context, dyn dynamic.Interface, obj *unstructured.Unstructured) error {
 	owner, err := Applying(ctx, dyn, obj)
 	if err != nil {
 		return err
 	}
-	if owner == nil {
-		return nil
-	}
-	return fmt.Errorf("%w: %s", backend.ErrGitOpsOwned, Refusal(obj.GetKind(), obj.GetNamespace(), obj.GetName(), owner))
+	return RefuseOwned(ctx, dyn, obj.GetKind(), obj.GetNamespace(), obj.GetName(), owner)
 }

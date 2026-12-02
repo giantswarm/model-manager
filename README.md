@@ -101,7 +101,9 @@ is applied by nothing, and the write, unload and unwire paths change or
 remove it live. Labels an existing Kustomization cannot confirm still refuse
 a live write, and the answer names the cause: it has recorded no inventory
 yet (the owner then carries `unconfirmed`), or the caller may not read it
-(`forbidden`). A ModelConfig reports the owner that applies it as `gitops`
+(`forbidden`). An object its Kustomization applies from a source that is not
+git (an OCIRepository, a Bucket) is refused naming that source: change it
+there, as mode commit refuses it too. A ModelConfig reports the owner that applies it as `gitops`
 (`list_model_configs`, the inventory held the same way: a leftover reports
 none), and the wiring
 reconciler and the unload, unwire and delete paths leave such a ModelConfig
@@ -1000,8 +1002,21 @@ Kustomization does not list, or name a Kustomization that is gone, is
 refused (`conflict`: use mode apply), labels a Kustomization cannot confirm
 yet (it has recorded no inventory) and a namespace its Kustomization does not
 list give no target, and a namespace whose Kustomization sets another
-`spec.targetNamespace` is refused.
-Where there is none, `repository`, `branch` and `path` name it. A kserve
+`spec.targetNamespace` is refused. A Kustomization that lists the object, its
+Namespace, or the HelmRelease that renders the namespace, but whose source
+gives no GitHub target, is refused (`invalid_request`): a source that is not
+git (an OCIRepository, a Bucket) is named, since Flux applies the object from
+there; another cause is named after `no commit target`.
+`repository`, `branch` and `path` name the target only where model-manager
+finds none: where the same call without them answers one of the refusals
+above that ask for them or for mode apply, or where the caller cannot read
+the namespace. Where it finds one, they must name that same directory of that
+repository (compared without case) and branch, and the answer is the target
+found with its Kustomization; another is refused (`conflict`, naming the
+target found and its Kustomization), and nothing is written. A source that
+gives no GitHub target and a read that fails are refused with them too: a
+caller who may not read the Kustomization or its GitRepository gets
+`forbidden`, which names it. A kserve
 backend on a remote target splits the commit: the serving object
 lands on the target, its ModelConfig in the kagent namespace of
 model-manager's own cluster. The serving namespace's provenance is read on the
@@ -1012,7 +1027,8 @@ inventory check there. For a namespace a HelmRelease renders
 there, the location is the one Kustomization in the HelmRelease's namespace
 that applies through the same kubeconfig Secret; none or several are refused.
 The ModelConfig follows the kagent namespace's provenance, and an explicit
-`repository`/`branch`/`path` names the serving object's location only. Each
+`repository`/`branch`/`path` names the serving object's location only, taken
+as named. Each
 repository gets its own pull request, and the answer's `commit.also` lists the
 further locations. The files go under `<path>/model-manager/`, one per object, with the
 directory's `kustomization.yaml` and the parent's entry

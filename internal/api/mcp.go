@@ -93,7 +93,7 @@ const (
 func commitArgs() mcp.ToolOption {
 	opts := []mcp.ToolOption{
 		mcp.WithString(argMode, mcp.Enum(ModeApply, ModeCommit), mcp.Description("apply (default): write live as you (gitops_owned where Flux applies it from git). commit: open a pull request as you in its GitOps repository")),
-		mcp.WithString(argRepository, mcp.Description("mode commit: the repository (owner/name) if no Flux provenance names one; branch and path with it override that (remote kserve: serving object only)")),
+		mcp.WithString(argRepository, mcp.Description("mode commit: owner/name where Flux provenance gives none; else it, branch and path must name the target found (remote kserve: serving object only)")),
 		mcp.WithString(argBranch, mcp.Description("mode commit: the base branch of repository")),
 		mcp.WithString(argPath, mcp.Description("mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under <path>/model-manager/")),
 	}

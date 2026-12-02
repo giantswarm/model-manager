@@ -509,7 +509,7 @@ kserve: refused with unavailable, nothing created, without the llm-d control pla
       "type": "string"
     },
     "repository": {
-      "description": "mode commit: the repository (owner/name) if no Flux provenance names one; branch and path with it override that (remote kserve: serving object only)",
+      "description": "mode commit: owner/name where Flux provenance gives none; else it, branch and path must name the target found (remote kserve: serving object only)",
       "type": "string"
     },
     "tracing": {
@@ -720,7 +720,7 @@ On kserve only a ModelConfig this model-manager created is unwired; any other is
       "type": "string"
     },
     "repository": {
-      "description": "mode commit: the repository (owner/name) if no Flux provenance names one; branch and path with it override that (remote kserve: serving object only)",
+      "description": "mode commit: owner/name where Flux provenance gives none; else it, branch and path must name the target found (remote kserve: serving object only)",
       "type": "string"
     }
   },
@@ -771,7 +771,7 @@ Also removes a leftover without an instance label (written before model-manager 
       "type": "string"
     },
     "repository": {
-      "description": "mode commit: the repository (owner/name) if no Flux provenance names one; branch and path with it override that (remote kserve: serving object only)",
+      "description": "mode commit: owner/name where Flux provenance gives none; else it, branch and path must name the target found (remote kserve: serving object only)",
       "type": "string"
     }
   },
@@ -834,7 +834,7 @@ The backend decides how the ModelConfig authenticates (a kserve model on the mod
       "type": "string"
     },
     "repository": {
-      "description": "mode commit: the repository (owner/name) if no Flux provenance names one; branch and path with it override that (remote kserve: serving object only)",
+      "description": "mode commit: owner/name where Flux provenance gives none; else it, branch and path must name the target found (remote kserve: serving object only)",
       "type": "string"
     }
   },
