@@ -310,8 +310,9 @@ type LoadedModel struct {
 	ChartVersion string `json:"chartVersion,omitempty"`
 	// GitOps is the Flux object that applies the serving object from git
 	// (kserve), held to its Kustomization's inventory as unload_model holds
-	// it: absent for an object written live and for one its Kustomization no
-	// longer lists or that is gone. A GitOps-owned object is changed in git.
+	// it: absent for an object written live and for one its Kustomization does
+	// not list or that is gone. A Kustomization that has recorded no inventory
+	// yet is reported with Unconfirmed. A GitOps-owned object is changed in git.
 	GitOps *GitOpsOwner `json:"gitops,omitempty"`
 }
 
@@ -321,6 +322,12 @@ type GitOpsOwner struct {
 	Kind      string `json:"kind"`
 	Namespace string `json:"namespace"`
 	Name      string `json:"name"`
+	// Unconfirmed says why the Kustomization the object's labels name, which
+	// exists, cannot confirm that it applies the object: it has recorded no
+	// inventory yet, or the object's inventory id is ambiguous. Flux may still
+	// apply the object, so it is not written live. Empty when the
+	// Kustomization's inventory lists the object.
+	Unconfirmed string `json:"unconfirmed,omitempty"`
 }
 
 // String is "Kustomization flux-giantswarm/flux".

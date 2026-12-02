@@ -29,6 +29,7 @@ type WirePlan struct {
 	AlreadyWired *wiring.ModelConfigRef       `json:"alreadyWired,omitempty"`
 	Left         *wiring.NotOwnedError        `json:"left,omitempty"`
 	objects      []*unstructured.Unstructured // the rendered objects, as committed
+	existing     *unstructured.Unstructured   // the ModelConfig as it exists, whose provenance gives the commit target
 }
 
 // Objects are the plan's objects as rendered, for commit mode's files.
@@ -86,7 +87,7 @@ func (s *Service) PlanUnwire(ctx context.Context, name, ref string) (*WirePlan, 
 }
 
 func (p *WirePlan) fill(r *wiring.Rendered) {
-	p.ModelConfig, p.GitOps, p.Replaces, p.Left, p.objects = r.Name, r.GitOps, r.Replaces, r.Left, r.Objects
+	p.ModelConfig, p.GitOps, p.Replaces, p.Left, p.objects, p.existing = r.Name, r.GitOps, r.Replaces, r.Left, r.Objects, r.Existing
 	for _, obj := range r.Objects {
 		if obj.GetName() == r.Name && p.Namespace == "" {
 			p.Namespace = obj.GetNamespace()
@@ -148,7 +149,7 @@ func (s *Service) CommitWire(ctx context.Context, name, ref string, opts backend
 		return &CommitView{WirePlan: plan}, err
 	}
 	res, err := s.commit.Commit(ctx, gitops.Request{
-		Namespace: s.wiring.Namespace, Write: plan.objects, Owner: plan.GitOps, Target: target,
+		Namespace: s.wiring.Namespace, Write: plan.objects, Existing: plan.existing, Target: target,
 		Verb: "wire", Subject: plan.ModelConfig, Tool: "wire_model", DryRun: dryRun,
 		Summary: fmt.Sprintf("Wires the model `%s` (backend %s) into kagent: ModelConfig `%s/%s`", plan.Model, plan.Backend, s.wiring.Namespace, plan.ModelConfig),
 	})
@@ -170,7 +171,7 @@ func (s *Service) CommitUnwire(ctx context.Context, name, ref string, target git
 		return &CommitView{WirePlan: plan}, err
 	}
 	res, err := s.commit.Commit(ctx, gitops.Request{
-		Namespace: s.wiring.Namespace, Remove: plan.objects, Owner: plan.GitOps, Target: target,
+		Namespace: s.wiring.Namespace, Remove: plan.objects, Existing: plan.existing, Target: target,
 		Verb: "unwire", Subject: plan.ModelConfig, Tool: "unwire_model", DryRun: dryRun,
 		Summary: fmt.Sprintf("Unwires the model `%s` (backend %s) from kagent: removes ModelConfig `%s/%s`", plan.Model, plan.Backend, s.wiring.Namespace, plan.ModelConfig),
 	})

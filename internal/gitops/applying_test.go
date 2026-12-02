@@ -53,18 +53,28 @@ func TestApplyingHoldsAKustomizationToItsInventory(t *testing.T) {
 		cluster dynamic.Interface
 		object  *unstructured.Unstructured
 		owner   *Owner
+		// unconfirmed is in the owner's Unconfirmed: why the labels stand.
+		unconfirmed string
 	}{
-		"listed in the inventory":    {fluxCluster(kustomization([]string{"model-serving_other__Secret", servingID})), servingObject(), models},
-		"dropped from the inventory": {fluxCluster(kustomization([]string{"model-serving_other__Secret"})), servingObject(), nil},
-		"inventory recorded empty":   {fluxCluster(kustomization([]string{})), servingObject(), nil},
-		"no inventory recorded yet":  {fluxCluster(kustomization(nil)), servingObject(), models},
-		"kustomization gone":         {fluxCluster(), servingObject(), nil},
-		"rendered by a helm release": {fluxCluster(), obj("v1", "Secret", "kagent", "key", map[string]any{LabelHelmName: "agent-platform", LabelHelmNamespace: "giantswarm"}, nil), &Owner{Kind: KindHelmRelease, Namespace: "giantswarm", Name: "agent-platform"}},
-		"written live":               {fluxCluster(), obj("v1", "Secret", "kagent", "key", nil, nil), nil},
+		"listed in the inventory":    {cluster: fluxCluster(kustomization([]string{"model-serving_other__Secret", servingID})), object: servingObject(), owner: models},
+		"dropped from the inventory": {cluster: fluxCluster(kustomization([]string{"model-serving_other__Secret"})), object: servingObject()},
+		"inventory recorded empty":   {cluster: fluxCluster(kustomization([]string{})), object: servingObject()},
+		"no inventory recorded yet":  {cluster: fluxCluster(kustomization(nil)), object: servingObject(), owner: models, unconfirmed: "has recorded no inventory"},
+		"kustomization gone":         {cluster: fluxCluster(), object: servingObject()},
+		"rendered by a helm release": {cluster: fluxCluster(), object: obj("v1", "Secret", "kagent", "key", map[string]any{LabelHelmName: "agent-platform", LabelHelmNamespace: "giantswarm"}, nil), owner: &Owner{Kind: KindHelmRelease, Namespace: "giantswarm", Name: "agent-platform"}},
+		"written live":               {cluster: fluxCluster(), object: obj("v1", "Secret", "kagent", "key", nil, nil)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			owner, err := Applying(context.Background(), tc.cluster, tc.object)
 			require.NoError(t, err)
+			if owner != nil {
+				if tc.unconfirmed == "" {
+					assert.Empty(t, owner.Unconfirmed)
+				} else {
+					assert.Contains(t, owner.Unconfirmed, tc.unconfirmed)
+				}
+				owner.Unconfirmed = ""
+			}
 			assert.Equal(t, tc.owner, owner)
 		})
 	}
@@ -74,6 +84,13 @@ func TestKeptIsANonPruningKustomizationThatDroppedTheObject(t *testing.T) {
 	models := &Owner{Kind: KindKustomization, Namespace: "flux-giantswarm", Name: "models"}
 	pruning := kustomization([]string{})
 	pruning.Object["spec"].(map[string]any)["prune"] = true
+	// remote applies to another cluster (spec.kubeConfig), whose objects the
+	// resolver does not confirm: Kept reads its inventory itself.
+	remote := func(inventory []string) runtime.Object {
+		ks := kustomization(inventory)
+		ks.Object["spec"].(map[string]any)["kubeConfig"] = map[string]any{"secretRef": map[string]any{"name": "wc-kubeconfig"}}
+		return ks
+	}
 	for name, tc := range map[string]struct {
 		cluster dynamic.Interface
 		object  *unstructured.Unstructured
@@ -86,6 +103,8 @@ func TestKeptIsANonPruningKustomizationThatDroppedTheObject(t *testing.T) {
 		"the kustomization prunes":   {fluxCluster(pruning), servingObject(), nil},
 		"kustomization gone":         {fluxCluster(), servingObject(), nil},
 		"written live":               {fluxCluster(), obj("v1", "Secret", "kagent", "key", nil, nil), nil},
+		"dropped by a remote one":    {fluxCluster(remote([]string{"model-serving_other__Secret"})), servingObject(), models},
+		"listed by a remote one":     {fluxCluster(remote([]string{servingID})), servingObject(), nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			kept, err := Kept(context.Background(), tc.cluster, tc.object)
@@ -101,10 +120,23 @@ func TestApplyingReportsAKustomizationItCannotRead(t *testing.T) {
 		return true, nil, apierrors.NewForbidden(KustomizationGVR.GroupResource(), "models", fmt.Errorf("no"))
 	})
 	_, err := Applying(context.Background(), cluster, servingObject())
-	require.Error(t, err)
-	assert.True(t, apierrors.IsForbidden(err), "the read's own error is kept: %v", err)
-	assert.Contains(t, err.Error(), "Kustomization flux-giantswarm/models")
-	assert.Contains(t, err.Error(), "LLMInferenceService model-serving/tiny")
+	require.ErrorIs(t, err, backend.ErrForbidden)
+	assert.Contains(t, err.Error(), "you may not read Kustomization flux-giantswarm/models, which the labels of LLMInferenceService model-serving/tiny name", "the answer names the read, not the API server's text")
+}
+
+// A Kustomization that lists the object applies it, also when the caller may
+// not read the GitRepository it builds from: that read only says where the
+// object's file lives.
+func TestApplyingNeedsNoReadOfTheGitRepository(t *testing.T) {
+	ks := kustomization([]string{servingID})
+	ks.Object["spec"].(map[string]any)["sourceRef"] = map[string]any{"kind": "GitRepository", "name": "models"}
+	cluster := fluxCluster(ks)
+	cluster.(*dynamicfake.FakeDynamicClient).PrependReactor("get", "gitrepositories", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, apierrors.NewForbidden(GitRepositoryGVR.GroupResource(), "models", fmt.Errorf("no"))
+	})
+	owner, err := Applying(context.Background(), cluster, servingObject())
+	require.NoError(t, err)
+	assert.Equal(t, &Owner{Kind: KindKustomization, Namespace: "flux-giantswarm", Name: "models"}, owner)
 }
 
 func TestRefuseNamesTheKustomizationStillApplying(t *testing.T) {

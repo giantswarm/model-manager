@@ -239,7 +239,9 @@ func TestListReportsTheOwnerTheWriteToolsActOn(t *testing.T) {
 					continue
 				}
 				require.NotNil(t, ref.GitOps)
-				assert.Equal(t, gitops.Owner{Kind: gitops.KindKustomization, Namespace: "flux-giantswarm", Name: "flux"}, *ref.GitOps)
+				owner := *ref.GitOps
+				owner.Unconfirmed = "" // set before the Kustomization recorded an inventory
+				assert.Equal(t, gitops.Owner{Kind: gitops.KindKustomization, Namespace: "flux-giantswarm", Name: "flux"}, owner)
 			}
 
 			// The write tools agree: a gitops-owned ModelConfig is refused live.
