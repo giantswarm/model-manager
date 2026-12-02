@@ -184,6 +184,9 @@ func kept(ctx context.Context, r reader, obj *unstructured.Unstructured) (*Owner
 	if err != nil || res.owner != nil {
 		return nil, err
 	}
+	if r.kubeConfig != nil && owner.Namespace != r.kubeConfig.Namespace {
+		return nil, nil // it cannot name the Secret, which is in its own namespace
+	}
 	ks, err := r.flux.Resource(KustomizationGVR).Namespace(owner.Namespace).Get(ctx, owner.Name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		return nil, nil

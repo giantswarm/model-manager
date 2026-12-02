@@ -772,11 +772,15 @@ func namespaceOwner(ctx context.Context, r reader, part Part) (*Owner, error) {
 // cluster that the HelmRelease owner renders, by the namespace's labels: the
 // directory of the one Kustomization in owner's namespace that applies
 // through the cluster's kubeconfig Secret, which the HelmRelease must apply
-// through too (appliesHere). A HelmRelease that is gone or applies through
-// another Secret, none or several such Kustomizations, and one of the
-// failures of kustomizationLocation find none.
+// through too (appliesHere). A HelmRelease outside the Secret's namespace,
+// which cannot name it, finds none before it is read; so do one that is gone
+// or applies through another Secret, none or several such Kustomizations,
+// and one of the failures of kustomizationLocation.
 func (c *Committer) releaseLocation(ctx context.Context, r reader, owner *Owner, part Part) (location, error) {
 	elsewhere := fmt.Sprintf("pass repository, branch and path of a directory a Flux Kustomization applies to %s", part.on())
+	if owner.Namespace != r.kubeConfig.Namespace {
+		return location{}, noTargetError{fmt.Errorf("%w: namespace %s on %s is labelled as rendered by %s, which cannot apply through the kubeconfig Secret %s of %s: a HelmRelease's spec.kubeConfig names a Secret in its own namespace — %s", backend.ErrInvalid, part.Namespace, part.on(), owner, r.kubeConfig, part.on(), elsewhere)}
+	}
 	hr, err := c.owner(ctx, HelmReleaseGVR, owner, part)
 	switch {
 	case errors.Is(err, backend.ErrInvalid):

@@ -656,6 +656,19 @@ func TestARemotePartsTargetIsHeldToTheTargetsKubeconfigSecret(t *testing.T) {
 			wcKustomization("other-wc", "other-kubeconfig"),
 		}
 	}
+	// otherOrganization is a HelmRelease and a Kustomization of org-other
+	// through a Secret named as the target's, wc-kubeconfig: org-other's own
+	// cluster wc, whose directory is in lab-fleet too.
+	otherOrganization := func() []runtime.Object {
+		ks := wcKustomization("wc-apps", "wc-kubeconfig").(*unstructured.Unstructured)
+		ks.SetNamespace("org-other")
+		ks.Object["spec"].(map[string]any)["sourceRef"].(map[string]any)["namespace"] = "org-lab"
+		return []runtime.Object{
+			obj("helm.toolkit.fluxcd.io/v2", "HelmRelease", "org-other", "wc-connectivity", nil, map[string]any{"kubeConfig": map[string]any{"secretRef": map[string]any{"name": "wc-kubeconfig"}}}),
+			ks,
+		}
+	}
+	otherOrganizationRelease := map[string]any{LabelHelmName: "wc-connectivity", LabelHelmNamespace: "org-other"}
 	moving := listing(wcKustomization("moving", "wc-kubeconfig"), servingNamespaceID)
 	require.NoError(t, unstructured.SetNestedField(moving.Object, "default", "spec", "targetNamespace"))
 	for _, tc := range []struct {
@@ -668,7 +681,8 @@ func TestARemotePartsTargetIsHeldToTheTargetsKubeconfigSecret(t *testing.T) {
 		// noKubeConfig: model-manager cannot name the target's Secret.
 		noKubeConfig bool
 		// forbidden is a resource the caller may not get: namespaces on the
-		// target, kustomizations on model-manager's own cluster.
+		// target, kustomizations and helmreleases on model-manager's own
+		// cluster.
 		forbidden string
 		target    Target
 		// refusal and text are the answer's error, nil for a plan in dir,
@@ -683,12 +697,14 @@ func TestARemotePartsTargetIsHeldToTheTargetsKubeconfigSecret(t *testing.T) {
 		{name: "the labels name a Kustomization that applies to model-manager's own cluster", labels: labelledBy("mc-apps"), flux: []runtime.Object{listing(wcKustomization("mc-apps", ""), servingNamespaceID)}, refusal: backend.ErrInvalid, text: "applies to its own cluster (no spec.kubeConfig), not through Secret org-lab/wc-kubeconfig"},
 		{name: "a Kustomization through the target's Secret moves the objects", labels: labelledBy("moving"), flux: []runtime.Object{moving}, refusal: backend.ErrInvalid, text: "sets spec.targetNamespace default"},
 		{name: "a HelmRelease through another Secret renders the Namespace", labels: map[string]any{LabelHelmName: "other-connectivity", LabelHelmNamespace: "org-lab"}, flux: otherRelease(), refusal: backend.ErrInvalid, text: "HelmRelease org-lab/other-connectivity, which does not apply through the kubeconfig Secret org-lab/wc-kubeconfig"},
+		{name: "a HelmRelease of another organization through a Secret of the same name renders the Namespace", labels: otherOrganizationRelease, flux: otherOrganization(), refusal: backend.ErrInvalid, text: "HelmRelease org-other/wc-connectivity, which cannot apply through the kubeconfig Secret org-lab/wc-kubeconfig"},
 		{name: "model-manager cannot name the target's Secret", labels: labelledBy("wc-apps"), flux: []runtime.Object{wcApps()}, noKubeConfig: true, refusal: backend.ErrInvalid, text: "cannot name the kubeconfig Secret through which Flux applies to cluster wc"},
 		{name: "another target where a Kustomization through the target's Secret lists the Namespace", labels: labelledBy("wc-apps"), flux: []runtime.Object{wcApps()}, target: named, refusal: backend.ErrConflict,
 			text: `repository giantswarm/lab-fleet, branch main, path "clusters/wc/wc-apps", which the Flux Kustomization org-lab/wc-apps applies`},
 		{name: "the found target, written otherwise", labels: labelledBy("wc-apps"), flux: []runtime.Object{wcApps()}, target: Target{Repository: "GiantSwarm/Lab-Fleet", Branch: "main", Path: "./clusters/wc/wc-apps/"}, dir: "clusters/wc/wc-apps/model-manager", kustomization: "org-lab/wc-apps"},
 		{name: "a named target where the labels name a Kustomization through another Secret", labels: labelledBy("other-wc"), flux: []runtime.Object{listing(wcKustomization("other-wc", "other-kubeconfig"), servingNamespaceID)}, target: named, dir: "elsewhere/model-manager"},
 		{name: "a named target where a HelmRelease through another Secret renders the Namespace", labels: map[string]any{LabelHelmName: "other-connectivity", LabelHelmNamespace: "org-lab"}, flux: otherRelease(), target: named, dir: "elsewhere/model-manager"},
+		{name: "a named target where a HelmRelease of another organization, which the caller may not read, renders the Namespace", labels: otherOrganizationRelease, flux: otherOrganization(), forbidden: "helmreleases", target: named, dir: "elsewhere/model-manager"},
 		{name: "a named target where model-manager cannot name the target's Secret", labels: labelledBy("wc-apps"), flux: []runtime.Object{wcApps()}, noKubeConfig: true, target: named, dir: "elsewhere/model-manager"},
 		{name: "a named target in a Namespace without Flux labels", flux: []runtime.Object{wcApps()}, target: named, dir: "elsewhere/model-manager"},
 		{name: "a named target in a Namespace the caller cannot read", labels: labelledBy("wc-apps"), flux: []runtime.Object{wcApps()}, forbidden: "namespaces", target: named, dir: "elsewhere/model-manager"},
@@ -705,6 +721,10 @@ func TestARemotePartsTargetIsHeldToTheTargetsKubeconfigSecret(t *testing.T) {
 			case "kustomizations":
 				local.(*dynamicfake.FakeDynamicClient).PrependReactor("get", "kustomizations", func(k8stesting.Action) (bool, runtime.Object, error) {
 					return true, nil, apierrors.NewForbidden(KustomizationGVR.GroupResource(), "wc-apps", errors.New("no"))
+				})
+			case "helmreleases":
+				local.(*dynamicfake.FakeDynamicClient).PrependReactor("get", "helmreleases", func(k8stesting.Action) (bool, runtime.Object, error) {
+					return true, nil, apierrors.NewForbidden(HelmReleaseGVR.GroupResource(), "wc-connectivity", errors.New("no"))
 				})
 			}
 			fake := commit.NewFake()
@@ -734,31 +754,37 @@ func TestARemotePartsTargetIsHeldToTheTargetsKubeconfigSecret(t *testing.T) {
 // A removal on a remote target of an object git no longer holds names the
 // Kustomization that left it behind only where that Kustomization applies
 // through the target's kubeconfig Secret and does not prune. Labels that name
-// one applying through a ConfigMap or through another Secret do not count:
-// the object was written live.
+// one applying through a ConfigMap, through another Secret, or through a
+// Secret of the same name in another namespace do not count: the object was
+// written live.
 func TestARemoteRemovalNamesOnlyAKustomizationOfTheTargetThatLeftItBehind(t *testing.T) {
 	const servingID = "model-serving_qwen3_serving.kserve.io_LLMInferenceService"
-	nonPruning := func(name string, kubeConfig map[string]any, ids ...string) runtime.Object {
+	nonPruning := func(name string, kubeConfig map[string]any, ids ...string) *unstructured.Unstructured {
 		ks := listing(wcKustomization(name, ""), ids...)
 		ks.Object["spec"].(map[string]any)["prune"] = false
 		ks.Object["spec"].(map[string]any)["kubeConfig"] = kubeConfig
 		return ks
 	}
+	wcSecret := map[string]any{"secretRef": map[string]any{"name": "wc-kubeconfig"}}
+	otherOrganization := nonPruning("wc-models", wcSecret, "model-serving_other__Secret")
+	otherOrganization.SetNamespace("org-other")
 	for _, tc := range []struct {
-		name, labels string
-		flux         runtime.Object
-		text         string
+		name   string
+		labels map[string]any
+		flux   runtime.Object
+		text   string
 	}{
-		{name: "a Kustomization through the target's Secret dropped it", labels: "wc-models", flux: nonPruning("wc-models", map[string]any{"secretRef": map[string]any{"name": "wc-kubeconfig"}}, "model-serving_other__Secret"),
+		{name: "a Kustomization through the target's Secret dropped it", labels: labelledBy("wc-models"), flux: nonPruning("wc-models", wcSecret, "model-serving_other__Secret"),
 			text: "Flux does not prune Kustomization org-lab/wc-models"},
-		{name: "a Kustomization through a ConfigMap lists it", labels: "wc-config", flux: nonPruning("wc-config", map[string]any{"configMapRef": map[string]any{"name": "wc-kubeconfig"}}, servingID), text: "written live"},
-		{name: "a Kustomization through another Secret dropped it", labels: "other-wc", flux: nonPruning("other-wc", map[string]any{"secretRef": map[string]any{"name": "other-kubeconfig"}}, "model-serving_other__Secret"), text: "written live"},
+		{name: "a Kustomization through a ConfigMap lists it", labels: labelledBy("wc-config"), flux: nonPruning("wc-config", map[string]any{"configMapRef": map[string]any{"name": "wc-kubeconfig"}}, servingID), text: "written live"},
+		{name: "a Kustomization through another Secret dropped it", labels: labelledBy("other-wc"), flux: nonPruning("other-wc", map[string]any{"secretRef": map[string]any{"name": "other-kubeconfig"}}, "model-serving_other__Secret"), text: "written live"},
+		{name: "a Kustomization of another organization through a Secret of the same name dropped it", labels: map[string]any{LabelKustomizeName: "wc-models", LabelKustomizeNamespace: "org-other"}, flux: otherOrganization, text: "written live"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			local, _ := remoteClusters(listing(wcKustomization("wc-apps", "wc-kubeconfig"), servingNamespaceID), tc.flux)
 			fake := commit.NewFake()
 			fake.AddBranch(fleet, "main", map[string][]byte{"clusters/wc/wc-apps/kustomization.yaml": []byte("resources: []\n")})
-			isvc := obj("serving.kserve.io/v1alpha2", "LLMInferenceService", "model-serving", "qwen3", labelledBy(tc.labels), nil)
+			isvc := obj("serving.kserve.io/v1alpha2", "LLMInferenceService", "model-serving", "qwen3", tc.labels, nil)
 			req := servingRequest(namespaceOn("model-serving", labelledBy("wc-apps")))
 			req.Write, req.Remove, req.Existing, req.Also = nil, []*unstructured.Unstructured{isvc}, isvc, nil
 
