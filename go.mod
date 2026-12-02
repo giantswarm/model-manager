@@ -12,7 +12,7 @@ require (
 	github.com/giantswarm/mcp-toolkit/telemetry v0.1.1
 	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/google/go-containerregistry v0.22.1
-	github.com/mark3labs/mcp-go v1.6.0
+	github.com/mark3labs/mcp-go v1.7.0
 	github.com/mark3labs/mcp-go/otel v0.54.0
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.12.1
