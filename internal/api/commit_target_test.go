@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -267,16 +268,19 @@ func TestANewModelConfigGoesWhereTheKustomizationListingItsNamespaceBuilds(t *te
 func TestACallerNamedTargetIsTakenOnlyWhereModelManagerFindsNone(t *testing.T) {
 	elsewhere := map[string]any{"repository": "giantswarm/elsewhere", "branch": "main", "path": "other"}
 	found := `model-manager finds the commit target of this write itself: repository giantswarm/lab-gitops, branch main, path "flux", which the Flux Kustomization flux-giantswarm/flux applies. It takes a target that you name only where it finds none, and yours (repository giantswarm/elsewhere, branch main, path "other") is another`
+	const nonGitNamespace = "Namespace kagent is applied by the Flux Kustomization flux-giantswarm/flux from the OCIRepository flux-giantswarm/models, which is not a git source: Flux applies it from there, so a file in a GitHub repository would not be applied. Change it in that source; nothing was written"
 	for _, tc := range []struct {
 		name string
 		// listed are the ids the Kustomization flux lists, which the kagent
-		// Namespace's labels name; existing: the ModelConfig exists, labelled
-		// as flux's, and git holds its file there; forbidden: the caller may
-		// not get that resource.
-		listed    []string
-		existing  bool
-		forbidden schema.GroupResource
-		target    map[string]any
+		// Namespace's labels name; source, when set, the OCIRepository or
+		// the missing GitRepository flux builds from; existing: the
+		// ModelConfig exists, labelled as flux's, and git holds its file
+		// there; forbidden: the caller may not get that resource.
+		listed             []string
+		source, sourceKind string
+		existing           bool
+		forbidden          schema.GroupResource
+		target             map[string]any
 		// refusal is the answer's code and text, empty for a plan in repo,
 		// dir and kustomization.
 		refusal, text            string
@@ -289,9 +293,17 @@ func TestACallerNamedTargetIsTakenOnlyWhereModelManagerFindsNone(t *testing.T) {
 		{name: "a namespace its Kustomization does not list", target: elsewhere, repo: elsewhereRepo.String(), dir: "other/model-manager"},
 		{name: "a namespace the caller cannot read", listed: []string{kagentNamespaceID}, forbidden: schema.GroupResource{Resource: "namespaces"}, target: elsewhere, repo: elsewhereRepo.String(), dir: "other/model-manager"},
 		{name: "a namespace whose Kustomization the caller cannot read", listed: []string{kagentNamespaceID}, forbidden: gitops.KustomizationGVR.GroupResource(), target: elsewhere, refusal: "forbidden: ", text: "you may not read Kustomization flux-giantswarm/flux"},
+		{name: "a namespace whose GitRepository the caller cannot read", listed: []string{kagentNamespaceID}, forbidden: gitops.GitRepositoryGVR.GroupResource(), target: elsewhere, refusal: "forbidden: ", text: "you may not read the GitRepository that Kustomization flux-giantswarm/flux builds from"},
+		{name: "a namespace its Kustomization applies from a GitRepository that is gone", listed: []string{kagentNamespaceID}, source: "gone", target: elsewhere, refusal: "invalid_request: ", text: "no commit target: flux object not found: gitrepository flux-giantswarm/gone"},
+		{name: "a namespace its Kustomization applies from an OCIRepository", listed: []string{kagentNamespaceID}, source: "models", sourceKind: "OCIRepository", refusal: "invalid_request: ", text: nonGitNamespace},
+		{name: "a namespace its Kustomization applies from an OCIRepository, to a target the caller names", listed: []string{kagentNamespaceID}, source: "models", sourceKind: "OCIRepository", target: elsewhere, refusal: "invalid_request: ", text: nonGitNamespace},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			srv, fake, client := fluxServer(t, fluxKustomization("flux", labGitops.Name, tc.listed...), nil)
+			flux := fluxKustomization("flux", cmp.Or(tc.source, labGitops.Name), tc.listed...)
+			if tc.sourceKind != "" {
+				require.NoError(t, unstructured.SetNestedField(flux.Object, tc.sourceKind, "spec", "sourceRef", "kind"))
+			}
+			srv, fake, client := fluxServer(t, flux, nil)
 			if tc.existing {
 				text, isErr := callTool(t, srv, ToolWireModel, map[string]any{"model": "qwen3:0.6b"})
 				require.False(t, isErr, text)
@@ -361,6 +373,11 @@ func TestAModelConfigAppliedFromANonGitSourceIsChangedInThatSource(t *testing.T)
 		assert.Contains(t, text, source+": a live write would be undone on the next reconciliation. Change it in that source", tool)
 		assert.NotContains(t, text, "mode commit", tool)
 	}
+	text, isErr = callTool(t, srv, ToolDeleteModel, map[string]any{"model": "qwen3:0.6b"})
+	require.True(t, isErr, text)
+	assert.Contains(t, text, "gitops_owned: ")
+	assert.Contains(t, text, source+": a live write would be undone on the next reconciliation. Change it in that source; nothing was deleted — repeat with unwire=false to delete the weights alone")
+	assert.NotContains(t, text, "mode commit")
 	assert.Empty(t, fake.PullRequests())
 	_, err = client.Resource(modelConfigGVR).Namespace("kagent").Get(t.Context(), "qwen3-0-6b", metav1.GetOptions{})
 	require.NoError(t, err, "nothing is removed live")

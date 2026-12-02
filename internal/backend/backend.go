@@ -328,6 +328,11 @@ type GitOpsOwner struct {
 	// apply the object, so it is not written live. Empty when the
 	// Kustomization's inventory lists the object.
 	Unconfirmed string `json:"unconfirmed,omitempty"`
+	// Source is the Flux source that is not git ("OCIRepository
+	// flux-giantswarm/models") the Kustomization applies the object from,
+	// which a write's refusal reads and names (gitops.Sourced). Empty in the
+	// views, which do not read it.
+	Source string `json:"-"`
 }
 
 // String is "Kustomization flux-giantswarm/flux".

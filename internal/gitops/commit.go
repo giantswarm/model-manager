@@ -706,7 +706,7 @@ func (c *Committer) namespaceLocation(ctx context.Context, dyn dynamic.Interface
 	case sourceError(err):
 		return location{}, sourceRefusal(ctx, dyn, describe("Namespace", "", part.Namespace), owner, err)
 	case refused(err, KustomizationGVR):
-		return location{}, fmt.Errorf("%w: you may not read %s, which the labels of namespace %s name: model-manager cannot find the commit target of a new object there", backend.ErrForbidden, owner, part.Namespace)
+		return location{}, fmt.Errorf("%w: you may not read %s, which the labels of namespace %s name: model-manager cannot find the commit target of a write there", backend.ErrForbidden, owner, part.Namespace)
 	case refused(err, GitRepositoryGVR):
 		return location{}, fmt.Errorf("%w: you may not read the GitRepository that %s builds from", backend.ErrForbidden, owner)
 	default:
