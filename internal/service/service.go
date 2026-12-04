@@ -1904,8 +1904,8 @@ type BackendRemoval struct {
 	Unwires []string `json:"modelConfigs"`
 	// Blocking are the backend's ModelConfigs the removal cannot delete and
 	// no one else would: one without a recorded creator (unwire_model removes
-	// it), or one Flux applies, from git (unwire_model mode commit removes it)
-	// or from a source that is not git (removed in that source). One another
+	// it), or one Flux applies, from git or from a source that is not git
+	// (the reason then names that source, where it is removed). One another
 	// instance created is that instance's to remove.
 	Blocking []BlockingModelConfig `json:"blockedBy,omitempty"`
 }
