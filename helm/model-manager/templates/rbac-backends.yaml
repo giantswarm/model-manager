@@ -14,10 +14,14 @@ rules:
     resources: ["configmaps"]
     verbs: ["get", "list", "watch"]
   {{- if not $oauth.enabled }}
+  # Kubernetes authorizes top-level create without a resource name.
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["create"]
   - apiGroups: [""]
     resources: ["configmaps"]
     resourceNames: ["model-backend-ollama", "model-backend-lmstudio", "model-backend-lemonade", "model-backend-kserve"]
-    verbs: ["create", "update", "patch", "delete"]
+    verbs: ["update", "patch", "delete"]
   {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1

@@ -29,9 +29,7 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       labels:
-        {{- include "model-manager.cacheAgentSelectorLabels" . | nindent 8 }}
-        helm.sh/chart: {{ include "helm-mcp-lib.chart" . }}
-        app.kubernetes.io/managed-by: {{ .Release.Service }}
+        {{- include "model-manager.cacheAgentPodLabels" . | nindent 8 }}
         {{- with $agent.podLabels }}
         {{- toYaml . | nindent 8 }}
         {{- end }}

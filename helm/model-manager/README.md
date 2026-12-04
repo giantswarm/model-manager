@@ -81,8 +81,9 @@ can stay empty.
   image, mounting the claim read-only and serving its contents over HTTP — so
   no pods are created per read. Daemonset mode needs `kserve.cache.claimName`
   and usually `kserve.inventory.agent.nodeSelector` (a node-local claim mounts
-  on its node only); `networkPolicy.enabled` then also allows model-manager →
-  agent traffic. Deletes keep using a one-shot pod.
+  on its node only). Add native egress rules for the cache-agent port in
+  `ciliumNetworkPolicy.egress` or `networkPolicy.egress`. Deletes keep using a
+  one-shot pod.
 - The inventory names a cache directory after the repository known to have
   filled it: the marker of a pre-warm download, else the **cache index** — the
   ConfigMap `kserve.cache.indexConfigMap` (default `model-manager-cache-index`)
@@ -138,8 +139,8 @@ can stay empty.
 | kagent.apiVersion | string | `"auto"` | ModelConfig API version. `auto` discovers group and version; a bare version such as `v1alpha3` discovers the group serving it; a group/version such as `api.kagent.dev/v1alpha3` pins both. Discovery prefers `api.kagent.dev` (kagent 1.3 and later) over `kagent.dev` and re-runs every minute and when a call fails NotFound, so a running process follows a kagent upgrade. |
 | kagent.modelConfigPrefix | string | `""` | Prefix for generated ModelConfig names (empty: the sanitized model name, e.g. smollm2:135m -> smollm2-135m). |
 | kagent.autoWire | bool | `true` | Create a ModelConfig automatically when a pull completes or a model is loaded. |
-| kagent.disableWiring | bool | `false` | Disable all ModelConfig management; the `wire` capability reports false. A release that runs the kserve backend keeps its Kubernetes access (ServiceAccount token, RBAC) regardless — it needs the API for LLMInferenceServices, Jobs and nodes; only releases with the ollama and lemonade backends alone run without the API when wiring is off. |
-| oauth | object | `{"enabled":false,"resourceServer":{"requireResourceAccessTokens":false}}` | OAuth is off only for local development. With OAuth enabled every request acts as the person; the ServiceAccount only watches backend configuration. |
+| kagent.disableWiring | bool | `false` | Disable all ModelConfig management; the `wire` capability reports false. Backend registration keeps Kubernetes access regardless of wiring. With OAuth enabled, serving and wiring use the caller's permissions; the ServiceAccount only reads backend configuration. |
+| oauth | object | `{"enabled":false,"resourceServer":{"requireResourceAccessTokens":false}}` | OAuth is off only for local development. With OAuth enabled, Kubernetes requests use the caller's credentials; the ServiceAccount watches backend configuration. |
 | github.enabled | bool | `false` | Offer commit mode (`mode: commit` on `wire_model` and `unwire_model`: the pull request opened as the person in the repository that owns the kagent namespace). Needs `oauth.enabled` and `tokenExchange`: the MCPServer forwards the person's ID token as without commit mode and model-manager fetches their GitHub App user access token per commit. Off: muster forwards the ID token as the bearer (`muster.mcpServer.auth.forwardToken`) and commit mode is refused. |
 | github.apiURL | string | `"https://api.github.com"` | GitHub's REST API, for `GET /user` and the pull request. |
 | github.tokenExchange.tokenEndpoint | string | `""` | RFC 8693 token endpoint (muster's broker) that releases the person's GitHub App user access token for a commit: only commit mode asks for GitHub, and a commit without the grant answers `grant_required` naming `audience`. Needs `github.enabled`, `oauth.enabled` with Dex, `muster.mcpServer.auth.forwardToken`. With `auth.providerApps`, muster also attaches the person's App token to every call until giantswarm/giantswarm#39227. Required with `github.enabled`. |

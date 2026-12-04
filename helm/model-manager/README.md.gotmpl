@@ -82,8 +82,9 @@ can stay empty.
   image, mounting the claim read-only and serving its contents over HTTP — so
   no pods are created per read. Daemonset mode needs `kserve.cache.claimName`
   and usually `kserve.inventory.agent.nodeSelector` (a node-local claim mounts
-  on its node only); `networkPolicy.enabled` then also allows model-manager →
-  agent traffic. Deletes keep using a one-shot pod.
+  on its node only). Add native egress rules for the cache-agent port in
+  `ciliumNetworkPolicy.egress` or `networkPolicy.egress`. Deletes keep using a
+  one-shot pod.
 - The inventory names a cache directory after the repository known to have
   filled it: the marker of a pre-warm download, else the **cache index** — the
   ConfigMap `kserve.cache.indexConfigMap` (default `model-manager-cache-index`)

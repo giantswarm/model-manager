@@ -118,19 +118,18 @@ kagent:
   # loaded.
   autoWire: true
   # -- Disable all ModelConfig management; the `wire` capability reports false.
-  # A release that runs the kserve backend keeps its Kubernetes access
-  # (ServiceAccount token, RBAC) regardless — it needs the API for
-  # LLMInferenceServices, Jobs and nodes; only releases with the ollama and
-  # lemonade backends alone run without the API when wiring is off.
+  # Backend registration keeps Kubernetes access regardless of wiring.
+  # With OAuth enabled, serving and wiring use the caller's permissions;
+  # the ServiceAccount only reads backend configuration.
   disableWiring: false
 
-# -- OAuth is off only for local development. With OAuth enabled every request
-# acts as the person; the ServiceAccount only watches backend configuration.
+# -- OAuth is off only for local development. With OAuth enabled, Kubernetes
+# requests use the caller's credentials; the ServiceAccount watches backend configuration.
 oauth:  # @schema hidden: true
   enabled: false
   resourceServer:
-    # Forwarded identity tokens remain accepted until per-backend tokens are
-    # deployed (giantswarm/giantswarm#39102).
+    # Platform callers present OpenID Provider ID tokens rather than
+    # resource-specific OAuth access tokens.
     requireResourceAccessTokens: false
 
 github:
