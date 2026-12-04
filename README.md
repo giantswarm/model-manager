@@ -1070,7 +1070,8 @@ has recorded no inventory yet (call again once Flux applied it), a
 Kustomization whose `targetNamespace` would move the objects, a directory
 with two kustomization files (`conflict`, naming the directory and the files:
 keep one), and a file the commit adds that the base got while the call ran
-(`conflict`: call again, and the new call plans against the new base).
+(`conflict`: call again; the new call plans against the new base, and finds
+the pull request that the first call opened already in another repository).
 
 Commit mode needs the person's GitHub authority, offered with the chart's
 `github.enabled`. With `github.tokenExchange`, the MCPServer forwards the

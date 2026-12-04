@@ -939,10 +939,12 @@ func body(req Request, login string, plans []planned) string {
 
 // commitError answers a token GitHub refused with the consent to renew, and a
 // base the commit cannot land on as a conflict: a file the commit adds that
-// the base got after the plan read it (forge.Open refuses it before anything
-// is written; a new call plans against the new base), and a directory with
-// two kustomization files, which Kustomize refuses to build. A user
-// access token GitHub answers 401 for means the grant must be given again.
+// the base got after the plan read it (forge.Open refuses that repository
+// before it writes to it; a new call plans against the new base, and finds
+// the pull request it opened already in a repository that came first), and a
+// directory with two kustomization files, which Kustomize refuses to build. A
+// user access token GitHub answers 401 for means the grant must be given
+// again.
 func (c *Committer) commitError(err error) error {
 	switch {
 	case errors.Is(err, forge.ErrFileExists):
