@@ -1,43 +1,17 @@
 {{- $backends := include "model-manager.backends" . | fromJsonArray }}
 model-manager is running with the {{ join ", " $backends }} backend{{ if gt (len $backends) 1 }}s (the first is the default backend; GET /api/v1/backends lists them){{ end }}.
 
-  REST API : http://{{ include "model-manager.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.service.port }}/api/v1
-  Contract : http://{{ include "model-manager.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.service.port }}/api/v1/openapi.yaml
-{{- if .Values.mcp.enabled }}
-  MCP      : http://{{ include "model-manager.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.service.port }}{{ .Values.mcp.path }}
-{{- end }}
+  REST API : http://{{ include "helm-mcp-lib.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ int (include "helm-mcp-lib.service.values" . | fromJson).port }}/api/v1
+  Contract : http://{{ include "helm-mcp-lib.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ int (include "helm-mcp-lib.service.values" . | fromJson).port }}/api/v1/openapi.yaml
+{{- $service := include "helm-mcp-lib.service.values" . | fromJson }}
+  MCP      : http://{{ include "helm-mcp-lib.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ int $service.port }}{{ (include "helm-mcp-lib.mcp.values" . | fromJson).path }}
 
 Try it:
 
-  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "model-manager.fullname" . }} 8080:{{ .Values.service.port }}
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "helm-mcp-lib.fullname" . }} 8080:{{ int (include "helm-mcp-lib.service.values" . | fromJson).port }}
   curl -s localhost:8080/api/v1/backends
   curl -s localhost:8080/api/v1/models
 {{- if .Values.muster.mcpServer.enabled }}
 
 muster registers the server as MCPServer "{{ .Values.muster.mcpServer.name }}"; tools appear as x_{{ .Values.muster.mcpServer.name }}_<tool>.
-{{- end }}
-{{- $o := .Values.oauth }}
-{{- $deprecated := dict
-  "oauth.baseURL" (list $o.baseURL "oauth.authorizationServer.issuer")
-  "oauth.provider" (list $o.provider "oauth.authorizationServer.upstream.type")
-  "oauth.dex.issuerURL" (list $o.dex.issuerURL "oauth.authorizationServer.upstream.issuer")
-  "oauth.dex.clientID" (list $o.dex.clientID "oauth.authorizationServer.upstream.client.id")
-  "oauth.dex.clientSecret" (list $o.dex.clientSecret "oauth.authorizationServer.upstream.client.secretKeyRef")
-  "oauth.dex.caSecret.name" (list $o.dex.caSecret.name "oauth.authorizationServer.upstream.certificateAuthority.secretKeyRef")
-  "oauth.google.clientID" (list $o.google.clientID "oauth.authorizationServer.upstream.client.id")
-  "oauth.google.clientSecret" (list $o.google.clientSecret "oauth.authorizationServer.upstream.client.secretKeyRef")
-  "oauth.existingSecret" (list $o.existingSecret "oauth.authorizationServer.upstream.client.secretKeyRef")
-  "oauth.trustedAudiences" (list $o.trustedAudiences "the audiences of an oauth.resourceServer.trustedIssuers entry")
-  "oauth.sso.allowPrivateIPJWKSHosts" (list $o.sso.allowPrivateIPJWKSHosts "the allowPrivateIPJWKSHosts of an oauth.resourceServer.trustedIssuers entry")
-  "oauth.allowPublicClientRegistration" (list $o.allowPublicClientRegistration "nothing: MCP clients register with client ID metadata documents")
-  "oauth.dex.allowPrivateURLs" (list $o.dex.allowPrivateURLs "nothing: it has no effect")
-  "oauth.sso.allowPrivateIPs" (list $o.sso.allowPrivateIPs "nothing: it has no effect") }}
-{{- $set := list }}
-{{- range $key := keys $deprecated | sortAlpha }}{{ if index $deprecated $key 0 }}{{ $set = append $set $key }}{{ end }}{{ end }}
-{{- if and $o.enabled $set }}
-
-Deprecated values remain accepted throughout 1.x:
-{{- range $set }}
-  {{ . }}: use {{ index $deprecated . 1 }}
-{{- end }}
 {{- end }}

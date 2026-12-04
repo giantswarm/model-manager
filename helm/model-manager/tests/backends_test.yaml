@@ -1,0 +1,68 @@
+suite: backend arguments and commit mode
+templates:
+  - templates/deployment.yaml
+  - templates/mcpserver.yaml
+tests:
+  - it: renders kserve discovery and inventory arguments
+    template: templates/deployment.yaml
+    set:
+      backend: kserve
+      kserve.namespace: serving
+      kserve.inventory.mode: daemonset
+      kserve.cache.claimName: hf-cache
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --kserve-namespace=serving
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --kserve-inventory-mode=daemonset
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --kserve-cache-claim=hf-cache
+  - it: registers the broker App and preserves the connector identity
+    template: templates/mcpserver.yaml
+    set:
+      oauth.enabled: true
+      global.domain: example.test
+      global.identity: {issuerUrl: 'https://dex.example.test', clientId: platform, existingSecret: oauth}
+      github.enabled: true
+      github.tokenExchange: {tokenEndpoint: 'https://muster.example.test/oauth/token', audience: model-manager-app, existingSecret: exchange}
+      muster.mcpServer.enabled: true
+    asserts:
+      - equal:
+          path: spec.auth.providerApps
+          value: [model-manager-app]
+      - equal:
+          path: metadata.labels["agent-platform.giantswarm.io/tool-group"]
+          value: agent-platform
+      - equal:
+          path: spec.url
+          value: http://RELEASE-NAME-model-manager.NAMESPACE.svc.cluster.local:8080/mcp
+      - equal:
+          path: spec.approval.tools.add_backend
+          value: Allow
+  - it: mounts the token exchange client and broker CA
+    template: templates/deployment.yaml
+    set:
+      oauth.enabled: true
+      global.domain: example.test
+      global.identity: {issuerUrl: 'https://dex.example.test', clientId: platform, existingSecret: oauth}
+      github.enabled: true
+      github.tokenExchange: {tokenEndpoint: 'https://muster.example.test/oauth/token', audience: model-manager-app, existingSecret: exchange, caSecretName: broker-ca}
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content: {name: github-token-exchange, secret: {secretName: exchange, defaultMode: 0440}}
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --github-token-exchange-ca-file=/etc/model-manager/github-token-exchange-ca/ca.crt
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content: {name: github-token-exchange, mountPath: /etc/model-manager/github-token-exchange, readOnly: true}
+  - it: refuses GitHub without OAuth
+    template: templates/mcpserver.yaml
+    set:
+      github.enabled: true
+    asserts:
+      - failedTemplate: {}

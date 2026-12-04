@@ -11,10 +11,10 @@
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
-  name: {{ include "model-manager.fullname" . }}-cache-agent
+  name: {{ include "helm-mcp-lib.fullname" . }}-cache-agent
   namespace: {{ include "model-manager.kserveNamespace" . }}
   labels:
-    {{- include "model-manager.labels" . | nindent 4 }}
+    {{- include "helm-mcp-lib.labels" . | nindent 4 }}
     app.kubernetes.io/component: cache-agent
 spec:
   selector:
@@ -30,7 +30,7 @@ spec:
       {{- end }}
       labels:
         {{- include "model-manager.cacheAgentSelectorLabels" . | nindent 8 }}
-        helm.sh/chart: {{ include "model-manager.chart" . }}
+        helm.sh/chart: {{ include "helm-mcp-lib.chart" . }}
         app.kubernetes.io/managed-by: {{ .Release.Service }}
         {{- with $agent.podLabels }}
         {{- toYaml . | nindent 8 }}
@@ -43,11 +43,11 @@ spec:
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 10
       securityContext:
-        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+        {{- include "helm-mcp-lib.podSecurityContext" . | nindent 8 }}
       containers:
         - name: cache-agent
-          image: "{{ .Values.image.registry }}/{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
-          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          image: {{ include "helm-mcp-lib.image" . | quote }}
+          imagePullPolicy: {{ (include "helm-mcp-lib.workload.values" . | fromJson).image.pullPolicy }}
           args:
             - cache-agent
             - --listen=:{{ $agent.port }}
@@ -79,7 +79,7 @@ spec:
             periodSeconds: 10
             timeoutSeconds: 5
           securityContext:
-            {{- toYaml .Values.securityContext | nindent 12 }}
+            {{- include "helm-mcp-lib.securityContext" . | nindent 12 }}
           resources:
             {{- toYaml $agent.resources | nindent 12 }}
           volumeMounts:
