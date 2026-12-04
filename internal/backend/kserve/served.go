@@ -16,6 +16,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/client-go/dynamic"
 
 	"github.com/giantswarm/model-manager/internal/backend"
 	"github.com/giantswarm/model-manager/internal/gitops"
@@ -524,19 +525,44 @@ func parseServed(obj *unstructured.Unstructured, idx presetIndex, s settings) se
 }
 
 // owned is sv with its GitOps owner: the Flux object that applies obj now,
-// its Kustomization held to the inventory (gitops.Applying) — the one owner
-// resolution the read (list_loaded), the load and the unload act on.
+// its Kustomization held to the inventory — the one owner resolution the read
+// (list_loaded), the load and the unload act on. On a remote target the
+// Kustomization is read on model-manager's own cluster and counts only when
+// it applies through the target's kubeconfig Secret, as mode commit holds it
+// (gitops.ApplyingOn); a target without organization cannot name the Secret,
+// and Kustomization labels are reported unconfirmed.
 func (b *Backend) owned(ctx context.Context, obj *unstructured.Unstructured, sv served) (served, error) {
-	client, err := b.dynamic(ctx)
-	if err != nil {
-		return sv, err
-	}
-	owner, err := gitops.Applying(ctx, client, obj)
+	owner, err := gitops.ApplyingOn(ctx, b.fluxDynamic, b.fluxCluster(), obj)
 	if err != nil {
 		return sv, err
 	}
 	sv.GitOps = owner
 	return sv, nil
+}
+
+// fluxCluster is the target as gitops reads its Flux provenance: nil for the
+// local target; for a remote one its name, the kubeconfig Secret its
+// organization names (backend.Target.KubeConfigSecret) and the call's client
+// of it, as mode commit's remote part carries them.
+func (b *Backend) fluxCluster() *gitops.Cluster {
+	t := b.opts.Target
+	if t.Local() {
+		return nil
+	}
+	return &gitops.Cluster{Name: t.Cluster, KubeConfig: t.KubeConfigSecret(), Dynamic: b.dynamic}
+}
+
+// fluxDynamic is the call's client of the cluster Flux runs on: the local
+// target's own client, and for a remote target the client of model-manager's
+// own cluster (KServeOptions.FluxDynamic).
+func (b *Backend) fluxDynamic(ctx context.Context) (dynamic.Interface, error) {
+	if b.opts.Target.Local() {
+		return b.dynamic(ctx)
+	}
+	if b.opts.FluxDynamic == nil {
+		return nil, fmt.Errorf("the kserve backend on cluster %s has no client of model-manager's own cluster to read the Flux objects that apply there", b.opts.Target.Cluster)
+	}
+	return b.opts.FluxDynamic(ctx)
 }
 
 // readyTransition is the Ready condition's lastTransitionTime; zero without

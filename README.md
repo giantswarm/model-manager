@@ -101,7 +101,12 @@ is applied by nothing, and the write, unload and unwire paths change or
 remove it live. Labels an existing Kustomization cannot confirm still refuse
 a live write, and the answer names the cause: it has recorded no inventory
 yet (the owner then carries `unconfirmed`), or the caller may not read it
-(`forbidden`). An object its Kustomization applies from a source that is not
+(`forbidden`). On a kserve backend's remote target, the serving object's
+Kustomization is read on model-manager's own cluster and counts only when it
+applies through the target's kubeconfig Secret and lists the object, as in
+mode commit (below); a target without `organization` cannot name that
+Secret, so Kustomization labels there refuse a live write as `unconfirmed`.
+An object its Kustomization applies from a source that is not
 git (an OCIRepository, a Bucket) is refused naming that source: change it
 there, as mode commit refuses it too. A ModelConfig reports the owner that applies it as `gitops`
 (`list_model_configs`, the inventory held the same way: a leftover reports

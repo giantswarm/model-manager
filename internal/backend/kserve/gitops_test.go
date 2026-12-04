@@ -173,6 +173,113 @@ func TestTheReadAndTheLoadHoldTheOwnerToTheInventory(t *testing.T) {
 	}
 }
 
+// remoteKustomization is the Kustomization org-giantswarm/name on
+// model-manager's own cluster, which applies to a remote cluster through the
+// kubeconfig Secret secret and lists ids in its inventory.
+func remoteKustomization(name, secret string, ids ...string) *unstructured.Unstructured {
+	entries := make([]any, 0, len(ids))
+	for _, id := range ids {
+		entries = append(entries, map[string]any{"id": id, "v": "v1alpha1"})
+	}
+	return &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "kustomize.toolkit.fluxcd.io/v1", "kind": "Kustomization",
+		"metadata": map[string]any{"name": name, "namespace": "org-giantswarm"},
+		"spec":     map[string]any{"path": "./" + name, "prune": true, "kubeConfig": map[string]any{"secretRef": map[string]any{"name": secret}}},
+		"status":   map[string]any{"inventory": map[string]any{"entries": entries}},
+	}}
+}
+
+// On a remote target, list_loaded and unload in mode apply hold a serving
+// object's Kustomization labels to the Kustomization on model-manager's own
+// cluster that applies through the target's kubeconfig Secret
+// (org-<organization>/<cluster>-kubeconfig) and lists the object, as mode
+// commit does: it is reported as the owner, and the unload is refused. Forged
+// labels — a Kustomization through another Secret, or one that does not list
+// the object — leave the object to be removed live. A target without
+// organization cannot name the Secret: Kustomization labels are reported
+// unconfirmed and refuse the unload; an object without Flux labels is removed
+// live as before.
+func TestARemoteServingObjectsOwnerIsHeldToTheTargetsKubeconfigSecret(t *testing.T) {
+	const servingID = testServingNS + "_tiny_serving.kserve.io_LLMInferenceService"
+	for _, tc := range []struct {
+		name, organization string
+		// labels is the Kustomization of org-giantswarm that the serving
+		// object's labels name; empty: no Flux labels.
+		labels string
+		// owner is the owner list_loaded reports, empty for none;
+		// unconfirmed is in its Unconfirmed, empty for a confirmed one.
+		owner, unconfirmed string
+		// refusal is in the unload's gitops_owned refusal; empty: removed live.
+		refusal []string
+	}{
+		{name: "a Kustomization through the target's Secret lists it", organization: "giantswarm", labels: "gpu01-models", owner: "Kustomization org-giantswarm/gpu01-models",
+			refusal: []string{"LLMInferenceService model-serving/tiny is applied from git by Kustomization org-giantswarm/gpu01-models"}},
+		{name: "forged labels name a Kustomization through another Secret", organization: "giantswarm", labels: "other-wc"},
+		{name: "its Kustomization does not list it", organization: "giantswarm", labels: "gpu01-apps"},
+		{name: "the target names no organization", labels: "gpu01-models", owner: "Kustomization org-giantswarm/gpu01-models",
+			unconfirmed: "model-manager cannot name the kubeconfig Secret through which Flux applies to cluster gpu01, as the kserve backend's target names no organization (spec.kserve.target.organization)",
+			refusal:     []string{"the labels of LLMInferenceService model-serving/tiny name Kustomization org-giantswarm/gpu01-models", "use mode commit"}},
+		{name: "the target names no organization, and the object carries no Flux labels"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rf := newRemoteFixture(t)
+			ctx := callerContext(t)
+			for _, o := range []*backend.KServeOptions{&rf.b.opts, &rf.b.cfg.opts} {
+				o.Target.Organization = tc.organization
+			}
+			for _, ks := range []*unstructured.Unstructured{
+				remoteKustomization("gpu01-models", "gpu01-kubeconfig", servingID),
+				remoteKustomization("gpu01-apps", "gpu01-kubeconfig", testServingNS+"_other_serving.kserve.io_LLMInferenceService"),
+				remoteKustomization("other-wc", "other-kubeconfig", servingID),
+			} {
+				_, err := rf.flux.Resource(gitops.KustomizationGVR).Namespace("org-giantswarm").Create(ctx, ks, metav1.CreateOptions{})
+				require.NoError(t, err)
+			}
+			require.NoError(t, rf.b.Load(ctx, backend.LoadRequest{Name: tinyRepo}))
+			if tc.labels != "" {
+				res := rf.dyn.Resource(llmisvcGVR).Namespace(testServingNS)
+				obj, err := res.Get(ctx, "tiny", metav1.GetOptions{})
+				require.NoError(t, err)
+				labels := obj.GetLabels()
+				labels[gitops.LabelKustomizeName], labels[gitops.LabelKustomizeNamespace] = tc.labels, "org-giantswarm"
+				obj.SetLabels(labels)
+				_, err = res.Update(ctx, obj, metav1.UpdateOptions{})
+				require.NoError(t, err)
+			}
+
+			loaded, err := rf.b.ListLoaded(ctx)
+			require.NoError(t, err)
+			require.Len(t, loaded, 1)
+			if tc.owner == "" {
+				assert.Nil(t, loaded[0].GitOps, "written live")
+			} else {
+				require.NotNil(t, loaded[0].GitOps)
+				assert.Equal(t, tc.owner, loaded[0].GitOps.String())
+				if tc.unconfirmed == "" {
+					assert.Empty(t, loaded[0].GitOps.Unconfirmed)
+				} else {
+					assert.Contains(t, loaded[0].GitOps.Unconfirmed, tc.unconfirmed)
+				}
+			}
+
+			_, err = rf.b.Stop(ctx, "tiny")
+			left, getErr := rf.b.getServing(ctx, testServingNS, "tiny")
+			require.NoError(t, getErr)
+			if len(tc.refusal) == 0 {
+				require.NoError(t, err, "removed live")
+				assert.Nil(t, left, "the serving object is gone")
+			} else {
+				require.ErrorIs(t, err, backend.ErrGitOpsOwned)
+				for _, text := range tc.refusal {
+					assert.Contains(t, err.Error(), text)
+				}
+				assert.NotNil(t, left, "nothing is removed live")
+			}
+			rf.assertNothingAnonymous(t)
+		})
+	}
+}
+
 func TestServeDryRunCreatesNothing(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()

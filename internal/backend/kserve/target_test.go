@@ -39,11 +39,13 @@ var testTarget = backend.Target{Cluster: "gpu01", Organization: "giantswarm", AP
 // a workload cluster, as cmd's backendBuilder wires it: the fixture's clients
 // are the target reached with the caller's token; the configured clients are
 // the target without a credential — the apiserver refuses every call on them
-// as system:anonymous, and the test counts them.
+// as system:anonymous, and the test counts them. flux is model-manager's own
+// cluster, where Flux runs and applies to the target.
 type remoteFixture struct {
 	*fixture
 	anonCS  *kubefake.Clientset
 	anonDyn *dynamicfake.FakeDynamicClient
+	flux    *dynamicfake.FakeDynamicClient
 }
 
 func newRemoteFixture(t *testing.T) *remoteFixture {
@@ -62,13 +64,15 @@ func newRemoteFixture(t *testing.T) *remoteFixture {
 		}
 		return anonCS, anonDyn, nil
 	}
+	flux := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme())
+	fluxFor := func(context.Context) (dynamic.Interface, error) { return flux, nil }
 	for _, o := range []*backend.KServeOptions{&f.b.opts, &f.b.cfg.opts} {
-		o.Clientset, o.Dynamic, o.ClientsFor, o.Target = anonCS, anonDyn, clientsFor, testTarget
+		o.Clientset, o.Dynamic, o.ClientsFor, o.FluxDynamic, o.Target = anonCS, anonDyn, clientsFor, fluxFor, testTarget
 	}
 	f.b.cs, f.b.dyn = anonCS, anonDyn
 	f.b.targetREST = f.callerTargetREST
 	f.setDiscoveryOpts(context.Background(), discoveryOpts{gateway: testModelsHost})
-	return &remoteFixture{fixture: f, anonCS: anonCS, anonDyn: anonDyn}
+	return &remoteFixture{fixture: f, anonCS: anonCS, anonDyn: anonDyn, flux: flux}
 }
 
 // assertNothingAnonymous: no call reached the target without the caller.

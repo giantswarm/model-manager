@@ -7,7 +7,7 @@ A section is headed with the version that ships it (`## 1.26.0 — <title>`).
 A pull request that adds notes heads them `## Next — <title>`; the release
 renames each `Next` to its version.
 
-## Next — mode commit on a remote kserve target
+## Next — Flux provenance on a remote kserve target
 
 - **`organization` on remote kserve documents.** Mode commit on a remote
   target now confirms the serving object's Flux provenance through the
@@ -22,6 +22,13 @@ renames each `Next` to its version.
   target, and a HelmRelease that renders the serving namespace must apply
   through that Secret too. A fleet that applies to the cluster through another
   Secret finds none: the call needs `repository`, `branch` and `path`.
+- **Live writes on a remote target.** `list_loaded_models`, `unload_model` in
+  mode apply and a load that adds copies hold the serving object's
+  Kustomization labels to the same Kustomization: one that applies through
+  that Secret and lists the object is reported as its owner, and the live
+  write is refused (`gitops_owned`). A Kustomization on the target itself no
+  longer counts. Without `organization`, an object with Kustomization labels
+  is reported `unconfirmed` and is not unloaded live: set `organization`.
 
 ## Next — allowed hosts and trusted origins
 

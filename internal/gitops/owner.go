@@ -74,8 +74,9 @@ func Refusal(kind, namespace, name string, owner *Owner) string {
 }
 
 // RefuseOwned is ErrGitOpsOwned for kind namespace/name, an object owner
-// applies, or may still apply (Applying), nil for a nil owner: Refusal's
-// text for owner Sourced, which dyn reads on the cluster Applying read it on.
+// applies, or may still apply (Applying, ApplyingOn), nil for a nil owner:
+// Refusal's text for owner Sourced, which dyn reads on the cluster Flux runs
+// on, where Applying or ApplyingOn read it.
 func RefuseOwned(ctx context.Context, dyn dynamic.Interface, kind, namespace, name string, owner *Owner) error {
 	if owner == nil {
 		return nil

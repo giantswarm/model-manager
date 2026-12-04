@@ -884,12 +884,13 @@ func stoppable(sv served) error {
 // its Kustomization still lists (gitops.RefuseOwned, which names a source
 // that is not git). One the Kustomization dropped — a removal merged while
 // it does not prune leaves the object on the cluster, labels and all — is
-// model-manager's to delete, and the answer is nil (owned).
+// model-manager's to delete, and the answer is nil (owned). The source is read
+// on the cluster Flux runs on (fluxDynamic).
 func (b *Backend) applied(ctx context.Context, sv served) error {
 	if sv.GitOps == nil {
 		return nil
 	}
-	client, err := b.dynamic(ctx)
+	client, err := b.fluxDynamic(ctx)
 	if err != nil {
 		return err
 	}
