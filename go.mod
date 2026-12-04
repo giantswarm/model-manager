@@ -8,7 +8,7 @@ require (
 	github.com/giantswarm/gitops-commit v0.13.0
 	github.com/giantswarm/mcp-oauth v1.25.0
 	github.com/giantswarm/mcp-toolkit v0.17.1
-	github.com/giantswarm/mcp-toolkit/k8s v0.1.1
+	github.com/giantswarm/mcp-toolkit/k8s v0.2.0
 	github.com/giantswarm/mcp-toolkit/telemetry v0.1.1
 	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/google/go-containerregistry v0.22.1
