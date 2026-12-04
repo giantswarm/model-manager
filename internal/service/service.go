@@ -1904,8 +1904,9 @@ type BackendRemoval struct {
 	Unwires []string `json:"modelConfigs"`
 	// Blocking are the backend's ModelConfigs the removal cannot delete and
 	// no one else would: one without a recorded creator (unwire_model removes
-	// it), or one Flux applies from git. One another instance created is that
-	// instance's to remove.
+	// it), or one Flux applies, from git or from a source that is not git
+	// (the reason then names that source, where it is removed). One another
+	// instance created is that instance's to remove.
 	Blocking []BlockingModelConfig `json:"blockedBy,omitempty"`
 }
 
@@ -1955,6 +1956,12 @@ func (s *Service) PlanBackendRemoval(ctx context.Context, name backend.Name) (Ba
 			// Another instance's: left in place, as UnwireBackend does.
 		case rendered.Left != nil:
 			blocking.Reason = "it carries no " + wiring.InstanceLabel + " label, so only unwire_model removes it, once nothing references it; unwire it first"
+			out.Blocking = append(out.Blocking, blocking)
+		case rendered.GitOps != nil && rendered.GitOps.Source != "":
+			// Mode commit refuses one its Kustomization applies from a
+			// source that is not git (gitops.Sourced): it goes in that source.
+			o := rendered.GitOps
+			blocking.Reason = fmt.Sprintf("%s %s/%s applies it from the %s, which is not a git source; remove it from that source first", o.Kind, o.Namespace, o.Name, o.Source)
 			out.Blocking = append(out.Blocking, blocking)
 		case rendered.GitOps != nil:
 			o := rendered.GitOps

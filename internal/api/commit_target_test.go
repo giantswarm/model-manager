@@ -12,6 +12,7 @@ import (
 	mcpserver "github.com/mark3labs/mcp-go/server"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -19,12 +20,15 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
+	"k8s.io/client-go/kubernetes"
+	kubefake "k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/giantswarm/model-manager/internal/backend"
 	"github.com/giantswarm/model-manager/internal/buildinfo"
 	"github.com/giantswarm/model-manager/internal/gitops"
 	"github.com/giantswarm/model-manager/internal/jobs"
+	"github.com/giantswarm/model-manager/internal/registry"
 	"github.com/giantswarm/model-manager/internal/service"
 	"github.com/giantswarm/model-manager/internal/wiring"
 )
@@ -67,15 +71,42 @@ func gitRepository(repo commit.Repository) *unstructured.Unstructured {
 }
 
 // fluxServer is the MCP server of a model-manager whose wirer (kagent) and
-// commit mode read client: the kagent namespace, whose labels name the
-// Kustomization flux-giantswarm/flux (flux, which applies ./flux of
+// commit mode read fluxClient's client. The caller holds a GitHub grant whose
+// remote is fake; giantswarm/elsewhere carries the ModelConfig's file in
+// model-manager's directory.
+func fluxServer(t *testing.T, flux *unstructured.Unstructured, b backend.Backend) (*mcpserver.MCPServer, *commit.Fake, *dynamicfake.FakeDynamicClient) {
+	t.Helper()
+	client := fluxClient(t, flux)
+	fake := commit.NewFake()
+	fake.AddBranch(labGitops, "main", map[string][]byte{"flux/kustomization.yaml": []byte("resources: []\n")})
+	fake.AddBranch(elsewhereRepo, "main", map[string][]byte{
+		"other/kustomization.yaml":                          []byte("resources:\n- model-manager\n"),
+		"other/model-manager/kustomization.yaml":            []byte("resources:\n- qwen3-0-6b.yaml\n"),
+		"other/model-manager/qwen3-0-6b.yaml":               []byte("kind: ModelConfig\n"),
+		"other/model-manager/tiny-llminferenceservice.yaml": []byte("kind: LLMInferenceService\n"),
+	})
+	if b == nil {
+		fb := newFakeBackend()
+		fb.models["qwen3:0.6b"] = backend.Model{Name: "qwen3:0.6b"}
+		b = fb
+	}
+	wirer := wiring.NewKagent(client, nil, "kagent", wiring.DefaultAPIVersion, "", "kagent-model-manager")
+	svc := service.New([]backend.Backend{b}, jobs.NewManager(jobs.WithAnonymousAccess(true)), wirer, &service.WiringInfo{Namespace: "kagent"}, service.Config{}, nil).
+		WithCommitter(gitops.NewCommitter(func(string) (gitops.Remote, error) { return gitops.FakeRemote{Fake: fake}, nil }, func(context.Context) (dynamic.Interface, error) { return client, nil }).
+			WithGitHubUser("model-manager", func(context.Context) (*gitops.GitHubUserAccessToken, error) {
+				return &gitops.GitHubUserAccessToken{Login: "jane", Token: "ghu_x"}, nil
+			}))
+	return NewMCPServer(svc, buildinfo.Info{Version: "test"}), fake, client
+}
+
+// fluxClient is the cluster that kagent's ModelConfigs are written to, with
+// the Flux objects that apply them: the kagent namespace, whose labels name
+// the Kustomization flux-giantswarm/flux (flux, which applies ./flux of
 // giantswarm/lab-gitops), the Kustomization flux-giantswarm/other, which
 // applies ./other of giantswarm/elsewhere and lists none of kagent's objects,
 // and the Kustomization flux-giantswarm/pending, which has recorded no
-// inventory yet. The caller holds a GitHub grant whose remote is fake;
-// giantswarm/elsewhere carries the ModelConfig's file in model-manager's
-// directory.
-func fluxServer(t *testing.T, flux *unstructured.Unstructured, b backend.Backend) (*mcpserver.MCPServer, *commit.Fake, *dynamicfake.FakeDynamicClient) {
+// inventory yet.
+func fluxClient(t *testing.T, flux *unstructured.Unstructured) *dynamicfake.FakeDynamicClient {
 	t.Helper()
 	pending := fluxKustomization("pending", labGitops.Name)
 	delete(pending.Object, "status")
@@ -98,26 +129,7 @@ func fluxServer(t *testing.T, flux *unstructured.Unstructured, b backend.Backend
 		modelConfigGVR.GroupVersion().WithResource("agenttemplates"): "AgentTemplateList",
 		modelConfigGVR.GroupVersion().WithResource("harnesses"):      "HarnessList",
 	}, objs...)
-	fake := commit.NewFake()
-	fake.AddBranch(labGitops, "main", map[string][]byte{"flux/kustomization.yaml": []byte("resources: []\n")})
-	fake.AddBranch(elsewhereRepo, "main", map[string][]byte{
-		"other/kustomization.yaml":                          []byte("resources:\n- model-manager\n"),
-		"other/model-manager/kustomization.yaml":            []byte("resources:\n- qwen3-0-6b.yaml\n"),
-		"other/model-manager/qwen3-0-6b.yaml":               []byte("kind: ModelConfig\n"),
-		"other/model-manager/tiny-llminferenceservice.yaml": []byte("kind: LLMInferenceService\n"),
-	})
-	if b == nil {
-		fb := newFakeBackend()
-		fb.models["qwen3:0.6b"] = backend.Model{Name: "qwen3:0.6b"}
-		b = fb
-	}
-	wirer := wiring.NewKagent(client, nil, "kagent", wiring.DefaultAPIVersion, "", "kagent-model-manager")
-	svc := service.New([]backend.Backend{b}, jobs.NewManager(jobs.WithAnonymousAccess(true)), wirer, &service.WiringInfo{Namespace: "kagent"}, service.Config{}, nil).
-		WithCommitter(gitops.NewCommitter(func(string) (gitops.Remote, error) { return gitops.FakeRemote{Fake: fake}, nil }, func(context.Context) (dynamic.Interface, error) { return client, nil }).
-			WithGitHubUser("model-manager", func(context.Context) (*gitops.GitHubUserAccessToken, error) {
-				return &gitops.GitHubUserAccessToken{Login: "jane", Token: "ghu_x"}, nil
-			}))
-	return NewMCPServer(svc, buildinfo.Info{Version: "test"}), fake, client
+	return client
 }
 
 // labelModelConfig gives the ModelConfig kagent/qwen3-0-6b the Flux labels
@@ -382,6 +394,58 @@ func TestAModelConfigAppliedFromANonGitSourceIsChangedInThatSource(t *testing.T)
 	assert.Empty(t, fake.PullRequests())
 	_, err = client.Resource(modelConfigGVR).Namespace("kagent").Get(t.Context(), "qwen3-0-6b", metav1.GetOptions{})
 	require.NoError(t, err, "nothing is removed live")
+}
+
+// remove_backend is refused while a ModelConfig of the backend that a
+// Kustomization lists would outlive it, and the reason says where that
+// ModelConfig is removed: with unwire_model in mode commit where the
+// Kustomization builds from git, and in the source where it builds from one
+// that is not git (an OCIRepository, a Bucket), which mode commit refuses
+// (giantswarm/model-manager#482).
+func TestRemoveBackendNamesWhereAModelConfigFluxAppliesIsRemoved(t *testing.T) {
+	for _, tc := range []struct{ kind, source, reason string }{
+		{kind: "GitRepository", source: labGitops.Name, reason: "Kustomization flux-giantswarm/owner applies it from git; unwire it in mode commit first"},
+		{kind: "OCIRepository", source: "models", reason: "Kustomization flux-giantswarm/owner applies it from the OCIRepository flux-giantswarm/models, which is not a git source; remove it from that source first"},
+		{kind: "Bucket", source: "models", reason: "Kustomization flux-giantswarm/owner applies it from the Bucket flux-giantswarm/models, which is not a git source; remove it from that source first"},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			client := fluxClient(t, fluxKustomization("flux", labGitops.Name, kagentNamespaceID))
+			// The Kustomization owner lists the ModelConfig and builds from
+			// the tc.kind tc.source.
+			owner := fluxKustomization("owner", tc.source, modelConfigID)
+			require.NoError(t, unstructured.SetNestedField(owner.Object, tc.kind, "spec", "sourceRef", "kind"))
+			_, err := client.Resource(gitops.KustomizationGVR).Namespace("flux-giantswarm").Create(t.Context(), owner, metav1.CreateOptions{})
+			require.NoError(t, err)
+			// The backend is registered from its document, which
+			// remove_backend reads; a static one is never removed.
+			fb := newFakeBackend()
+			fb.models["qwen3:0.6b"] = backend.Model{Name: "qwen3:0.6b"}
+			wirer := wiring.NewKagent(client, nil, "kagent", wiring.DefaultAPIVersion, "", "kagent-model-manager")
+			svc := service.New(nil, jobs.NewManager(jobs.WithAnonymousAccess(true)), wirer, &service.WiringInfo{Namespace: "kagent"}, service.Config{}, nil)
+			require.NoError(t, svc.RegisterDocument(fb, backend.SourcePerson, "model-backend-ollama"))
+			documents := kubefake.NewSimpleClientset(&corev1.ConfigMap{
+				ObjectMeta: metav1.ObjectMeta{Name: "model-backend-ollama", Namespace: testNamespace, Labels: map[string]string{backend.DocumentLabel: "true"}},
+				Data:       map[string]string{backend.DocumentKey: goodOllamaDocument},
+			})
+			store := registry.NewStore(func(context.Context) (kubernetes.Interface, error) { return documents, nil }, testNamespace)
+			srv := NewMCPServer(svc, buildinfo.Info{Version: "test"}, WithBackendStore(store))
+			text, isErr := callTool(t, srv, ToolWireModel, map[string]any{"model": "qwen3:0.6b"})
+			require.False(t, isErr, text)
+			labelModelConfig(t, client, "owner")
+
+			text, isErr = callTool(t, srv, ToolRemoveBackend, map[string]any{argKind: "ollama", argDryRun: true})
+			require.False(t, isErr, text)
+			var dry struct {
+				ModelConfigs []string                      `json:"modelConfigs"`
+				BlockedBy    []service.BlockingModelConfig `json:"blockedBy"`
+				Error        string                        `json:"error"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(text), &dry))
+			assert.Empty(t, dry.ModelConfigs)
+			assert.Equal(t, []service.BlockingModelConfig{{Model: "qwen3:0.6b", Namespace: "kagent", Name: "qwen3-0-6b", Reason: tc.reason}}, dry.BlockedBy)
+			assert.Contains(t, dry.Error, "qwen3:0.6b (ModelConfig kagent/qwen3-0-6b: "+tc.reason+"); nothing was removed")
+		})
+	}
 }
 
 // servingBackend is the fake backend with a serving object an unload

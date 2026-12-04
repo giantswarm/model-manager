@@ -449,7 +449,9 @@ backend as the caller (`unwired: [...]`), deletes the ConfigMap (`removed: true`
 backend to leave (`deregistered: true`). A ModelConfig of the backend that no model-manager deletes
 would outlive the backend pointing at nothing, so the removal is refused (`conflict`, nothing removed)
 while one exists. That is one without the `model-manager.giantswarm.io/instance` label (`unwire_model`
-removes it once nothing references it), or one Flux applies from git. The refusal names each one by model, ModelConfig and reason, and the dry run lists them as
+removes it once nothing references it), or one Flux applies, from git or from a source that is not
+git, such as an OCIRepository or a Bucket (the reason then names that source, where it is removed:
+mode commit refuses it). The refusal names each one by model, ModelConfig and reason, and the dry run lists them as
 `blockedBy: [{model, namespace, name, reason}]` with the refusal as `error`. A ModelConfig another
 instance created belongs to that instance's backend and is left in place. A static backend cannot be removed here; an absent
 document is `not_found`.
