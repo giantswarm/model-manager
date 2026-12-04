@@ -578,7 +578,7 @@ The reference is an Ollama tag or hf.co/… GGUF (ollama), a Lemonade catalog na
 ```text
 Remove a backend registered at runtime: unwire model-manager's ModelConfigs for it, then delete its backend document.
 
-Refused with conflict, nothing removed, while a ModelConfig of the backend no model-manager deletes (no instance label, or applied by Flux from git) would be left pointing at nothing; the refusal names each. Its served models keep running: unload them first. A backend the chart configures cannot be removed here. dryRun reports what would go and blockedBy.
+Refused with conflict, nothing removed, while a ModelConfig of the backend no model-manager deletes (no instance label, or applied by Flux) would be left pointing at nothing; the refusal names each and where it is removed. Its served models keep running: unload them first. A backend the chart configures cannot be removed here. dryRun reports what would go and blockedBy.
 ```
 
 ```json

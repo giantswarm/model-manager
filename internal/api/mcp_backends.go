@@ -92,7 +92,7 @@ func (t *tools) registerBackendTools(s *mcpserver.MCPServer) {
 
 	s.AddTool(mcp.NewTool(ToolRemoveBackend,
 		tooldescmcpgo.Describe("Remove a backend registered at runtime: unwire model-manager's ModelConfigs for it, then delete its backend document.",
-			"Refused with conflict, nothing removed, while a ModelConfig of the backend no model-manager deletes (no instance label, or applied by Flux from git) would be left pointing at nothing; the refusal names each. "+
+			"Refused with conflict, nothing removed, while a ModelConfig of the backend no model-manager deletes (no instance label, or applied by Flux) would be left pointing at nothing; the refusal names each and where it is removed. "+
 				"Its served models keep running: unload them first. A backend the chart configures cannot be removed here. dryRun reports what would go and blockedBy."),
 		mcp.WithString(argName, mcp.Description("Backend name as list_backends shows it (kserve, kserve-<cluster>, ollama, ...); required unless kind is given")),
 		mcp.WithString(argKind, mcp.Description("Backend kind, the name of a backend registered under its kind (ollama|lmstudio|lemonade|kserve)")),
