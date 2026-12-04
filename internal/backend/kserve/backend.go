@@ -530,7 +530,7 @@ func (b *Backend) ListLoaded(ctx context.Context) ([]backend.LoadedModel, error)
 		}
 		if sv.LLM != nil && !sv.Deleting {
 			if sv.OnEndpoint {
-				lm.PublicName, lm.Endpoint = sv.onEndpointName(), sv.LLM.clientURL()
+				lm.PublicName, lm.Endpoint = sv.publicModelName(), sv.LLM.clientURL()
 			} else {
 				lm.PublicNameReason = sv.EndpointReason
 			}
@@ -848,7 +848,7 @@ func (b *Backend) Stop(ctx context.Context, name string) (*backend.UnloadResult,
 		b.log.Info("serving object deleted", "name", sv.Name, "namespace", sv.Namespace, "model", sv.Model)
 		// Off the LLM endpoint in the same call: a client sending the public
 		// name gets model_not_found, not a dead upstream.
-		if name := sv.onEndpointName(); sv.LLM != nil && name != "" {
+		if name := sv.publicModelName(); sv.LLM != nil && name != "" {
 			if err := b.deleteGatewayModel(ctx, sv.LLM, name); err != nil {
 				return nil, err
 			}
