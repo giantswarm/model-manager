@@ -311,8 +311,13 @@ type LoadedModel struct {
 	// GitOps is the Flux object that applies the serving object from git
 	// (kserve), held to its Kustomization's inventory as unload_model holds
 	// it: absent for an object written live and for one its Kustomization does
-	// not list or that is gone. A Kustomization that has recorded no inventory
-	// yet is reported with Unconfirmed. A GitOps-owned object is changed in git.
+	// not list or that is gone. On a remote target a Kustomization on
+	// model-manager's own cluster counts only when it applies through the
+	// target's kubeconfig Secret, as in mode commit; one on the target itself
+	// counts too. A Kustomization that has recorded no inventory yet, and on a
+	// remote target that names no organization labels that the target's own
+	// Flux does not confirm, are reported with Unconfirmed. A GitOps-owned
+	// object is changed in git.
 	GitOps *GitOpsOwner `json:"gitops,omitempty"`
 }
 
@@ -322,16 +327,20 @@ type GitOpsOwner struct {
 	Kind      string `json:"kind"`
 	Namespace string `json:"namespace"`
 	Name      string `json:"name"`
-	// Unconfirmed says why the Kustomization the object's labels name, which
-	// exists, cannot confirm that it applies the object: it has recorded no
-	// inventory yet, or the object's inventory id is ambiguous. Flux may still
-	// apply the object, so it is not written live. Empty when the
-	// Kustomization's inventory lists the object.
+	// Unconfirmed says why model-manager cannot confirm that the
+	// Kustomization the object's labels name applies the object: it exists
+	// and has recorded no inventory yet, or the object's inventory id is
+	// ambiguous, or the object is on a remote target that names no
+	// organization, so model-manager cannot name the kubeconfig Secret through
+	// which the Kustomization would apply there. Flux may still apply the
+	// object, so it is not written live. Empty when the Kustomization's
+	// inventory lists the object.
 	Unconfirmed string `json:"unconfirmed,omitempty"`
 	// Source is the Flux source that is not git ("OCIRepository
 	// flux-giantswarm/models") the Kustomization applies the object from,
-	// which a write's refusal reads and names (gitops.Sourced). Empty in the
-	// views, which do not read it.
+	// which a write's refusal names (gitops.Sourced): read at the refusal, or,
+	// for a kserve serving object, with its owner on the cluster that
+	// confirmed it (gitops.ApplyingOn). Never shown in the views.
 	Source string `json:"-"`
 }
 

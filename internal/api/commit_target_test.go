@@ -435,7 +435,9 @@ func wcKustomization(t *testing.T, name, secret string, ids ...string) *unstruct
 // pull request, not even where they lead and git carries the file: the object
 // was written live. They find no target of the object's own, so a target the
 // caller names is taken; where the Kustomization lists the object, another one
-// is refused. A target that names no organization finds no target.
+// is refused. A target that names no organization finds no target, and a
+// labelled object that a target the caller names does not hold is sent to
+// set the organization, not to mode apply, which refuses it there.
 func TestUnloadModelOnARemoteTargetCommitsWhereTheTargetsKustomizationListsIt(t *testing.T) {
 	const servingID = "model-serving_tiny_serving.kserve.io_LLMInferenceService"
 	elsewhere := map[string]any{"repository": elsewhereRepo.String(), "branch": "main", "path": "other"}
@@ -458,6 +460,8 @@ func TestUnloadModelOnARemoteTargetCommitsWhereTheTargetsKustomizationListsIt(t 
 		{name: "a Kustomization through the target's Secret lists it, to another target the caller names", labels: "wc-models", listed: true, organization: "lab", target: elsewhere, refusal: "conflict: ",
 			text: `repository giantswarm/lab-fleet, branch main, path "clusters/wc/wc-models", which the Flux Kustomization org-lab/wc-models applies`},
 		{name: "the target names no organization", labels: "wc-models", listed: true, refusal: "invalid_request: ", text: "pass repository, branch and path"},
+		{name: "the target names no organization, to a target the caller names that does not hold it", labels: "wc-models", listed: true, target: map[string]any{"repository": elsewhereRepo.String(), "branch": "main", "path": "missing"}, refusal: "conflict: ",
+			text: "so it cannot tell whether Flux applies the object — set the target's organization: mode apply refuses an object with Flux Kustomization labels there"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			serving := &unstructured.Unstructured{Object: map[string]any{
@@ -528,21 +532,44 @@ func TestUnloadModelOnARemoteTargetCommitsWhereTheTargetsKustomizationListsIt(t 
 // unload_model in mode commit removes a serving object's file only where the
 // Kustomization that lists it builds. Labels that name another Kustomization
 // (forged), or one that does not list the object, open no pull request, not
-// even where they lead and git carries the file: the object was written live.
+// even where they lead and git carries the file: the removal follows the
+// namespace's target, which holds no file, so the object was written live.
+// Such labels find no target of the object's own, so a target the caller
+// names is taken, as on a remote target.
 func TestUnloadModelCommitsNothingWhereForgedLabelsLead(t *testing.T) {
-	for name, labels := range map[string]string{
-		"forged labels name another Kustomization": "other",
-		"its Kustomization does not list it":       "flux",
+	for _, tc := range []struct {
+		name, labels string
+		// target is the target the caller names, nil for none.
+		target map[string]any
+	}{
+		{name: "forged labels name another Kustomization", labels: "other"},
+		{name: "its Kustomization does not list it", labels: "flux"},
+		{name: "its Kustomization does not list it, to a target the caller names", labels: "flux", target: map[string]any{"repository": elsewhereRepo.String(), "branch": "main", "path": "other"}},
 	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			serving := &unstructured.Unstructured{Object: map[string]any{
 				"apiVersion": "serving.kserve.io/v1alpha1", "kind": "LLMInferenceService",
-				"metadata": map[string]any{"name": "tiny", "namespace": "kagent", "labels": map[string]any{gitops.LabelKustomizeName: labels, gitops.LabelKustomizeNamespace: "flux-giantswarm"}},
+				"metadata": map[string]any{"name": "tiny", "namespace": "kagent", "labels": map[string]any{gitops.LabelKustomizeName: tc.labels, gitops.LabelKustomizeNamespace: "flux-giantswarm"}},
 			}}
 			srv, fake, _ := fluxServer(t, fluxKustomization("flux", labGitops.Name, kagentNamespaceID), servingBackend{fakeBackend: newFakeBackend(), serving: serving})
-			text, isErr := callTool(t, srv, ToolUnloadModel, map[string]any{"model": "tiny", "mode": "commit"})
+			args := map[string]any{"model": "tiny", "mode": "commit"}
+			maps.Copy(args, tc.target)
+			text, isErr := callTool(t, srv, ToolUnloadModel, args)
+			if tc.target != nil {
+				require.False(t, isErr, text)
+				var plan struct {
+					Commit gitops.Result `json:"commit"`
+				}
+				require.NoError(t, json.Unmarshal([]byte(text), &plan))
+				assert.Equal(t, elsewhereRepo.String(), plan.Commit.Repository)
+				assert.Equal(t, "other/model-manager", plan.Commit.Directory)
+				require.Len(t, fake.PullRequests(), 1)
+				assert.Equal(t, elsewhereRepo, fake.PullRequests()[0].Repository, "the pull request goes to the target the caller names")
+				return
+			}
 			require.True(t, isErr, text)
 			assert.Contains(t, text, "conflict: ")
+			assert.Contains(t, text, "is not in giantswarm/lab-gitops", "the namespace's target")
 			assert.Contains(t, text, "written live")
 			assert.Empty(t, fake.PullRequests())
 		})

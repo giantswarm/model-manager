@@ -1,6 +1,7 @@
 package gitops
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -35,6 +36,125 @@ import (
 func Applying(ctx context.Context, dyn dynamic.Interface, obj *unstructured.Unstructured) (*Owner, error) {
 	r, err := resolve(ctx, localReader(dyn), obj)
 	return r.owner, err
+}
+
+// ApplyingOn is Applying for obj on cluster, a remote cluster that Flux on
+// model-manager's own cluster applies to through cluster's kubeconfig
+// Secret; nil is model-manager's own cluster (Applying). flux returns the
+// caller's client of model-manager's own cluster. On a remote cluster two
+// Flux installations may apply obj, and an owner either one confirms counts:
+//
+//   - Flux on model-manager's own cluster, read with mode commit's reader
+//     (readerOn): a Kustomization's labels count only when it applies through
+//     the cluster's Secret and lists obj, so a live write and a commit hold
+//     them to the same Kustomization. Where model-manager cannot name the
+//     Secret (the target names no organization) it holds the labels to no
+//     inventory there: the owner they name is Unconfirmed, as Flux may still
+//     apply obj.
+//   - Flux on the remote cluster itself, read with the cluster's client
+//     (gitops-commit's NewFlux, as Applying reads model-manager's own): a
+//     Kustomization there that lists obj.
+//
+// A confirmed owner wins over an Unconfirmed one, and an owner either one
+// finds wins over the other's failed read; a read that failed is the answer
+// only where neither finds an owner. The owner carries its Source where its
+// Kustomization builds from a source that is not git, read on the cluster
+// that confirmed it (sourcedOwner), so RefuseSourced reads nothing. A
+// HelmRelease's labels, and none, read as in Applying.
+func ApplyingOn(ctx context.Context, flux func(context.Context) (dynamic.Interface, error), cluster *Cluster, obj *unstructured.Unstructured) (*Owner, error) {
+	owner := OwnerOf(obj.GetLabels())
+	if owner == nil || owner.Kind != KindKustomization {
+		return owner, nil
+	}
+	var through *Owner
+	r, err := readerOn(ctx, flux, cluster)
+	switch {
+	case errors.Is(err, errNoKubeConfig):
+		through, err = unconfirmedWithoutSecret(owner, cluster, obj), nil
+	case err == nil:
+		through, err = sourcedOwner(ctx, r, obj)
+	}
+	if cluster == nil || confirmed(through) {
+		return through, err
+	}
+	on, onErr := onCluster(ctx, cluster, obj)
+	switch {
+	case confirmed(on):
+		return on, nil
+	case through != nil:
+		return through, nil
+	case on != nil:
+		return on, nil
+	}
+	return nil, cmp.Or(err, onErr)
+}
+
+// onCluster is the owner that Flux on cluster itself confirms for obj, read
+// with cluster's client (gitops-commit's NewFlux).
+func onCluster(ctx context.Context, cluster *Cluster, obj *unstructured.Unstructured) (*Owner, error) {
+	objects, err := cluster.Dynamic(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return sourcedOwner(ctx, localReader(objects), obj)
+}
+
+// sourcedOwner is the owner r's resolver finds for obj, with its Source
+// where its Kustomization lists obj and builds from a source that is not git
+// (Sourced), read with r's client: the source of the Kustomization that
+// confirmed the owner, never of one of the same name on another cluster.
+func sourcedOwner(ctx context.Context, r reader, obj *unstructured.Unstructured) (*Owner, error) {
+	res, err := resolve(ctx, r, obj)
+	if err != nil || !errors.Is(res.noTarget, provenance.ErrNotGit) {
+		return res.owner, err
+	}
+	return Sourced(ctx, r.flux, res.owner), nil
+}
+
+// confirmed reports whether owner is an owner whose Kustomization lists the
+// object, or a HelmRelease: one with no Unconfirmed.
+func confirmed(owner *Owner) bool {
+	return owner != nil && owner.Unconfirmed == ""
+}
+
+// unconfirmedWithoutSecret is owner, the Kustomization obj's labels name on
+// cluster, whose kubeconfig Secret model-manager cannot name: Unconfirmed,
+// naming the labels and the cause. Labels without the Kustomization's
+// namespace name none, as for the resolver.
+func unconfirmedWithoutSecret(owner *Owner, cluster *Cluster, obj *unstructured.Unstructured) *Owner {
+	if owner.Namespace == "" {
+		return nil
+	}
+	owner.Unconfirmed = fmt.Sprintf("the labels of %s name %s, and %s", describe(obj.GetKind(), obj.GetNamespace(), obj.GetName()), owner, noKubeConfig(cluster))
+	return owner
+}
+
+// errNoKubeConfig is readerOn's answer for a remote cluster whose kubeconfig
+// Secret model-manager cannot name.
+var errNoKubeConfig = errors.New("no kubeconfig Secret")
+
+// readerOn is the Flux provenance reader of cluster, where a part lands or
+// an object lives (nil: model-manager's own): flux returns the caller's
+// client of model-manager's own cluster, where Flux runs; on a remote
+// cluster the reader reads the objects with cluster's client and holds the
+// Kustomizations to its kubeconfig Secret (remoteReader). errNoKubeConfig
+// when model-manager cannot name that Secret.
+func readerOn(ctx context.Context, flux func(context.Context) (dynamic.Interface, error), cluster *Cluster) (reader, error) {
+	if cluster != nil && cluster.KubeConfig == nil {
+		return reader{}, errNoKubeConfig
+	}
+	dyn, err := flux(ctx)
+	if err != nil {
+		return reader{}, err
+	}
+	if cluster == nil {
+		return localReader(dyn), nil
+	}
+	objects, err := cluster.Dynamic(ctx)
+	if err != nil {
+		return reader{}, err
+	}
+	return remoteReader(dyn, objects, *cluster.KubeConfig), nil
 }
 
 // reader reads the Flux provenance of the objects on one cluster: flux is

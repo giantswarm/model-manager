@@ -36,6 +36,13 @@ type KServeOptions struct {
 	// the caller's own (downstream OAuth: the request carries the caller's
 	// ID token) or the ServiceAccount's. Nil always uses Dynamic/Clientset.
 	ClientsFor func(ctx context.Context) (kubernetes.Interface, dynamic.Interface, error)
+	// FluxDynamic returns the call's dynamic client of model-manager's own
+	// cluster, where Flux runs: the caller's own under downstream OAuth. On a
+	// remote target it reads the Kustomizations that apply there through the
+	// target's kubeconfig Secret, which a serving object's Flux labels are
+	// held to (gitops.ApplyingOn); the local target reads them with its own
+	// client.
+	FluxDynamic func(ctx context.Context) (dynamic.Interface, error)
 
 	// DiscoveryNamespace / DiscoveryConfigMap locate the ModelServingConfig
 	// ConfigMap (default: model-manager's own namespace,

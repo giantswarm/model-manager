@@ -195,7 +195,8 @@ type Part struct {
 	Cluster   *Cluster
 }
 
-// Cluster is a remote cluster a part lands on: its name, the kubeconfig
+// Cluster is a remote cluster a part lands on, or an object lives on
+// (ApplyingOn): its name, the kubeconfig
 // Secret through which Flux applies to it, and the caller's client of it,
 // which reads the namespace there. The Flux objects themselves are read on
 // model-manager's own cluster, where Flux runs and applies to the remote one
@@ -206,7 +207,8 @@ type Cluster struct {
 	// model-manager's own cluster names in spec.kubeConfig.secretRef to apply
 	// to this cluster: only such a Kustomization applies the part's objects
 	// there. nil when model-manager cannot name it; then it finds no commit
-	// target on the cluster.
+	// target on the cluster, and ApplyingOn reports Kustomization labels there
+	// unconfirmed.
 	KubeConfig *types.NamespacedName
 	Dynamic    func(ctx context.Context) (dynamic.Interface, error)
 }
@@ -447,11 +449,18 @@ func (c *Committer) inDirectory(ctx context.Context, remote Remote, loc location
 // file p is not in the location: left behind by a Kustomization that does not
 // prune (kept), carrying labels its Kustomization cannot confirm, which mode
 // apply refuses as well, or else written live. Both are read on the cluster
-// the part lands on (reader).
+// the part lands on (reader). On a remote cluster whose kubeconfig Secret
+// model-manager cannot name, it tells none of them: the way out is the
+// target's organization, and mode apply for an object without Kustomization
+// labels, which mode apply refuses there (ApplyingOn).
 func (c *Committer) notInDirectory(ctx context.Context, loc location, part Part, obj *unstructured.Unstructured, p string) error {
 	what := fmt.Sprintf("%s %s/%s", obj.GetKind(), obj.GetNamespace(), obj.GetName())
 	if part.Cluster != nil && part.Cluster.KubeConfig == nil {
-		return fmt.Errorf("%w: %s is not in %s (no %s on %s), and %s, so it cannot tell whether Flux applies the object — remove it with mode apply if it was written live", backend.ErrConflict, what, loc.Repository, p, loc.Branch, noKubeConfig(part))
+		way := "set the target's organization, or remove the object with mode apply if it was written live"
+		if labelled := OwnerOf(obj.GetLabels()); labelled != nil && labelled.Kind == KindKustomization && labelled.Namespace != "" {
+			way = "set the target's organization: mode apply refuses an object with Flux Kustomization labels there"
+		}
+		return fmt.Errorf("%w: %s is not in %s (no %s on %s), and %s, so it cannot tell whether Flux applies the object — %s", backend.ErrConflict, what, loc.Repository, p, loc.Branch, noKubeConfig(part.Cluster), way)
 	}
 	r, err := c.reader(ctx, part)
 	if err != nil {
@@ -576,31 +585,22 @@ func (c *Committer) find(ctx context.Context, part Part) (location, resolved, er
 	return loc, existing, err
 }
 
-// reader is the Flux provenance reader of the cluster the part lands on. On a
-// remote cluster model-manager finds no target when it cannot name the
-// kubeconfig Secret through which Flux applies there.
+// reader is the Flux provenance reader of the cluster the part lands on
+// (readerOn). On a remote cluster model-manager finds no target when it
+// cannot name the kubeconfig Secret through which Flux applies there.
 func (c *Committer) reader(ctx context.Context, part Part) (reader, error) {
-	dyn, err := c.dyn(ctx)
-	if err != nil {
-		return reader{}, err
+	r, err := readerOn(ctx, c.dyn, part.Cluster)
+	if errors.Is(err, errNoKubeConfig) {
+		return reader{}, noTargetError{fmt.Errorf("%w: %s: commit mode needs the repository — pass repository, branch and path", backend.ErrInvalid, noKubeConfig(part.Cluster))}
 	}
-	if part.Cluster == nil {
-		return localReader(dyn), nil
-	}
-	if part.Cluster.KubeConfig == nil {
-		return reader{}, noTargetError{fmt.Errorf("%w: %s: commit mode needs the repository — pass repository, branch and path", backend.ErrInvalid, noKubeConfig(part))}
-	}
-	objects, err := part.Cluster.Dynamic(ctx)
-	if err != nil {
-		return reader{}, err
-	}
-	return remoteReader(dyn, objects, *part.Cluster.KubeConfig), nil
+	return r, err
 }
 
-// noKubeConfig says why model-manager cannot hold a remote part to the Flux
-// objects that apply there: it cannot name the cluster's kubeconfig Secret.
-func noKubeConfig(part Part) string {
-	return fmt.Sprintf("model-manager cannot name the kubeconfig Secret through which Flux applies to %s, as the kserve backend's target names no organization (spec.kserve.target.organization)", part.on())
+// noKubeConfig says why model-manager cannot hold the objects on the remote
+// cluster to the Flux objects that apply there: it cannot name the cluster's
+// kubeconfig Secret.
+func noKubeConfig(cluster *Cluster) string {
+	return fmt.Sprintf("model-manager cannot name the kubeconfig Secret through which Flux applies to cluster %s, as the kserve backend's target names no organization (spec.kserve.target.organization)", cluster.Name)
 }
 
 // noTargetError is an answer in which model-manager finds no commit target

@@ -351,6 +351,16 @@ func runServe(ctx context.Context, o *serveOptions) error {
 			}
 			return caller.Clientset, caller.Dynamic, nil
 		}
+		// A remote target's backend gets the target's clients in place of
+		// these (backendBuilder) and reads the Flux objects that apply there
+		// on this cluster, as the caller, as commit mode does.
+		opts.KServe.FluxDynamic = func(ctx context.Context) (dynamic.Interface, error) {
+			caller, err := clients.For(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return caller.Dynamic, nil
+		}
 	}
 	backends := make([]backend.Backend, 0, len(names))
 	for _, name := range names {
@@ -668,7 +678,9 @@ func envFloat(key string, def float64) float64 {
 // backendBuilder constructs the backend a registered document describes:
 // the document's driver block over the static flags' defaults, and for a
 // kserve document with a remote target, clients toward that apiserver that
-// present the caller's token. A remote target needs callerOnly
+// present the caller's token; the Flux objects that apply to the target are
+// still read on model-manager's own cluster (base's FluxDynamic). A remote
+// target needs callerOnly
 // (--downstream-oauth): model-manager holds no credential for it, so without
 // the caller's token every call there would be anonymous. A refusal is the
 // document's build error: a new document is reported and not loaded, a

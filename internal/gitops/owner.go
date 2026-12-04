@@ -80,14 +80,24 @@ func RefuseOwned(ctx context.Context, dyn dynamic.Interface, kind, namespace, na
 	if owner == nil {
 		return nil
 	}
-	return fmt.Errorf("%w: %s", backend.ErrGitOpsOwned, Refusal(kind, namespace, name, Sourced(ctx, dyn, owner)))
+	return RefuseSourced(kind, namespace, name, Sourced(ctx, dyn, owner))
+}
+
+// RefuseSourced is RefuseOwned for an owner whose Source is read already,
+// on the cluster that confirmed it (ApplyingOn): it reads nothing.
+func RefuseSourced(kind, namespace, name string, owner *Owner) error {
+	if owner == nil {
+		return nil
+	}
+	return fmt.Errorf("%w: %s", backend.ErrGitOpsOwned, Refusal(kind, namespace, name, owner))
 }
 
 // Sourced is owner with its Source where it is a Kustomization that lists the
 // object and builds from a source that is no GitRepository, such as an
 // OCIRepository or a Bucket: the source's kind, namespace and name, which dyn
-// reads again on the Kustomization. A write's refusal makes that read;
-// Applying and the views do not. It is owner as it is for another owner (nil,
+// reads again on the Kustomization. A write's refusal makes that read, and
+// ApplyingOn for a Kustomization whose source is not git; Applying and the
+// other views do not. It is owner as it is for another owner (nil,
 // a HelmRelease, labels the Kustomization cannot confirm), for a git source,
 // and where the Kustomization cannot be read again or names no source.
 func Sourced(ctx context.Context, dyn dynamic.Interface, owner *Owner) *Owner {
