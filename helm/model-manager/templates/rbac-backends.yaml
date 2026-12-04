@@ -1,27 +1,19 @@
-{{- /*
-Backend documents (docs/backends.md): ConfigMaps in the release namespace
-labelled agent-platform.giantswarm.io/model-backend=true. model-manager watches
-them with the ServiceAccount — the one background read it keeps under
-oauth.downstream, since its own configuration is not per-caller data — so the
-read half renders whenever rbac.create is on. The write half (add_backend /
-remove_backend) acts as the caller: under oauth.downstream the caller's own
-RBAC governs and nothing is granted here; otherwise the ServiceAccount may
-write exactly the four document names.
-*/}}
+{{- /* Backend discovery watches shared configuration without a caller. Request
+writes use the caller's token whenever OAuth is enabled. */}}
+{{- $oauth := include "helm-mcp-lib.oauth.values" . | fromJson }}
 {{- if .Values.rbac.create }}
-{{- $downstream := and .Values.oauth.enabled .Values.oauth.downstream.enabled }}
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: {{ include "model-manager.fullname" . }}-backends
+  name: {{ include "helm-mcp-lib.fullname" . }}-backends
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "model-manager.labels" . | nindent 4 }}
+    {{- include "helm-mcp-lib.labels" . | nindent 4 }}
 rules:
   - apiGroups: [""]
     resources: ["configmaps"]
     verbs: ["get", "list", "watch"]
-  {{- if not $downstream }}
+  {{- if not $oauth.enabled }}
   - apiGroups: [""]
     resources: ["configmaps"]
     resourceNames: ["model-backend-ollama", "model-backend-lmstudio", "model-backend-lemonade", "model-backend-kserve"]
@@ -31,16 +23,16 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: {{ include "model-manager.fullname" . }}-backends
+  name: {{ include "helm-mcp-lib.fullname" . }}-backends
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "model-manager.labels" . | nindent 4 }}
+    {{- include "helm-mcp-lib.labels" . | nindent 4 }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: {{ include "model-manager.fullname" . }}-backends
+  name: {{ include "helm-mcp-lib.fullname" . }}-backends
 subjects:
   - kind: ServiceAccount
-    name: {{ include "model-manager.serviceAccountName" . }}
+    name: {{ include "helm-mcp-lib.serviceAccountName" . }}
     namespace: {{ .Release.Namespace }}
 {{- end }}

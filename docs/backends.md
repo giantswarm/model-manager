@@ -514,11 +514,15 @@ remove the kind there to register it at runtime.
 ## RBAC
 
 The chart grants the ServiceAccount `get`, `list`, `watch` on ConfigMaps in the release namespace
-whenever `rbac.create` is on — also under `oauth.downstream`, since the documents are
-model-manager's own configuration, not per-caller data. Writes are the caller's: under
-`oauth.downstream` the caller's RBAC governs (cluster-manager and the person need `create`,
-`update`, `delete` on the four document names in model-manager's namespace); without it the
-ServiceAccount may write exactly `model-backend-{ollama,lmstudio,lemonade,kserve}`.
+whenever `rbac.create` is on, including with OAuth enabled. Writes use the caller's
+token with OAuth enabled: the caller needs ConfigMap `get`, `create`, `update` and
+`delete` permissions in model-manager's namespace. Kubernetes RBAC cannot limit
+top-level `create` by resource name. Without OAuth, local development grants the
+ServiceAccount writes to `model-backend-{ollama,lmstudio,lemonade,kserve}`.
+
+The registry is shared installation configuration. ConfigMap labels filter the
+watch; they do not restrict its RBAC permissions. Organization isolation and
+backend authorization are tracked in giantswarm/giantswarm#39787.
 
 ## The cluster-manager contract
 

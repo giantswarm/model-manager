@@ -9,3 +9,6 @@
 .idea/
 .vscode/
 .DS_Store
+
+# Helm downloads
+/helm/model-manager/charts/

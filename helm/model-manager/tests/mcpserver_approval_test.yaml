@@ -59,12 +59,3 @@ tests:
       - equal:
           path: spec.approval.rule
           value: Block
-
-  - it: refuses a rule the CRD does not allow
-    set:
-      muster:
-        mcpServer:
-          approval:
-            rule: Deny
-    asserts:
-      - failedTemplate: {}

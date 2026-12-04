@@ -108,9 +108,13 @@ func TestAuthenticatedRequestsAndDrain(t *testing.T) {
 		t.Fatal("request did not enter handler")
 	}
 	cancel()
-	require.Eventually(t, func() bool { return !server.health.IsReady() }, time.Second, time.Millisecond)
+	require.Eventually(t, func() bool {
+		probe := httptest.NewRecorder()
+		server.health.Readiness(probe, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/readyz", nil))
+		return probe.Code == http.StatusServiceUnavailable
+	}, time.Second, time.Millisecond)
 	probe := httptest.NewRecorder()
-	server.health.Readiness(probe, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+	server.health.Readiness(probe, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/readyz", nil))
 	require.Equal(t, http.StatusServiceUnavailable, probe.Code)
 	select {
 	case err := <-done:
@@ -198,7 +202,9 @@ func TestSharedShutdownDeadlineClosesRequestsBeforeOAuthCleanup(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("process deadline was extended")
 	}
-	require.False(t, instance.health.IsReady())
+	probe := httptest.NewRecorder()
+	instance.health.Readiness(probe, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/readyz", nil))
+	require.Equal(t, http.StatusServiceUnavailable, probe.Code)
 	deadline, _ := shutdownContext.Deadline()
 	require.Equal(t, deadline, cleanupDeadline)
 	select {

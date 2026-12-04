@@ -159,7 +159,7 @@ repeat execution before cutover. An email match alone is insufficient.
 The chart enables NetworkPolicy by default. API ingress allows same-namespace
 Muster and agentgateway pods. Metrics ingress allows kube-system Alloy pods
 labelled `app.kubernetes.io/instance=alloy-metrics`. Configure
-`networkPolicy.gatewayPeers` and `networkPolicy.metricsPeers` for other data
+`networkPolicy.ingress` or `ciliumNetworkPolicy.ingress` for other data
 planes and collectors. A namespace selector and pod selector in one peer must
 both match. Explicit legacy `ingressNamespaces` and `metricsNamespaces` remain
 additional namespace-wide permissions during overlap.
@@ -167,13 +167,13 @@ additional namespace-wide permissions during overlap.
 NetworkPolicy restricts TCP peers and ports; it cannot restrict HTTP paths.
 Gateway routing and application authentication still enforce HTTP access.
 When using an HTTPRoute, configure the actual gateway's data-plane selector.
-ServiceMonitors require `serviceMonitor.labels.observability.giantswarm.io/tenant`,
+ServiceMonitors require `observability.metrics.serviceMonitor.labels.observability.giantswarm.io/tenant`,
 defaulting to `giantswarm`. Set the intended tenant before enabling a monitor.
 
 Egress allows DNS, port 443 and 6443 (with `allowKubeAPI`), the OTLP collector
 and the KServe serving namespace. A backend on another port, such as an
 in-cluster or host Ollama, Lemonade or LM Studio endpoint, needs its address in
-`networkPolicy.egressCIDRs`, or NetworkPolicy disabled for that development
+`networkPolicy.egress`, or NetworkPolicy disabled for that development
 installation with `--set networkPolicy.enabled=false`. Keep OAuth enabled
 where the server is reachable by other users.
 
