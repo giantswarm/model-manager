@@ -4,9 +4,8 @@
 CIMD is enabled by default. DCR is deprecated by MCP 2026-07-28 and remains a
 compatibility fallback; see the [OAuth registration guide](../../docs/oauth-client-registration.md).
 
-Deprecated OAuth values remain accepted throughout model-manager 1.x,
-including `oauth.dex.allowPrivateURLs` and `oauth.sso.allowPrivateIPs`.
-See the [configuration migration guide](../../docs/sdk-upgrade.md#oauth-configuration).
+Shared chart values follow [helm-mcp-lib v0.4.0](https://github.com/giantswarm/helm-mcp-lib/tree/v0.4.0/docs).
+See the [2.0 upgrade notes](../../UPGRADE.md) for removed values and replacements.
 
 {{ template "chart.description" . }}
 
@@ -39,7 +38,7 @@ names the others.
 A component of the [`giantswarm/agent-platform`](https://github.com/giantswarm/agent-platform)
 meta chart (`components.model-manager.enabled`), which sets `backend`, the
 backend endpoints (`ollama.*`, `lemonade.*`, `lmstudio.*`), `kagent.namespace`,
-`mcp.enabled`, `oauth.*` and `muster.mcpServer.*`.
+`oauth.*` and `muster.mcpServer.*`.
 
 ### Several backends at once
 
@@ -83,8 +82,9 @@ can stay empty.
   image, mounting the claim read-only and serving its contents over HTTP — so
   no pods are created per read. Daemonset mode needs `kserve.cache.claimName`
   and usually `kserve.inventory.agent.nodeSelector` (a node-local claim mounts
-  on its node only); `networkPolicy.enabled` then also allows model-manager →
-  agent traffic. Deletes keep using a one-shot pod.
+  on its node only). Add native egress rules for the cache-agent port in
+  `ciliumNetworkPolicy.egress` or `networkPolicy.egress`. Deletes keep using a
+  one-shot pod.
 - The inventory names a cache directory after the repository known to have
   filled it: the marker of a pre-warm download, else the **cache index** — the
   ConfigMap `kserve.cache.indexConfigMap` (default `model-manager-cache-index`)
@@ -99,12 +99,9 @@ can stay empty.
   claim, `create` on ConfigMaps and `update`/`patch` on the cache index
   ConfigMap), a Role for the ConfigMaps in the discovery/preset namespace when
   it differs, and a ClusterRole for nodes and PersistentVolumes.
-- Kubernetes access does not depend on wiring: the kserve driver needs the API
-  for LLMInferenceServices, Jobs, cache scans and nodes, so the pod mounts the
-  ServiceAccount token and the RBAC above renders even with
-  `kagent.disableWiring: true` — that value only removes the ModelConfig
-  management and its Role in `kagent.namespace`. Only the ollama backend runs
-  without the API when wiring is off.
+- With OAuth enabled, serving and wiring calls use the person's token. The
+  ServiceAccount watches backend ConfigMaps in the release namespace only.
+  Without OAuth, local development uses the ServiceAccount for these operations.
 
 {{ template "chart.homepageLine" . }}
 

@@ -1,61 +1,17 @@
-{{- if and .Values.github.enabled (not .Values.oauth.enabled) }}
-{{- fail "github.enabled acts as the person on GitHub next to their ID token, which the server validates as an OAuth resource server: set oauth.enabled" }}
+{{- if and .Values.github.enabled (not (include "helm-mcp-lib.oauth.values" . | fromJson).enabled) }}
+{{- fail "github.enabled acts as the person on GitHub next to their ID token, so it needs oauth.enabled" }}
 {{- end }}
-{{- $githubExchange := include "model-manager.githubTokenExchange" . }}
-{{- if .Values.muster.mcpServer.enabled }}
 {{- /*
-Registers this server with muster. Tools appear as x_<name>_<tool>. With
-oauth.enabled the CR carries the auth block: muster forwards the session's IdP
-ID token (forwardToken), which this server accepts from the OpenID Provider for
-the platform client and the requiredAudiences below (model-manager.oauth), and
-requests the requiredAudiences at login. Without OAuth muster connects
-anonymously. With github.tokenExchange the registration forwards the ID token
-and lists the token exchange audience under providerApps: a commit
-without the person's grant answers grant_required naming it, which muster turns
-into that App's sign-in.
+Registers this server with muster (helm-mcp-lib.musterMCPServer). With
+github.tokenExchange the registration also lists the token exchange audience
+under auth.providerApps: a commit without the person's grant answers
+grant_required naming it, which muster turns into that App's sign-in.
 */}}
-apiVersion: muster.giantswarm.io/v1alpha1
-kind: MCPServer
-metadata:
-  name: {{ .Values.muster.mcpServer.name }}
-  namespace: {{ .Release.Namespace }}
-  {{- /*
-  The chart's labels, the muster identity (muster.giantswarm.io/type) and the
-  Agent Platform tier (agent-platform.giantswarm.io/tool-group: agent-platform,
-  the platform's own management surface -- the tier the portal, the toolset
-  presets and the docs group this server under). muster.mcpServer.labels adds
-  to and overrides all of them.
-  */}}
-  {{- $labels := include "model-manager.labels" . | fromYaml }}
-  {{- $labels = mergeOverwrite $labels (dict "muster.giantswarm.io/type" "model-manager" "agent-platform.giantswarm.io/tool-group" "agent-platform") (.Values.muster.mcpServer.labels | default dict) }}
-  labels:
-    {{- toYaml $labels | nindent 4 }}
-  {{- with .Values.muster.mcpServer.displayName }}
-  annotations:
-    ui.giantswarm.io/display-name: {{ . | quote }}
-  {{- end }}
-spec:
-  autoStart: {{ .Values.muster.mcpServer.autoStart }}
-  type: streamable-http
-  url: http://{{ include "model-manager.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.service.port }}{{ .Values.mcp.path }}
-  {{- with .Values.muster.mcpServer.description }}
-  description: {{ . | quote }}
-  {{- end }}
-  {{- with .Values.muster.mcpServer.approval }}
-  approval:
-    {{- toYaml . | nindent 4 }}
-  {{- end }}
-  {{- if .Values.oauth.enabled }}
-  auth:
-    type: oauth
-    forwardToken: {{ .Values.muster.mcpServer.auth.forwardToken }}
-    {{- if $githubExchange }}
-    providerApps:
-      - {{ .Values.github.tokenExchange.audience | quote }}
-    {{- end }}
-    {{- with include "model-manager.requiredAudiences" . | fromJsonArray }}
-    requiredAudiences:
-      {{- toYaml . | nindent 6 }}
-    {{- end }}
-  {{- end }}
+{{- $values := deepCopy .Values }}
+{{- if include "model-manager.githubTokenExchange" . }}
+{{- $server := $values.muster.mcpServer }}
+{{- $auth := $server.auth | default dict }}
+{{- $_ := set $auth "providerApps" (concat ($auth.providerApps | default list) (list .Values.github.tokenExchange.audience) | uniq) }}
+{{- $_ = set $server "auth" $auth }}
 {{- end }}
+{{ include "helm-mcp-lib.musterMCPServer" (dict "Values" $values "Release" .Release "Chart" .Chart "Capabilities" .Capabilities "Template" .Template "Files" .Files) }}

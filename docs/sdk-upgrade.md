@@ -34,16 +34,14 @@ responsibility.
 
 ### OAuth configuration
 
-Deprecated flags, environment variables and chart values remain supported
-throughout model-manager 1.x. The no-op values `oauth.dex.allowPrivateURLs`
-and `oauth.sso.allowPrivateIPs` remain accepted by the chart schema. Removing
-these public configuration options requires a major release; upgrading within
-1.x does not require deleting them.
+The 2.0 chart rejects deprecated values, including the no-op values
+`oauth.dex.allowPrivateURLs` and `oauth.sso.allowPrivateIPs`. See
+[UPGRADE.md](../UPGRADE.md) for all replacements. Deprecated binary flags and
+environment variables remain accepted.
 
 The chart renders mcp-oauth's `OAUTH_*` variables from
 `oauth.resourceServer` and `oauth.authorizationServer`. Prefer these values
-for new installations. New chart keys take precedence over deprecated keys,
-then `global.identity` supplies defaults. For the binary, an explicit
+for installations; `global.identity` supplies defaults. For the binary, an explicit
 `OAUTH_*` variable takes precedence over a deprecated option.
 
 | Deprecated configuration | Replacement |
@@ -70,6 +68,15 @@ GitOps ConfigMaps. Preserve the issuer, audiences, client and CA when moving
 keys. A rejected credential needs fresh sign-in. If a configuration migration
 fails, restore the previous values through GitOps and retry with the same
 caller RBAC; keep OAuth and downstream authentication enabled.
+
+The platform's forwarded OpenID Provider ID token is an authentication token,
+not an OAuth access token for this MCP resource. The chart explicitly sets
+`oauth.resourceServer.requireResourceAccessTokens: false` to accept it.
+Forwarding it to the Kubernetes API is token passthrough, prohibited by the
+[MCP authorization specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization#token-handling).
+Full compliance requires resource-specific access tokens and separate backend
+credentials (giantswarm/giantswarm#39102). A chart migration does not provide
+that token flow or organization isolation (giantswarm/giantswarm#39787).
 
 ### Resource and task ownership
 
@@ -156,26 +163,27 @@ repeat execution before cutover. An email match alone is insufficient.
 
 ## Network access
 
-The chart enables NetworkPolicy by default. API ingress allows same-namespace
-Muster and agentgateway pods. Metrics ingress allows kube-system Alloy pods
-labelled `app.kubernetes.io/instance=alloy-metrics`. Configure
-`networkPolicy.gatewayPeers` and `networkPolicy.metricsPeers` for other data
-planes and collectors. A namespace selector and pod selector in one peer must
-both match. Explicit legacy `ingressNamespaces` and `metricsNamespaces` remain
-additional namespace-wide permissions during overlap.
+The chart enables CiliumNetworkPolicy by default and requires the Cilium CRD.
+API ingress allows same-namespace muster and agentgateway pods. Metrics ingress
+allows kube-system Alloy pods labelled `app.kubernetes.io/instance=alloy-metrics`.
+Configure `ciliumNetworkPolicy.ingress` for other data planes and collectors.
+For another CNI, set `ciliumNetworkPolicy.enabled: false` and
+`networkPolicy.enabled: true`, and use `networkPolicy.ingress` and
+`networkPolicy.egress`. A namespace selector and pod selector in one Kubernetes
+peer must both match. Legacy peer and namespace values are rejected.
 
 NetworkPolicy restricts TCP peers and ports; it cannot restrict HTTP paths.
 Gateway routing and application authentication still enforce HTTP access.
 When using an HTTPRoute, configure the actual gateway's data-plane selector.
-ServiceMonitors require `serviceMonitor.labels.observability.giantswarm.io/tenant`,
+ServiceMonitors require `observability.metrics.serviceMonitor.labels.observability.giantswarm.io/tenant`,
 defaulting to `giantswarm`. Set the intended tenant before enabling a monitor.
 
-Egress allows DNS, port 443 and 6443 (with `allowKubeAPI`), the OTLP collector
-and the KServe serving namespace. A backend on another port, such as an
-in-cluster or host Ollama, Lemonade or LM Studio endpoint, needs its address in
-`networkPolicy.egressCIDRs`, or NetworkPolicy disabled for that development
-installation with `--set networkPolicy.enabled=false`. Keep OAuth enabled
-where the server is reachable by other users.
+Cilium egress allows DNS and the Kubernetes API by default. Kubernetes
+NetworkPolicy includes only DNS egress. Add native egress rules for the identity
+provider, the serving backends, Hugging Face, GitHub, the token exchange endpoint
+and the OTLP collector as needed. Rules are not derived from endpoint values.
+Disabling `networkPolicy.enabled` alone leaves CiliumNetworkPolicy active.
+Keep OAuth enabled where the server is reachable by other users.
 
 ## Recovery
 

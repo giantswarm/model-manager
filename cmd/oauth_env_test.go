@@ -25,6 +25,13 @@ func TestOAuthEnvironment(t *testing.T) {
 		wantDeprecated []string
 	}{
 		{
+			name:           "library secret file wins over a deprecated inline option",
+			options:        serveOptions{dexClientSecret: t.Name()},
+			environment:    map[string]string{"OAUTH_DEX_CLIENT_SECRET_FILE": filepath.Join("/etc/mcp-oauth", "upstream-client-secret")},
+			wantSet:        map[string]string{"OAUTH_PROVIDER": "dex", "OAUTH_ENABLE_CLIENT_ID_METADATA_DOCUMENTS": "true"},
+			wantDeprecated: []string{"dex-client-secret"},
+		},
+		{
 			name:        "OAUTH_* only: model-manager's defaults fill the gaps",
 			environment: map[string]string{"OAUTH_ISSUER": "https://mm.example.com", "OAUTH_DEX_ISSUER_URL": "https://dex.example.com"},
 			wantSet:     map[string]string{"OAUTH_PROVIDER": "dex", "OAUTH_ENABLE_CLIENT_ID_METADATA_DOCUMENTS": "true"},

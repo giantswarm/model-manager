@@ -20,13 +20,19 @@ tools-doc: ## Regenerate docs/tools.md from the registered tools (the test TestT
 
 ##@ Helm
 
+.PHONY: helm-dependencies
+helm-dependencies: ## Fetch the library at the version pinned in Chart.lock.
+	HELM_PLUGINS="$(HOME)/.cache/tmp/empty-helm-plugins" helm --kube-context render-only dependency build helm/model-manager
+
+helm-lint helm-template helm-verify helm-test: helm-dependencies
+
 .PHONY: helm-lint
 helm-lint: ## Lint the chart.
-	helm lint helm/model-manager
+	HELM_PLUGINS="$(HOME)/.cache/tmp/empty-helm-plugins" helm --kube-context render-only lint helm/model-manager
 
 .PHONY: helm-template
 helm-template: ## Render the chart with defaults.
-	helm template model-manager helm/model-manager
+	HELM_PLUGINS="$(HOME)/.cache/tmp/empty-helm-plugins" helm --kube-context render-only template model-manager helm/model-manager
 
 .PHONY: helm-schema
 helm-schema: ## Regenerate values.schema.json (needs the helm schema plugin and schemalint).

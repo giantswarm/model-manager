@@ -1,10 +1,9 @@
 {{- /*
-No RBAC at all with oauth.downstream: every Kubernetes call then carries the
-caller's ID token and the caller's RBAC governs; the ServiceAccount keeps only
-what every authenticated user has (API discovery). The token stays
-mounted for the in-cluster API address and CA.
+Serving and wiring permissions belong to the caller with oauth.enabled.
+Backend discovery has separate read-only permissions in rbac-backends.yaml.
 */}}
-{{- $rbac := and .Values.rbac.create (not (and .Values.oauth.enabled .Values.oauth.downstream.enabled)) }}
+{{- $oauth := include "helm-mcp-lib.oauth.values" . | fromJson }}
+{{- $rbac := and .Values.rbac.create (not $oauth.enabled) }}
 {{- if and $rbac (not .Values.kagent.disableWiring) }}
 {{- /*
 Agent wiring: model-manager creates, updates and deletes kagent ModelConfigs
@@ -18,10 +17,10 @@ needs no extra permission.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: {{ include "model-manager.fullname" . }}-kagent
+  name: {{ include "helm-mcp-lib.fullname" . }}-kagent
   namespace: {{ .Values.kagent.namespace }}
   labels:
-    {{- include "model-manager.labels" . | nindent 4 }}
+    {{- include "helm-mcp-lib.labels" . | nindent 4 }}
 rules:
   - apiGroups: ["api.kagent.dev", "kagent.dev"]
     resources: ["modelconfigs"]
@@ -36,17 +35,17 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: {{ include "model-manager.fullname" . }}-kagent
+  name: {{ include "helm-mcp-lib.fullname" . }}-kagent
   namespace: {{ .Values.kagent.namespace }}
   labels:
-    {{- include "model-manager.labels" . | nindent 4 }}
+    {{- include "helm-mcp-lib.labels" . | nindent 4 }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: {{ include "model-manager.fullname" . }}-kagent
+  name: {{ include "helm-mcp-lib.fullname" . }}-kagent
 subjects:
   - kind: ServiceAccount
-    name: {{ include "model-manager.serviceAccountName" . }}
+    name: {{ include "helm-mcp-lib.serviceAccountName" . }}
     namespace: {{ .Release.Namespace }}
 {{- end }}
 {{- if and $rbac (include "model-manager.hasBackend" (dict "root" . "name" "kserve")) }}
@@ -69,10 +68,10 @@ not launch (the events of a cluster-scoped object land there).
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: {{ include "model-manager.fullname" . }}-kserve
+  name: {{ include "helm-mcp-lib.fullname" . }}-kserve
   namespace: {{ include "model-manager.kserveNamespace" . }}
   labels:
-    {{- include "model-manager.labels" . | nindent 4 }}
+    {{- include "helm-mcp-lib.labels" . | nindent 4 }}
 rules:
   - apiGroups: ["serving.kserve.io"]
     resources: ["llminferenceservices"]
@@ -116,17 +115,17 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: {{ include "model-manager.fullname" . }}-kserve
+  name: {{ include "helm-mcp-lib.fullname" . }}-kserve
   namespace: {{ include "model-manager.kserveNamespace" . }}
   labels:
-    {{- include "model-manager.labels" . | nindent 4 }}
+    {{- include "helm-mcp-lib.labels" . | nindent 4 }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: {{ include "model-manager.fullname" . }}-kserve
+  name: {{ include "helm-mcp-lib.fullname" . }}-kserve
 subjects:
   - kind: ServiceAccount
-    name: {{ include "model-manager.serviceAccountName" . }}
+    name: {{ include "helm-mcp-lib.serviceAccountName" . }}
     namespace: {{ .Release.Namespace }}
 {{- $discoveryNs := include "model-manager.kserveDiscoveryNamespace" . }}
 {{- $presetNs := include "model-manager.kservePresetNamespace" . }}
@@ -136,10 +135,10 @@ subjects:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: {{ include "model-manager.fullname" $ }}-kserve-config
+  name: {{ include "helm-mcp-lib.fullname" $ }}-kserve-config
   namespace: {{ $ns }}
   labels:
-    {{- include "model-manager.labels" $ | nindent 4 }}
+    {{- include "helm-mcp-lib.labels" $ | nindent 4 }}
 rules:
   - apiGroups: [""]
     resources: ["configmaps"]
@@ -148,17 +147,17 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: {{ include "model-manager.fullname" $ }}-kserve-config
+  name: {{ include "helm-mcp-lib.fullname" $ }}-kserve-config
   namespace: {{ $ns }}
   labels:
-    {{- include "model-manager.labels" $ | nindent 4 }}
+    {{- include "helm-mcp-lib.labels" $ | nindent 4 }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: {{ include "model-manager.fullname" $ }}-kserve-config
+  name: {{ include "helm-mcp-lib.fullname" $ }}-kserve-config
 subjects:
   - kind: ServiceAccount
-    name: {{ include "model-manager.serviceAccountName" $ }}
+    name: {{ include "helm-mcp-lib.serviceAccountName" $ }}
     namespace: {{ $.Release.Namespace }}
 {{- end }}
 {{- end }}
@@ -166,9 +165,9 @@ subjects:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: {{ include "model-manager.fullname" . }}-nodes
+  name: {{ include "helm-mcp-lib.fullname" . }}-nodes
   labels:
-    {{- include "model-manager.labels" . | nindent 4 }}
+    {{- include "helm-mcp-lib.labels" . | nindent 4 }}
 rules:
   - apiGroups: [""]
     resources: ["nodes"]
@@ -194,10 +193,10 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: {{ include "model-manager.fullname" . }}-karpenter-events
+  name: {{ include "helm-mcp-lib.fullname" . }}-karpenter-events
   namespace: default
   labels:
-    {{- include "model-manager.labels" . | nindent 4 }}
+    {{- include "helm-mcp-lib.labels" . | nindent 4 }}
 rules:
   - apiGroups: [""]
     resources: ["events"]
@@ -206,32 +205,32 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: {{ include "model-manager.fullname" . }}-karpenter-events
+  name: {{ include "helm-mcp-lib.fullname" . }}-karpenter-events
   namespace: default
   labels:
-    {{- include "model-manager.labels" . | nindent 4 }}
+    {{- include "helm-mcp-lib.labels" . | nindent 4 }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: {{ include "model-manager.fullname" . }}-karpenter-events
+  name: {{ include "helm-mcp-lib.fullname" . }}-karpenter-events
 subjects:
   - kind: ServiceAccount
-    name: {{ include "model-manager.serviceAccountName" . }}
+    name: {{ include "helm-mcp-lib.serviceAccountName" . }}
     namespace: {{ .Release.Namespace }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: {{ include "model-manager.fullname" . }}-nodes
+  name: {{ include "helm-mcp-lib.fullname" . }}-nodes
   labels:
-    {{- include "model-manager.labels" . | nindent 4 }}
+    {{- include "helm-mcp-lib.labels" . | nindent 4 }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: {{ include "model-manager.fullname" . }}-nodes
+  name: {{ include "helm-mcp-lib.fullname" . }}-nodes
 subjects:
   - kind: ServiceAccount
-    name: {{ include "model-manager.serviceAccountName" . }}
+    name: {{ include "helm-mcp-lib.serviceAccountName" . }}
     namespace: {{ .Release.Namespace }}
 {{- end }}
 {{- if $rbac }}
@@ -245,9 +244,9 @@ cluster, labels and all, and model-manager removes it. Reads only.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: {{ include "model-manager.fullname" . }}-flux-inventory
+  name: {{ include "helm-mcp-lib.fullname" . }}-flux-inventory
   labels:
-    {{- include "model-manager.labels" . | nindent 4 }}
+    {{- include "helm-mcp-lib.labels" . | nindent 4 }}
 rules:
   - apiGroups: ["kustomize.toolkit.fluxcd.io"]
     resources: ["kustomizations"]
@@ -256,16 +255,16 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: {{ include "model-manager.fullname" . }}-flux-inventory
+  name: {{ include "helm-mcp-lib.fullname" . }}-flux-inventory
   labels:
-    {{- include "model-manager.labels" . | nindent 4 }}
+    {{- include "helm-mcp-lib.labels" . | nindent 4 }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: {{ include "model-manager.fullname" . }}-flux-inventory
+  name: {{ include "helm-mcp-lib.fullname" . }}-flux-inventory
 subjects:
   - kind: ServiceAccount
-    name: {{ include "model-manager.serviceAccountName" . }}
+    name: {{ include "helm-mcp-lib.serviceAccountName" . }}
     namespace: {{ .Release.Namespace }}
 {{- end }}
 {{- if and $rbac .Values.github.enabled (not .Values.kagent.disableWiring) }}
@@ -278,9 +277,9 @@ and its GitRepository. Reads only; nothing is written live.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: {{ include "model-manager.fullname" . }}-commit-provenance
+  name: {{ include "helm-mcp-lib.fullname" . }}-commit-provenance
   labels:
-    {{- include "model-manager.labels" . | nindent 4 }}
+    {{- include "helm-mcp-lib.labels" . | nindent 4 }}
 rules:
   - apiGroups: [""]
     resources: ["namespaces"]
@@ -298,15 +297,15 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: {{ include "model-manager.fullname" . }}-commit-provenance
+  name: {{ include "helm-mcp-lib.fullname" . }}-commit-provenance
   labels:
-    {{- include "model-manager.labels" . | nindent 4 }}
+    {{- include "helm-mcp-lib.labels" . | nindent 4 }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: {{ include "model-manager.fullname" . }}-commit-provenance
+  name: {{ include "helm-mcp-lib.fullname" . }}-commit-provenance
 subjects:
   - kind: ServiceAccount
-    name: {{ include "model-manager.serviceAccountName" . }}
+    name: {{ include "helm-mcp-lib.serviceAccountName" . }}
     namespace: {{ .Release.Namespace }}
 {{- end }}

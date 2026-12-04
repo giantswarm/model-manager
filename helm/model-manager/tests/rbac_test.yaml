@@ -1,0 +1,56 @@
+suite: caller and ServiceAccount permissions
+templates:
+  - templates/rbac.yaml
+  - templates/rbac-backends.yaml
+tests:
+  - it: grants no serving or wiring permissions with OAuth on
+    template: templates/rbac.yaml
+    set:
+      backend: kserve
+      oauth.enabled: true
+      global.domain: example.test
+      global.identity: {issuerUrl: 'https://dex.example.test', clientId: platform, existingSecret: oauth}
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: keeps only backend document reads with OAuth on
+    template: templates/rbac-backends.yaml
+    set:
+      oauth.enabled: true
+      global.domain: example.test
+      global.identity: {issuerUrl: 'https://dex.example.test', clientId: platform, existingSecret: oauth}
+    asserts:
+      - equal:
+          path: rules
+          value: [{apiGroups: [''], resources: [configmaps], verbs: [get, list, watch]}]
+        documentIndex: 0
+      - isKind:
+          of: RoleBinding
+        documentIndex: 1
+  - it: allows backend creation and restricts other writes by name without OAuth
+    template: templates/rbac-backends.yaml
+    asserts:
+      - equal:
+          path: rules[1].verbs
+          value: [create]
+        documentIndex: 0
+      - notExists:
+          path: rules[1].resourceNames
+        documentIndex: 0
+      - equal:
+          path: rules[2].verbs
+          value: [update, patch, delete]
+        documentIndex: 0
+      - equal:
+          path: rules[2].resourceNames
+          value: [model-backend-ollama, model-backend-lmstudio, model-backend-lemonade, model-backend-kserve]
+        documentIndex: 0
+  - it: grants serving permissions without OAuth
+    template: templates/rbac.yaml
+    set:
+      backend: kserve
+    asserts:
+      - equal:
+          path: rules[0].apiGroups
+          value: [serving.kserve.io]
+        documentIndex: 2

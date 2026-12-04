@@ -3,9 +3,51 @@
 What an operator has to do or decide when upgrading, newest first. The
 release notes on GitHub list every change; this file covers the actions.
 
-A section is headed with the version that ships it (`## 1.26.0 — <title>`).
-A pull request that adds notes heads them `## Next — <title>`; the release
+A section is headed with the version that ships it (`## 1.26.0 - <title>`).
+A pull request that adds notes heads them `## Next - <title>`; the release
 renames each `Next` to its version.
+
+## 2.0.0 - Shared chart values
+
+The chart uses helm-mcp-lib v0.4.0. Regenerate installation values before upgrading;
+unknown and removed keys fail schema validation. agent-platform supplies the new
+layout and network rules for its managed releases.
+
+| Removed value | Replacement |
+|---|---|
+| `oauth.baseURL` | `oauth.authorizationServer.issuer` |
+| `oauth.provider` | `oauth.authorizationServer.upstream.type` |
+| `oauth.dex`, `oauth.google` | `oauth.authorizationServer.upstream`, including client and CA Secret references |
+| `oauth.existingSecret` | `oauth.authorizationServer.upstream.client.secretKeyRef` |
+| `oauth.trustedAudiences` | `oauth.resourceServer.trustedIssuers[].audiences`; the derived entry uses the login client and `global.identity.kubernetes.audiences` |
+| `oauth.sso` | `oauth.resourceServer.trustedIssuers`, including `allowPrivateIPJWKSHosts` |
+| `oauth.allowPublicClientRegistration` | `oauth.authorizationServer.dynamicClientRegistration`; client ID metadata documents remain enabled |
+| `oauth.downstream` | Kubernetes requests use the caller's credentials whenever `oauth.enabled` |
+| `mcp.enabled` | MCP is always enabled; `mcp.path` sets its endpoint |
+| `serviceMonitor` | `observability.metrics.serviceMonitor` |
+| `networkPolicy.ingressNamespaces`, `metricsNamespaces`, `gatewayPeers`, `metricsPeers`, `egressCIDRs`, `allowKubeAPI` | Native rules in `networkPolicy.ingress` / `egress` or `ciliumNetworkPolicy.ingress` / `egress` |
+| `tmpVolume` | The library mounts an emptyDir at `/tmp`; use `volumes` and `volumeMounts` for a custom mount |
+
+`image`, `service`, `resources` and the probes now use the library's schemas and
+defaults. Image repositories use `image.repository` in place of `image.name`.
+The library sets `GOMEMLIMIT` and `GOGC` from `resources` and `goSettings`.
+OAuth files use one projected volume under `/etc/mcp-oauth/`. Dynamic client
+registration defaults off; configure it explicitly if required.
+
+The chart requires Helm 3.18.5 or later for strict validation of the bundled
+schema. CiliumNetworkPolicy is enabled by default and requires the Cilium CRD.
+Its egress allows DNS and the Kubernetes API only. Add native rules for the
+identity provider, serving backends, Hugging Face, GitHub, token exchange and
+the OTLP collector as needed. On another CNI, set
+`ciliumNetworkPolicy.enabled: false` and `networkPolicy.enabled: true`, then
+supply the equivalent Kubernetes egress rules. Disabling only
+`networkPolicy.enabled` does not disable CiliumNetworkPolicy.
+
+OAuth off is for local development. With OAuth on, the ServiceAccount keeps only
+backend ConfigMap reads; request writes require the person's permissions. Shared
+backend configuration is not tenant isolation (giantswarm/giantswarm#39787).
+REST removal is tracked separately in giantswarm/model-manager#488 and must land
+before stable 2.0 promotion.
 
 ## Next — Flux provenance on a remote kserve target
 
