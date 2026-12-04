@@ -252,9 +252,12 @@ type planned struct {
 
 // Commit plans the request against the base branch and opens the pull
 // request as the caller (or, dry run, answers what it would open): one per
-// repository the parts land in. Every refusal is decided before anything is
-// written; a repository the App's token does not reach is one, reported per
-// part on a dry run.
+// repository the parts land in. Every refusal but one is decided before
+// anything is written; a repository the App's token does not reach is one,
+// reported per part on a dry run. The exception: a file the base got after
+// the plan read it refuses its repository in forge.Open, after the pull
+// requests of the repositories before it in name order are opened
+// (commitError).
 func (c *Committer) Commit(ctx context.Context, req Request) (*Result, error) {
 	var gh *GitHubUserAccessToken
 	if c.user != nil {
