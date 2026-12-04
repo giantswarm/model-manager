@@ -3,11 +3,13 @@ package gitops
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"strings"
 	"testing"
 
-	"github.com/giantswarm/gitops-commit/commit"
+	"github.com/giantswarm/gitops-commit/forge"
+	"github.com/giantswarm/gitops-commit/forge/forgetest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -23,7 +25,7 @@ import (
 	"github.com/giantswarm/model-manager/internal/backend"
 )
 
-var repo = commit.Repository{Owner: "giantswarm", Name: "lab-gitops"}
+var repo = forge.Repository{Owner: "giantswarm", Name: "lab-gitops"}
 
 func obj(apiVersion, kind, ns, name string, labels map[string]any, spec map[string]any) *unstructured.Unstructured {
 	meta := map[string]any{"name": name}
@@ -71,8 +73,8 @@ type personKey struct{}
 // committer commits through fake, whose unreachable repositories the
 // person's token does not reach, with the grant asPerson put on the call's
 // context (none: the person has not granted the App).
-func committer(dyn dynamic.Interface, fake *commit.Fake, unreachable ...commit.Repository) *Committer {
-	return NewCommitter(func(string) (Remote, error) { return FakeRemote{Fake: fake, Unreachable: unreachable}, nil }, func(context.Context) (dynamic.Interface, error) { return dyn, nil }).
+func committer(dyn dynamic.Interface, fake *forgetest.Remote, unreachable ...forge.Repository) *Committer {
+	return NewCommitter(func(string) (Remote, error) { return FakeRemote{Remote: fake, Unreachable: unreachable}, nil }, func(context.Context) (dynamic.Interface, error) { return dyn, nil }).
 		WithGitHubUser(testApp, func(ctx context.Context) (*GitHubUserAccessToken, error) {
 			gh, _ := ctx.Value(personKey{}).(*GitHubUserAccessToken)
 			return gh, nil
@@ -88,7 +90,7 @@ func modelConfig(name string) *unstructured.Unstructured {
 }
 
 func TestCommitOpensThePullRequestAsThePerson(t *testing.T) {
-	fake := commit.NewFake()
+	fake := forgetest.NewRemote()
 	fake.AddBranch(repo, "main", map[string][]byte{"platform/kustomization.yaml": []byte("apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n- kagent.yaml\n")})
 	c := committer(cluster(), fake)
 	req := Request{Namespace: "kagent", Write: []*unstructured.Unstructured{modelConfig("qwen3-0-6b")}, Verb: "wire", Subject: "qwen3-0-6b", Tool: "wire_model", Summary: "Wires qwen3:0.6b"}
@@ -125,7 +127,7 @@ func TestCommitOpensThePullRequestAsThePerson(t *testing.T) {
 }
 
 func TestCommitWithoutGitHubAuthorizationNamesTheConsent(t *testing.T) {
-	c := committer(cluster(), commit.NewFake())
+	c := committer(cluster(), forgetest.NewRemote())
 	_, err := c.Commit(context.Background(), Request{Namespace: "kagent", Write: []*unstructured.Unstructured{modelConfig("x")}, Verb: "wire", Subject: "x"})
 	require.ErrorIs(t, err, ErrAuthRequired)
 	assert.Contains(t, err.Error(), "core_auth_login server=model-manager")
@@ -135,7 +137,7 @@ func TestCommitWithoutGitHubAuthorizationNamesTheConsent(t *testing.T) {
 // a commit without a grant answers the grant the person must give and opens
 // nothing; with it the pull request is opened as the person.
 func TestCommitAsksForTheGrant(t *testing.T) {
-	fake := commit.NewFake()
+	fake := forgetest.NewRemote()
 	fake.AddBranch(repo, "main", map[string][]byte{"platform/kustomization.yaml": []byte("apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n- kagent.yaml\n")})
 	granted := false
 	c := committer(cluster(), fake).WithGitHubUser("github", func(context.Context) (*GitHubUserAccessToken, error) {
@@ -166,8 +168,8 @@ type refusingRemote struct {
 	status int
 }
 
-func (r refusingRemote) Reachable(context.Context, commit.Repository) (bool, error) {
-	return false, &commit.AuthError{Op: "get repository", Status: r.status}
+func (r refusingRemote) Reachable(context.Context, forge.Repository) (bool, error) {
+	return false, &forge.AuthError{Op: "get repository", Status: r.status}
 }
 
 // TestCommitWithAFetchedTokenGitHubRefuses: with the user access token
@@ -181,7 +183,7 @@ func TestCommitWithAFetchedTokenGitHubRefuses(t *testing.T) {
 	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
 		t.Run(http.StatusText(status), func(t *testing.T) {
 			c := NewCommitter(func(string) (Remote, error) {
-				return refusingRemote{FakeRemote: FakeRemote{Fake: commit.NewFake()}, status: status}, nil
+				return refusingRemote{FakeRemote: FakeRemote{Remote: forgetest.NewRemote()}, status: status}, nil
 			}, func(context.Context) (dynamic.Interface, error) { return cluster(), nil }).WithGitHubUser("model-manager", user)
 
 			_, err := c.Commit(t.Context(), request)
@@ -201,10 +203,10 @@ func TestCommitWithAFetchedTokenGitHubRefuses(t *testing.T) {
 // not reach names the App by the grant muster keeps, not as a GitHub App
 // slug.
 func TestCommitWithAFetchedGrantNamesTheGrantedApp(t *testing.T) {
-	fake := commit.NewFake()
+	fake := forgetest.NewRemote()
 	fake.AddBranch(repo, "main", map[string][]byte{"platform/kustomization.yaml": []byte("resources: []\n")})
 	c := NewCommitter(func(string) (Remote, error) {
-		return FakeRemote{Fake: fake, Unreachable: []commit.Repository{repo}}, nil
+		return FakeRemote{Remote: fake, Unreachable: []forge.Repository{repo}}, nil
 	},
 		func(context.Context) (dynamic.Interface, error) { return cluster(), nil }).
 		WithGitHubUser("model-manager", func(context.Context) (*GitHubUserAccessToken, error) {
@@ -218,7 +220,7 @@ func TestCommitWithAFetchedGrantNamesTheGrantedApp(t *testing.T) {
 }
 
 func TestCommitRefusesAPlaintextSecret(t *testing.T) {
-	fake := commit.NewFake()
+	fake := forgetest.NewRemote()
 	fake.AddBranch(repo, "main", map[string][]byte{})
 	sec := obj("v1", "Secret", "kagent", "x-api-key", nil, nil)
 	sec.Object["stringData"] = map[string]any{"OPENAI_API_KEY": "placeholder"}
@@ -229,7 +231,7 @@ func TestCommitRefusesAPlaintextSecret(t *testing.T) {
 }
 
 func TestCommitRemovalOfAnObjectWrittenLiveIsRefused(t *testing.T) {
-	fake := commit.NewFake()
+	fake := forgetest.NewRemote()
 	fake.AddBranch(repo, "main", map[string][]byte{})
 	_, err := committer(cluster(), fake).Commit(asPerson(), Request{Namespace: "kagent", Remove: []*unstructured.Unstructured{modelConfig("x")}, Verb: "unwire", Subject: "x"})
 	require.ErrorIs(t, err, backend.ErrConflict)
@@ -245,7 +247,7 @@ func keptModelConfig(inventory []string) (*unstructured.Unstructured, dynamic.In
 }
 
 func TestCommitRemovalOfAnObjectANonPruningKustomizationKeptOffersModeApply(t *testing.T) {
-	fake := commit.NewFake()
+	fake := forgetest.NewRemote()
 	fake.AddBranch(repo, "main", map[string][]byte{})
 	mc, dyn := keptModelConfig([]string{"model-serving_tiny_serving.kserve.io_LLMInferenceService"})
 	req := Request{Namespace: "kagent", Remove: []*unstructured.Unstructured{mc}, Verb: "unwire", Subject: "x"}
@@ -266,7 +268,7 @@ func TestCommitRemovalOfAnObjectANonPruningKustomizationKeptOffersModeApply(t *t
 
 func TestCommitRemovalOfAnObjectGitStillDeclaresIsAnsweredAsBefore(t *testing.T) {
 	t.Run("its file in model-manager's directory", func(t *testing.T) {
-		fake := commit.NewFake()
+		fake := forgetest.NewRemote()
 		fake.AddBranch(repo, "main", map[string][]byte{
 			"platform/model-manager/kustomization.yaml": []byte("apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n- x.yaml\n"),
 			"platform/model-manager/x.yaml":             []byte("kind: ModelConfig\n"),
@@ -277,7 +279,7 @@ func TestCommitRemovalOfAnObjectGitStillDeclaresIsAnsweredAsBefore(t *testing.T)
 		assert.NotEmpty(t, res.PullRequest)
 	})
 	t.Run("listed in its Kustomization's inventory", func(t *testing.T) {
-		fake := commit.NewFake()
+		fake := forgetest.NewRemote()
 		fake.AddBranch(repo, "main", map[string][]byte{})
 		mc, dyn := keptModelConfig([]string{"kagent_x_kagent.dev_ModelConfig"})
 		_, err := committer(dyn, fake).Commit(asPerson(), Request{Namespace: "kagent", Remove: []*unstructured.Unstructured{mc}, Verb: "unwire", Subject: "x"})
@@ -287,7 +289,7 @@ func TestCommitRemovalOfAnObjectGitStillDeclaresIsAnsweredAsBefore(t *testing.T)
 }
 
 func TestCommitRemovesTheFiles(t *testing.T) {
-	fake := commit.NewFake()
+	fake := forgetest.NewRemote()
 	fake.AddBranch(repo, "main", map[string][]byte{
 		"platform/model-manager/kustomization.yaml": []byte("apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n- x.yaml\n"),
 		"platform/model-manager/x.yaml":             []byte("kind: ModelConfig\n"),
@@ -298,6 +300,87 @@ func TestCommitRemovesTheFiles(t *testing.T) {
 	files := fake.Files(repo, "model-manager/unwire-x")
 	assert.NotContains(t, files, "platform/model-manager/x.yaml")
 	assert.NotContains(t, files, "platform/model-manager/kustomization.yaml", "the directory goes with its last file")
+}
+
+// A removal of a file the base does not carry, such as the file of a
+// placeholder Secret that git never held, is no file of the commit: the
+// answer, and the pull request body made from it, list only the files the
+// commit changes.
+func TestCommitListsNoRemovalOfAFileTheBaseDoesNotCarry(t *testing.T) {
+	fake := forgetest.NewRemote()
+	fake.AddBranch(repo, "main", map[string][]byte{
+		"platform/kustomization.yaml":               []byte("resources:\n- model-manager\n"),
+		"platform/model-manager/kustomization.yaml": []byte("resources:\n- x.yaml\n"),
+		"platform/model-manager/x.yaml":             []byte("kind: ModelConfig\n"),
+	})
+	secret := obj("v1", "Secret", "kagent", "x-api-key", nil, nil)
+	res, err := committer(cluster(), fake).Commit(asPerson(), Request{Namespace: "kagent", Remove: []*unstructured.Unstructured{modelConfig("x"), secret}, Verb: "unwire", Subject: "x", DryRun: true})
+	require.NoError(t, err)
+	actions := map[string]string{}
+	for _, f := range res.Files {
+		actions[f.Path] = f.Action
+	}
+	assert.Equal(t, map[string]string{
+		"platform/kustomization.yaml":               "update",
+		"platform/model-manager/kustomization.yaml": "remove",
+		"platform/model-manager/x.yaml":             "remove",
+	}, actions, "the Secret's file platform/model-manager/x-api-key-secret.enc.yaml is not on the base")
+}
+
+// racingRemote is a remote whose base branch gets the files meanwhile when
+// forge.Open reads the base's head to cut the branch: after the plan read the
+// base, as when another pull request merges in between.
+type racingRemote struct {
+	FakeRemote
+	base, meanwhile map[string][]byte
+}
+
+func (r racingRemote) Head(ctx context.Context, repo forge.Repository, branch string) (string, error) {
+	files := maps.Clone(r.base)
+	maps.Copy(files, r.meanwhile)
+	r.AddBranch(repo, branch, files)
+	return r.FakeRemote.Head(ctx, repo, branch)
+}
+
+// A base the commit cannot land on answers conflict, names the way out and
+// opens nothing: a file the commit adds that the base got after the plan read
+// it (a new call plans against the new base), and a target path with two
+// kustomization files, which Kustomize refuses to build.
+func TestCommitAnswersABaseItCannotLandOnAsAConflict(t *testing.T) {
+	for name, tc := range map[string]struct {
+		// meanwhile are the files the base gets after the plan read it.
+		base, meanwhile map[string][]byte
+		want            []string
+	}{
+		"a file the commit adds lands on the base meanwhile": {
+			base:      map[string][]byte{"platform/kustomization.yaml": []byte("resources: []\n")},
+			meanwhile: map[string][]byte{"platform/model-manager/qwen3-0-6b.yaml": []byte("kind: ModelConfig\n")},
+			want:      []string{"platform/model-manager/qwen3-0-6b.yaml", "the file was added on the base meanwhile; call again"},
+		},
+		"two kustomization files in the target path": {
+			base: map[string][]byte{"platform/kustomization.yaml": []byte("resources: []\n"), "platform/kustomization.yml": []byte("resources: []\n")},
+			want: []string{`directory "platform" in giantswarm/lab-gitops contains platform/kustomization.yaml, platform/kustomization.yml`, "keep one kustomization file there"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake := forgetest.NewRemote()
+			fake.AddBranch(repo, "main", tc.base)
+			var remote Remote = FakeRemote{Remote: fake}
+			if tc.meanwhile != nil {
+				remote = racingRemote{FakeRemote: FakeRemote{Remote: fake}, base: tc.base, meanwhile: tc.meanwhile}
+			}
+			c := committer(cluster(), fake)
+			c.remote = func(string) (Remote, error) { return remote, nil }
+
+			_, err := c.Commit(asPerson(), Request{Namespace: "kagent", Write: []*unstructured.Unstructured{modelConfig("qwen3-0-6b")}, Verb: "wire", Subject: "qwen3-0-6b"})
+			require.ErrorIs(t, err, backend.ErrConflict)
+			for _, want := range tc.want {
+				assert.Contains(t, err.Error(), want)
+			}
+			assert.Empty(t, fake.PullRequests())
+			assert.Nil(t, fake.Files(repo, "model-manager/wire-qwen3-0-6b"), "no branch is created")
+		})
+	}
 }
 
 // inventory is a Kustomization's status that records ids as applied
@@ -350,7 +433,7 @@ func TestCommitRefusesAnObjectFluxAppliesFromAnotherFile(t *testing.T) {
 		"unconfirmed, to a target the caller names": {labels: "pending", target: Target{Repository: "giantswarm/lab-gitops", Branch: "main", Path: "platform"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			fake := commit.NewFake()
+			fake := forgetest.NewRemote()
 			fake.AddBranch(repo, "main", map[string][]byte{"platform/models.yaml": []byte("kind: ModelConfig\n")})
 			dyn := cluster(pending)
 			listIn(t, dyn, "flux", "_kagent__Namespace", modelConfigID("x"))
@@ -362,8 +445,8 @@ func TestCommitRefusesAnObjectFluxAppliesFromAnotherFile(t *testing.T) {
 }
 
 func TestCommitTargets(t *testing.T) {
-	fake := commit.NewFake()
-	fake.AddBranch(commit.Repository{Owner: "acme", Name: "fleet"}, "prod", map[string][]byte{})
+	fake := forgetest.NewRemote()
+	fake.AddBranch(forge.Repository{Owner: "acme", Name: "fleet"}, "prod", map[string][]byte{})
 	bare := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{namespaceGVR: "NamespaceList"}, obj("v1", "Namespace", "", "kagent", nil, nil))
 	c := committer(bare, fake)
 	req := Request{Namespace: "kagent", Write: []*unstructured.Unstructured{modelConfig("x")}, Verb: "wire", Subject: "x", DryRun: true}
@@ -393,7 +476,7 @@ func TestCommitRefusesAKustomizationThatMovesTheNamespace(t *testing.T) {
 		"path": "./x", "targetNamespace": "default", "sourceRef": map[string]any{"kind": "GitRepository", "name": "lab-gitops"},
 	})
 	ks.Object["status"] = inventory(modelConfigID("x"))
-	fake := commit.NewFake()
+	fake := forgetest.NewRemote()
 	fake.AddBranch(repo, "main", map[string][]byte{})
 	_, err := committer(cluster(ks), fake).Commit(asPerson(), Request{Namespace: "kagent", Write: []*unstructured.Unstructured{modelConfig("x")}, Existing: applied("x", "other"), Verb: "wire", Subject: "x", DryRun: true})
 	require.ErrorIs(t, err, backend.ErrInvalid)
@@ -410,7 +493,7 @@ func TestCommitRefusesANamespacesKustomizationThatMovesAnotherNamespacesObject(t
 	serving.Object["status"] = inventory("_model-serving__Namespace")
 	dyn := cluster(serving, obj("v1", "Namespace", "", "model-serving", map[string]any{LabelKustomizeName: "serving", LabelKustomizeNamespace: "flux-giantswarm"}, nil))
 	isvc := obj("serving.kserve.io/v1alpha2", "LLMInferenceService", "model-serving", "x", nil, nil)
-	fake := commit.NewFake()
+	fake := forgetest.NewRemote()
 	fake.AddBranch(repo, "main", map[string][]byte{})
 	_, err := committer(dyn, fake).Commit(asPerson(), Request{Namespace: "model-serving", Write: []*unstructured.Unstructured{isvc, modelConfig("x")}, Verb: "serve", Subject: "x", DryRun: true})
 	require.ErrorIs(t, err, backend.ErrInvalid)
@@ -459,9 +542,9 @@ func TestCommitInANamespaceAHelmReleaseRenders(t *testing.T) {
 				_, err = res.Update(context.Background(), ks, metav1.UpdateOptions{})
 				require.NoError(t, err)
 			}
-			fake := commit.NewFake()
+			fake := forgetest.NewRemote()
 			fake.AddBranch(repo, "main", map[string][]byte{"platform/kustomization.yaml": []byte("resources: []\n")})
-			fake.AddBranch(commit.Repository{Owner: "acme", Name: "fleet"}, "main", map[string][]byte{})
+			fake.AddBranch(forge.Repository{Owner: "acme", Name: "fleet"}, "main", map[string][]byte{})
 			mc := obj("kagent.dev/v1alpha3", "ModelConfig", "charted", "x", nil, map[string]any{"provider": "Ollama"})
 			res, err := committer(dyn, fake).Commit(asPerson(), Request{Namespace: "charted", Write: []*unstructured.Unstructured{mc}, Target: tc.target, Verb: "wire", Subject: "x", DryRun: true})
 			if tc.refusal != "" {
@@ -477,7 +560,7 @@ func TestCommitInANamespaceAHelmReleaseRenders(t *testing.T) {
 }
 
 func TestServingObjectAndItsModelConfigGetTheirOwnFiles(t *testing.T) {
-	fake := commit.NewFake()
+	fake := forgetest.NewRemote()
 	fake.AddBranch(repo, "main", map[string][]byte{})
 	llm := obj("serving.kserve.io/v1alpha1", "LLMInferenceService", "kagent", "tiny", nil, map[string]any{"model": map[string]any{"uri": "hf://x/tiny"}})
 	res, err := committer(cluster(), fake).Commit(asPerson(), Request{Namespace: "kagent", Write: []*unstructured.Unstructured{llm, modelConfig("tiny")}, Verb: "serve", Subject: "tiny", DryRun: true})
@@ -490,7 +573,7 @@ func TestServingObjectAndItsModelConfigGetTheirOwnFiles(t *testing.T) {
 	assert.Contains(t, paths, "platform/model-manager/tiny.yaml")
 }
 
-var fleet = commit.Repository{Owner: "giantswarm", Name: "lab-fleet"}
+var fleet = forge.Repository{Owner: "giantswarm", Name: "lab-fleet"}
 
 // remoteClusters are model-manager's own cluster — the kagent namespace of
 // cluster(), a stale model-serving namespace naming a release that is gone,
@@ -539,7 +622,7 @@ func servingRequest(target dynamic.Interface) Request {
 // two repositories, two pull requests.
 func TestCommitOnARemoteTarget(t *testing.T) {
 	local, target := remoteClusters(wcKustomization("wc-out-of-band", "wc-kubeconfig"), wcKustomization("mc-apps", ""), wcKustomization("other-wc", "other-kubeconfig"))
-	fake := commit.NewFake()
+	fake := forgetest.NewRemote()
 	fake.AddBranch(repo, "main", map[string][]byte{"platform/kustomization.yaml": []byte("resources: []\n")})
 	fake.AddBranch(fleet, "main", map[string][]byte{"clusters/wc/wc-out-of-band/kustomization.yaml": []byte("resources: []\n")})
 	c := committer(local, fake)
@@ -575,7 +658,7 @@ func TestCommitOnARemoteTarget(t *testing.T) {
 // the ModelConfig's part.
 func TestCommitRefusesARepositoryTheAppIsNotInstalledOn(t *testing.T) {
 	local, target := remoteClusters(wcKustomization("wc-out-of-band", "wc-kubeconfig"))
-	fake := commit.NewFake()
+	fake := forgetest.NewRemote()
 	fake.AddBranch(repo, "main", map[string][]byte{"platform/kustomization.yaml": []byte("resources: []\n")})
 	fake.AddBranch(fleet, "main", map[string][]byte{"clusters/wc/wc-out-of-band/kustomization.yaml": []byte("resources: []\n")})
 	c := committer(local, fake, fleet)
@@ -614,7 +697,7 @@ func TestCommitOnARemoteTargetNeedsOneKustomizationApplyingThere(t *testing.T) {
 		"several": {wcKustomization("wc-a", "wc-kubeconfig"), wcKustomization("wc-b", "wc-kubeconfig")},
 	} {
 		local, target := remoteClusters(ks...)
-		fake := commit.NewFake()
+		fake := forgetest.NewRemote()
 		_, err := committer(local, fake).Commit(asPerson(), servingRequest(target))
 		require.ErrorIs(t, err, backend.ErrInvalid, name)
 		assert.Contains(t, err.Error(), "wc-kubeconfig", name)
@@ -647,7 +730,7 @@ func labelledBy(name string) map[string]any {
 // caller names is taken only there: where model-manager finds one, the
 // caller's must be that one. A read that fails is an error either way.
 func TestARemotePartsTargetIsHeldToTheTargetsKubeconfigSecret(t *testing.T) {
-	elsewhere := commit.Repository{Owner: "acme", Name: "fleet"}
+	elsewhere := forge.Repository{Owner: "acme", Name: "fleet"}
 	named := Target{Repository: "acme/fleet", Branch: "main", Path: "elsewhere"}
 	wcApps := func() runtime.Object { return listing(wcKustomization("wc-apps", "wc-kubeconfig"), servingNamespaceID) }
 	otherRelease := func() []runtime.Object {
@@ -727,7 +810,7 @@ func TestARemotePartsTargetIsHeldToTheTargetsKubeconfigSecret(t *testing.T) {
 					return true, nil, apierrors.NewForbidden(HelmReleaseGVR.GroupResource(), "wc-connectivity", errors.New("no"))
 				})
 			}
-			fake := commit.NewFake()
+			fake := forgetest.NewRemote()
 			fake.AddBranch(repo, "main", map[string][]byte{"platform/kustomization.yaml": []byte("resources: []\n")})
 			fake.AddBranch(fleet, "main", map[string][]byte{})
 			fake.AddBranch(elsewhere, "main", map[string][]byte{})
@@ -782,7 +865,7 @@ func TestARemoteRemovalNamesOnlyAKustomizationOfTheTargetThatLeftItBehind(t *tes
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			local, _ := remoteClusters(listing(wcKustomization("wc-apps", "wc-kubeconfig"), servingNamespaceID), tc.flux)
-			fake := commit.NewFake()
+			fake := forgetest.NewRemote()
 			fake.AddBranch(fleet, "main", map[string][]byte{"clusters/wc/wc-apps/kustomization.yaml": []byte("resources: []\n")})
 			isvc := obj("serving.kserve.io/v1alpha2", "LLMInferenceService", "model-serving", "qwen3", tc.labels, nil)
 			req := servingRequest(namespaceOn("model-serving", labelledBy("wc-apps")))
@@ -811,7 +894,7 @@ func TestCommitRefusesANamespaceWhoseOwnerIsGone(t *testing.T) {
 	}
 	for kind, labels := range gone {
 		t.Run("local "+kind, func(t *testing.T) {
-			fake := commit.NewFake()
+			fake := forgetest.NewRemote()
 			local := cluster(obj("v1", "Namespace", "", "model-serving", labels, nil))
 			isvc := obj("serving.kserve.io/v1alpha2", "LLMInferenceService", "model-serving", "qwen3", nil, nil)
 			_, err := committer(local, fake).Commit(asPerson(), Request{Namespace: "model-serving", Write: []*unstructured.Unstructured{isvc}, Verb: "serve", Subject: "qwen3"})
@@ -824,7 +907,7 @@ func TestCommitRefusesANamespaceWhoseOwnerIsGone(t *testing.T) {
 		})
 		t.Run("remote "+kind, func(t *testing.T) {
 			local, _ := remoteClusters(wcKustomization("wc-out-of-band", "wc-kubeconfig"))
-			fake := commit.NewFake()
+			fake := forgetest.NewRemote()
 			_, err := committer(local, fake).Commit(asPerson(), servingRequest(namespaceOn("model-serving", labels)))
 			require.ErrorIs(t, err, backend.ErrInvalid)
 			assert.Contains(t, err.Error(), "namespace model-serving on cluster wc")
@@ -840,7 +923,7 @@ func TestCommitKeepsOtherOwnerReadErrors(t *testing.T) {
 	local.(*dynamicfake.FakeDynamicClient).PrependReactor("get", "helmreleases", func(k8stesting.Action) (bool, runtime.Object, error) {
 		return true, nil, apierrors.NewForbidden(HelmReleaseGVR.GroupResource(), "wc-connectivity", errors.New("no"))
 	})
-	_, err := committer(local, commit.NewFake()).Commit(asPerson(), servingRequest(target))
+	_, err := committer(local, forgetest.NewRemote()).Commit(asPerson(), servingRequest(target))
 	require.Error(t, err)
 	assert.NotErrorIs(t, err, backend.ErrInvalid)
 	assert.True(t, apierrors.IsForbidden(err))

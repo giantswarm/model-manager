@@ -92,7 +92,7 @@ or delete is applied by Flux from git — it carries
 its `app.kubernetes.io/managed-by` says — and a live change would be reverted
 on the next reconciliation; the message names the Flux object. Nothing was
 written. A Kustomization is held to its `status.inventory`
-([gitops-commit](https://github.com/giantswarm/gitops-commit)'s `target`
+([gitops-commit](https://github.com/giantswarm/gitops-commit)'s `target/flux`
 package): whoever may write an object may set its labels, so an object the
 Kustomization does not list — labels that name another Kustomization, or a
 file removed from git while the Kustomization does not prune, which leaves
@@ -998,7 +998,7 @@ does for a load or unload on ollama, lemonade or lmstudio. Instead of writing th
 ModelConfig live, model-manager opens a pull request as the signed-in person
 in the GitOps repository that owns the kagent namespace. The repository
 follows from Flux provenance, found by
-[gitops-commit](https://github.com/giantswarm/gitops-commit)'s `target`
+[gitops-commit](https://github.com/giantswarm/gitops-commit)'s `target/flux`
 package: the ModelConfig's own Kustomization when its inventory lists the
 ModelConfig, else the Kustomization whose inventory lists the namespace
 (through the HelmRelease that renders it, where a chart creates the
@@ -1050,6 +1050,11 @@ repository gets its own pull request, and the answer's `commit.also` lists the
 further locations. The files go under `<path>/model-manager/`, one per object, with the
 directory's `kustomization.yaml` and the parent's entry
 ([gitops-commit](https://github.com/giantswarm/gitops-commit)'s `layout`). A
+kustomization file is read as Kustomize reads it: any of `kustomization.yaml`,
+`kustomization.yml` and `Kustomization`, and the parent lists the directory
+under `resources` or the deprecated `bases`. When the last file leaves the
+directory and `<path>` has no kustomization file, the commit adds
+`<path>/.gitkeep`, so that the path Flux builds from stays in git. A
 Secret, the placeholder API key, is committed only SOPS-encrypted for the
 repository's `.sops.yaml` recipients. Without one the call is refused: use
 `apiKeyPassthrough` or `apiKeySecret`, or `mode: apply`. `dryRun` answers the
@@ -1061,8 +1066,11 @@ a removal of an object that was written live, a removal of an object git no
 longer holds that a Kustomization with `prune: false` left behind (the answer
 names the Kustomization and offers `mode: apply`, which removes it live), a
 removal of an object git does not hold whose labels name a Kustomization that
-has recorded no inventory yet (call again once Flux applied it), and a
-Kustomization whose `targetNamespace` would move the objects.
+has recorded no inventory yet (call again once Flux applied it), a
+Kustomization whose `targetNamespace` would move the objects, a directory
+with two kustomization files (`conflict`, naming the directory and the files:
+keep one), and a file the commit adds that the base got while the call ran
+(`conflict`: call again, and the new call plans against the new base).
 
 Commit mode needs the person's GitHub authority, offered with the chart's
 `github.enabled`. With `github.tokenExchange`, the MCPServer forwards the

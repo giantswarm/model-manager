@@ -3,7 +3,7 @@
 // chart Flux installs renders) is GitOps-owned whatever its
 // app.kubernetes.io/managed-by says. A Kustomization's labels count only when
 // that Kustomization lists the object in its inventory (gitops-commit's
-// target.Flux): whoever may write an object may set its labels. A manifest
+// flux.Resolver): whoever may write an object may set its labels. A manifest
 // committed by model-manager carries model-manager's own labels, so the
 // inventory still recognises it as the model's wiring, and the provenance is
 // what makes it read-only live. A write changes such an object in git (mode
@@ -17,8 +17,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/giantswarm/gitops-commit/provenance"
-	fluxtarget "github.com/giantswarm/gitops-commit/target"
+	fluxtarget "github.com/giantswarm/gitops-commit/target/flux"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/dynamic"
 
@@ -27,8 +26,8 @@ import (
 
 // The labels Flux sets on every object it applies.
 const (
-	LabelKustomizeName      = fluxtarget.LabelKustomizeName
-	LabelKustomizeNamespace = fluxtarget.LabelKustomizeNamespace
+	LabelKustomizeName      = fluxtarget.LabelName
+	LabelKustomizeNamespace = fluxtarget.LabelNamespace
 	LabelHelmName           = "helm.toolkit.fluxcd.io/name"
 	LabelHelmNamespace      = "helm.toolkit.fluxcd.io/namespace"
 )
@@ -109,7 +108,7 @@ func Sourced(ctx context.Context, dyn dynamic.Interface, owner *Owner) *Owner {
 		return owner
 	}
 	kind, name := nested(ks, "spec", "sourceRef", "kind"), nested(ks, "spec", "sourceRef", "name")
-	if kind == "" || name == "" || kind == provenance.KindGitRepository {
+	if kind == "" || name == "" || kind == fluxtarget.KindGitRepository {
 		return owner
 	}
 	sourced := *owner
@@ -123,7 +122,7 @@ func Sourced(ctx context.Context, dyn dynamic.Interface, owner *Owner) *Owner {
 // does not take its place: Flux applies what from that source. A source that
 // is not git is named (Sourced).
 func sourceRefusal(ctx context.Context, dyn dynamic.Interface, what string, owner *Owner, err error) error {
-	if errors.Is(err, provenance.ErrNotGit) {
+	if errors.Is(err, fluxtarget.ErrNotGit) {
 		if sourced := Sourced(ctx, dyn, owner); sourced.Source != "" {
 			return fmt.Errorf("%w: %s: Flux applies it from there, so a file in a GitHub repository would not be applied. Change it in that source; nothing was written", backend.ErrInvalid, nonGitSource(what, sourced))
 		}

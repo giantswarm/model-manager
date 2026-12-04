@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/giantswarm/gitops-commit/commit"
+	"github.com/giantswarm/gitops-commit/forge"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -35,7 +35,7 @@ func TestGitHubReachable(t *testing.T) {
 			require.NoError(t, err)
 			ok, err := gh.Reachable(context.Background(), fleet)
 			if tc.auth {
-				var auth *commit.AuthError
+				var auth *forge.AuthError
 				require.ErrorAs(t, err, &auth)
 				assert.Equal(t, tc.status, auth.Status)
 				return
