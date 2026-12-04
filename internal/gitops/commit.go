@@ -449,11 +449,18 @@ func (c *Committer) inDirectory(ctx context.Context, remote Remote, loc location
 // file p is not in the location: left behind by a Kustomization that does not
 // prune (kept), carrying labels its Kustomization cannot confirm, which mode
 // apply refuses as well, or else written live. Both are read on the cluster
-// the part lands on (reader).
+// the part lands on (reader). On a remote cluster whose kubeconfig Secret
+// model-manager cannot name, it tells none of them: the way out is the
+// target's organization, and mode apply for an object without Kustomization
+// labels, which mode apply refuses there (ApplyingOn).
 func (c *Committer) notInDirectory(ctx context.Context, loc location, part Part, obj *unstructured.Unstructured, p string) error {
 	what := fmt.Sprintf("%s %s/%s", obj.GetKind(), obj.GetNamespace(), obj.GetName())
 	if part.Cluster != nil && part.Cluster.KubeConfig == nil {
-		return fmt.Errorf("%w: %s is not in %s (no %s on %s), and %s, so it cannot tell whether Flux applies the object — set the target's organization, or remove the object with mode apply if it was written live", backend.ErrConflict, what, loc.Repository, p, loc.Branch, noKubeConfig(part.Cluster))
+		way := "set the target's organization, or remove the object with mode apply if it was written live"
+		if labelled := OwnerOf(obj.GetLabels()); labelled != nil && labelled.Kind == KindKustomization && labelled.Namespace != "" {
+			way = "set the target's organization: mode apply refuses an object with Flux Kustomization labels there"
+		}
+		return fmt.Errorf("%w: %s is not in %s (no %s on %s), and %s, so it cannot tell whether Flux applies the object — %s", backend.ErrConflict, what, loc.Repository, p, loc.Branch, noKubeConfig(part.Cluster), way)
 	}
 	r, err := c.reader(ctx, part)
 	if err != nil {

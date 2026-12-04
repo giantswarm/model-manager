@@ -834,7 +834,7 @@ func (b *Backend) Stop(ctx context.Context, name string) (*backend.UnloadResult,
 		if err := stoppable(sv); err != nil {
 			return nil, err
 		}
-		if err := b.applied(ctx, sv); err != nil {
+		if err := applied(sv); err != nil {
 			return nil, err
 		}
 	}
@@ -881,29 +881,13 @@ func stoppable(sv served) error {
 }
 
 // applied is ErrGitOpsOwned for a serving object Flux applies from git: one
-// its Kustomization still lists (gitops.RefuseOwned, which names a source
-// that is not git). One the Kustomization dropped — a removal merged while
-// it does not prune leaves the object on the cluster, labels and all — is
-// model-manager's to delete, and the answer is nil (owned). The source is read
-// where the owner may run (gitops.ApplyingOn): on model-manager's own cluster
-// (fluxDynamic), and on a remote target on the target itself too.
-func (b *Backend) applied(ctx context.Context, sv served) error {
-	if sv.GitOps == nil {
-		return nil
-	}
-	owner := sv.GitOps
-	if !b.opts.Target.Local() {
-		target, err := b.dynamic(ctx)
-		if err != nil {
-			return err
-		}
-		owner = gitops.Sourced(ctx, target, owner)
-	}
-	client, err := b.fluxDynamic(ctx)
-	if err != nil {
-		return err
-	}
-	return gitops.RefuseOwned(ctx, client, kindLLMInferenceService, sv.Namespace, sv.Name, owner)
+// its Kustomization still lists (gitops.RefuseSourced, which names a source
+// that is not git: owned read it on the cluster that confirmed the owner).
+// One the Kustomization dropped — a removal merged while it does not prune
+// leaves the object on the cluster, labels and all — is model-manager's to
+// delete, and the answer is nil (owned).
+func applied(sv served) error {
+	return gitops.RefuseSourced(kindLLMInferenceService, sv.Namespace, sv.Name, sv.GitOps)
 }
 
 // StopPlan implements backend.StopPlanner: Stop's decision without the
@@ -933,7 +917,7 @@ func (b *Backend) StopPlan(ctx context.Context, name string) (*backend.StopPlan,
 			continue
 		}
 		plan.Objects = append(plan.Objects, obj)
-		switch err := b.applied(ctx, sv); {
+		switch err := applied(sv); {
 		case err != nil && !errors.Is(err, backend.ErrGitOpsOwned):
 			return nil, err
 		case err != nil && plan.Refusal == nil:

@@ -1,6 +1,7 @@
 package gitops
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -54,8 +55,12 @@ func Applying(ctx context.Context, dyn dynamic.Interface, obj *unstructured.Unst
 //     (gitops-commit's NewFlux, as Applying reads model-manager's own): a
 //     Kustomization there that lists obj.
 //
-// A confirmed owner wins over an Unconfirmed one. A HelmRelease's labels,
-// and none, read as in Applying.
+// A confirmed owner wins over an Unconfirmed one, and an owner either one
+// finds wins over the other's failed read; a read that failed is the answer
+// only where neither finds an owner. The owner carries its Source where its
+// Kustomization builds from a source that is not git, read on the cluster
+// that confirmed it (sourcedOwner), so RefuseSourced reads nothing. A
+// HelmRelease's labels, and none, read as in Applying.
 func ApplyingOn(ctx context.Context, flux func(context.Context) (dynamic.Interface, error), cluster *Cluster, obj *unstructured.Unstructured) (*Owner, error) {
 	owner := OwnerOf(obj.GetLabels())
 	if owner == nil || owner.Kind != KindKustomization {
@@ -65,31 +70,51 @@ func ApplyingOn(ctx context.Context, flux func(context.Context) (dynamic.Interfa
 	r, err := readerOn(ctx, flux, cluster)
 	switch {
 	case errors.Is(err, errNoKubeConfig):
-		through = unconfirmedWithoutSecret(owner, cluster, obj)
-	case err != nil:
-		return nil, err
-	default:
-		res, err := resolve(ctx, r, obj)
-		if err != nil || cluster == nil {
-			return res.owner, err
-		}
-		through = res.owner
+		through, err = unconfirmedWithoutSecret(owner, cluster, obj), nil
+	case err == nil:
+		through, err = sourcedOwner(ctx, r, obj)
 	}
-	if through != nil && through.Unconfirmed == "" {
+	if cluster == nil || confirmed(through) {
+		return through, err
+	}
+	on, onErr := onCluster(ctx, cluster, obj)
+	switch {
+	case confirmed(on):
+		return on, nil
+	case through != nil:
 		return through, nil
+	case on != nil:
+		return on, nil
 	}
+	return nil, cmp.Or(err, onErr)
+}
+
+// onCluster is the owner that Flux on cluster itself confirms for obj, read
+// with cluster's client (gitops-commit's NewFlux).
+func onCluster(ctx context.Context, cluster *Cluster, obj *unstructured.Unstructured) (*Owner, error) {
 	objects, err := cluster.Dynamic(ctx)
 	if err != nil {
 		return nil, err
 	}
-	on, err := resolve(ctx, localReader(objects), obj)
-	if err != nil {
-		return nil, err
+	return sourcedOwner(ctx, localReader(objects), obj)
+}
+
+// sourcedOwner is the owner r's resolver finds for obj, with its Source
+// where its Kustomization lists obj and builds from a source that is not git
+// (Sourced), read with r's client: the source of the Kustomization that
+// confirmed the owner, never of one of the same name on another cluster.
+func sourcedOwner(ctx context.Context, r reader, obj *unstructured.Unstructured) (*Owner, error) {
+	res, err := resolve(ctx, r, obj)
+	if err != nil || !errors.Is(res.noTarget, provenance.ErrNotGit) {
+		return res.owner, err
 	}
-	if on.owner != nil && (on.owner.Unconfirmed == "" || through == nil) {
-		return on.owner, nil
-	}
-	return through, nil
+	return Sourced(ctx, r.flux, res.owner), nil
+}
+
+// confirmed reports whether owner is an owner whose Kustomization lists the
+// object, or a HelmRelease: one with no Unconfirmed.
+func confirmed(owner *Owner) bool {
+	return owner != nil && owner.Unconfirmed == ""
 }
 
 // unconfirmedWithoutSecret is owner, the Kustomization obj's labels name on

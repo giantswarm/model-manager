@@ -435,7 +435,9 @@ func wcKustomization(t *testing.T, name, secret string, ids ...string) *unstruct
 // pull request, not even where they lead and git carries the file: the object
 // was written live. They find no target of the object's own, so a target the
 // caller names is taken; where the Kustomization lists the object, another one
-// is refused. A target that names no organization finds no target.
+// is refused. A target that names no organization finds no target, and a
+// labelled object that a target the caller names does not hold is sent to
+// set the organization, not to mode apply, which refuses it there.
 func TestUnloadModelOnARemoteTargetCommitsWhereTheTargetsKustomizationListsIt(t *testing.T) {
 	const servingID = "model-serving_tiny_serving.kserve.io_LLMInferenceService"
 	elsewhere := map[string]any{"repository": elsewhereRepo.String(), "branch": "main", "path": "other"}
@@ -458,6 +460,8 @@ func TestUnloadModelOnARemoteTargetCommitsWhereTheTargetsKustomizationListsIt(t 
 		{name: "a Kustomization through the target's Secret lists it, to another target the caller names", labels: "wc-models", listed: true, organization: "lab", target: elsewhere, refusal: "conflict: ",
 			text: `repository giantswarm/lab-fleet, branch main, path "clusters/wc/wc-models", which the Flux Kustomization org-lab/wc-models applies`},
 		{name: "the target names no organization", labels: "wc-models", listed: true, refusal: "invalid_request: ", text: "pass repository, branch and path"},
+		{name: "the target names no organization, to a target the caller names that does not hold it", labels: "wc-models", listed: true, target: map[string]any{"repository": elsewhereRepo.String(), "branch": "main", "path": "missing"}, refusal: "conflict: ",
+			text: "so it cannot tell whether Flux applies the object — set the target's organization: mode apply refuses an object with Flux Kustomization labels there"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			serving := &unstructured.Unstructured{Object: map[string]any{

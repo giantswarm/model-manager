@@ -25,11 +25,17 @@ renames each `Next` to its version.
 - **Live writes on a remote target.** `list_loaded_models`, `unload_model` in
   mode apply and a load that adds copies hold the serving object's
   Kustomization labels to the same Kustomization: one that applies through
-  that Secret and lists the object is reported as its owner, and the live
-  write is refused (`gitops_owned`). A Kustomization on the target itself
-  still counts. Without `organization`, an object with Kustomization labels
-  that the target's own Flux does not confirm is reported `unconfirmed` and is
-  not unloaded live: set `organization`.
+  that Secret and lists the object is reported as its owner, `unload_model`
+  answers `gitops_owned`, and a load that adds copies answers `conflict`. A
+  Kustomization on the target itself still counts. Without `organization`, an
+  object with Kustomization labels that the target's own Flux does not
+  confirm is reported `unconfirmed` and is not unloaded live: set
+  `organization`.
+- **Reading those Kustomizations.** These calls read a Kustomization in
+  `org-<organization>` that the serving object's labels name on
+  model-manager's own cluster, as the caller. A caller who may not `get`
+  Kustomizations there gets `forbidden` from them, unless a Kustomization on
+  the target itself confirms the owner.
 
 ## Next — allowed hosts and trusted origins
 
