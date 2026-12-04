@@ -348,6 +348,10 @@ spec:
   baseURL: http://<name>-kserve-workload-svc.<namespace>.svc.cluster.local:8000/v1
   custom:
     formats: [<the interfaces the server registered>]
+  policies:
+    headers:
+      request:
+        remove: [authorization, x-api-key, api-key]
 ---
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayModel
@@ -360,6 +364,10 @@ spec:
     weighted:
       targets: [{modelRef: {name: <preset>-workload}}]
 ```
+
+The workload is keyless. Its concrete model removes the caller's `Authorization`, `X-API-Key`
+and `Api-Key` headers with agentgateway's `spec.policies.headers.request.remove` before forwarding,
+including when its public virtual name takes precedence over a provider model match.
 
 The baseURL ends in `/v1`: the gateway's upstream path is the baseURL's path plus the format's
 suffix. vLLM serves the model under its Hugging Face id first (the llm-d template's

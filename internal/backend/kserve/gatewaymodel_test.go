@@ -61,7 +61,7 @@ func (f *fixture) gatewayModel(ctx context.Context, name string) *unstructured.U
 // name and the endpoint.
 func TestReadyModelIsPutOnTheLLMEndpoint(t *testing.T) {
 	f := newFixture(t)
-	ctx := context.Background()
+	ctx := t.Context()
 	f.withLLMEndpoint(ctx)
 	f.serve("tiny", vllmServer(t, devVersion, generateDoc))
 	f.readyLLMISVC(ctx, "tiny", time.Now())
@@ -91,6 +91,9 @@ func TestReadyModelIsPutOnTheLLMEndpoint(t *testing.T) {
 		"visibility": "Internal",
 		"provider":   "Custom",
 		"baseURL":    workloadURL("tiny", testServingNS) + "/v1",
+		"policies": map[string]any{"headers": map[string]any{"request": map[string]any{
+			"remove": []any{"authorization", "x-api-key", "api-key"},
+		}}},
 		"custom": map[string]any{"formats": []any{
 			map[string]any{"type": backend.InterfaceCompletions},
 			map[string]any{"type": backend.InterfaceResponses},

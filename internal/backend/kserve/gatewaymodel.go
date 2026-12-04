@@ -204,6 +204,9 @@ func composeGatewayModels(sv served, ep *llmEndpoint) []*unstructured.Unstructur
 		// /v1 makes /v1/chat/completions, /v1/messages, ...
 		"baseURL": workloadURL(sv.Name, sv.Namespace) + "/v1",
 		"custom":  map[string]any{"formats": formats},
+		"policies": map[string]any{"headers": map[string]any{"request": map[string]any{
+			"remove": []any{"authorization", "x-api-key", "api-key"},
+		}}},
 	}
 	virtual := map[string]any{
 		"parentRefs": parents,
