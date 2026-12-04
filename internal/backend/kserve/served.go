@@ -526,11 +526,12 @@ func parseServed(obj *unstructured.Unstructured, idx presetIndex, s settings) se
 
 // owned is sv with its GitOps owner: the Flux object that applies obj now,
 // its Kustomization held to the inventory — the one owner resolution the read
-// (list_loaded), the load and the unload act on. On a remote target the
-// Kustomization is read on model-manager's own cluster and counts only when
-// it applies through the target's kubeconfig Secret, as mode commit holds it
-// (gitops.ApplyingOn); a target without organization cannot name the Secret,
-// and Kustomization labels are reported unconfirmed.
+// (list_loaded), the load and the unload act on. On a remote target a
+// Kustomization on model-manager's own cluster counts only when it applies
+// through the target's kubeconfig Secret, as mode commit holds it, and one
+// that runs on the target itself counts as well (gitops.ApplyingOn); a target
+// without organization cannot name the Secret, and Kustomization labels that
+// the target's own Flux does not confirm are reported unconfirmed.
 func (b *Backend) owned(ctx context.Context, obj *unstructured.Unstructured, sv served) (served, error) {
 	owner, err := gitops.ApplyingOn(ctx, b.fluxDynamic, b.fluxCluster(), obj)
 	if err != nil {

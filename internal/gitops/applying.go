@@ -39,29 +39,57 @@ func Applying(ctx context.Context, dyn dynamic.Interface, obj *unstructured.Unst
 
 // ApplyingOn is Applying for obj on cluster, a remote cluster that Flux on
 // model-manager's own cluster applies to through cluster's kubeconfig
-// Secret; nil is model-manager's own cluster. flux returns the caller's
-// client of model-manager's own cluster, which reads the Kustomizations. The
-// reader is mode commit's (readerOn): a Kustomization's labels count on the
-// remote cluster only when it applies through that Secret and lists obj, so
-// a live write and a commit hold the labels to the same Kustomization. Where
-// model-manager cannot name the Secret (the target names no organization) it
-// holds the labels to no inventory: the owner they name is reported
-// Unconfirmed, as Flux may still apply obj there. A HelmRelease's labels, and
-// none, read as in Applying.
+// Secret; nil is model-manager's own cluster (Applying). flux returns the
+// caller's client of model-manager's own cluster. On a remote cluster two
+// Flux installations may apply obj, and an owner either one confirms counts:
+//
+//   - Flux on model-manager's own cluster, read with mode commit's reader
+//     (readerOn): a Kustomization's labels count only when it applies through
+//     the cluster's Secret and lists obj, so a live write and a commit hold
+//     them to the same Kustomization. Where model-manager cannot name the
+//     Secret (the target names no organization) it holds the labels to no
+//     inventory there: the owner they name is Unconfirmed, as Flux may still
+//     apply obj.
+//   - Flux on the remote cluster itself, read with the cluster's client
+//     (gitops-commit's NewFlux, as Applying reads model-manager's own): a
+//     Kustomization there that lists obj.
+//
+// A confirmed owner wins over an Unconfirmed one. A HelmRelease's labels,
+// and none, read as in Applying.
 func ApplyingOn(ctx context.Context, flux func(context.Context) (dynamic.Interface, error), cluster *Cluster, obj *unstructured.Unstructured) (*Owner, error) {
 	owner := OwnerOf(obj.GetLabels())
 	if owner == nil || owner.Kind != KindKustomization {
 		return owner, nil
 	}
+	var through *Owner
 	r, err := readerOn(ctx, flux, cluster)
 	switch {
 	case errors.Is(err, errNoKubeConfig):
-		return unconfirmedWithoutSecret(owner, cluster, obj), nil
+		through = unconfirmedWithoutSecret(owner, cluster, obj)
 	case err != nil:
 		return nil, err
+	default:
+		res, err := resolve(ctx, r, obj)
+		if err != nil || cluster == nil {
+			return res.owner, err
+		}
+		through = res.owner
 	}
-	res, err := resolve(ctx, r, obj)
-	return res.owner, err
+	if through != nil && through.Unconfirmed == "" {
+		return through, nil
+	}
+	objects, err := cluster.Dynamic(ctx)
+	if err != nil {
+		return nil, err
+	}
+	on, err := resolve(ctx, localReader(objects), obj)
+	if err != nil {
+		return nil, err
+	}
+	if on.owner != nil && (on.owner.Unconfirmed == "" || through == nil) {
+		return on.owner, nil
+	}
+	return through, nil
 }
 
 // unconfirmedWithoutSecret is owner, the Kustomization obj's labels name on

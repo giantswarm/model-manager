@@ -1,6 +1,7 @@
 package kserve
 
 import (
+	"cmp"
 	"context"
 	"testing"
 
@@ -193,7 +194,8 @@ func remoteKustomization(name, secret string, ids ...string) *unstructured.Unstr
 // object's Kustomization labels to the Kustomization on model-manager's own
 // cluster that applies through the target's kubeconfig Secret
 // (org-<organization>/<cluster>-kubeconfig) and lists the object, as mode
-// commit does: it is reported as the owner, and the unload is refused. Forged
+// commit does, or to one that runs on the target itself and lists it, as
+// before: it is reported as the owner, and the unload is refused. Forged
 // labels — a Kustomization through another Secret, or one that does not list
 // the object — leave the object to be removed live. A target without
 // organization cannot name the Secret: Kustomization labels are reported
@@ -203,9 +205,9 @@ func TestARemoteServingObjectsOwnerIsHeldToTheTargetsKubeconfigSecret(t *testing
 	const servingID = testServingNS + "_tiny_serving.kserve.io_LLMInferenceService"
 	for _, tc := range []struct {
 		name, organization string
-		// labels is the Kustomization of org-giantswarm that the serving
-		// object's labels name; empty: no Flux labels.
-		labels string
+		// labels is the Kustomization that the serving object's labels name,
+		// in labelsNamespace (default org-giantswarm); empty: no Flux labels.
+		labels, labelsNamespace string
 		// owner is the owner list_loaded reports, empty for none;
 		// unconfirmed is in its Unconfirmed, empty for a confirmed one.
 		owner, unconfirmed string
@@ -214,6 +216,8 @@ func TestARemoteServingObjectsOwnerIsHeldToTheTargetsKubeconfigSecret(t *testing
 	}{
 		{name: "a Kustomization through the target's Secret lists it", organization: "giantswarm", labels: "gpu01-models", owner: "Kustomization org-giantswarm/gpu01-models",
 			refusal: []string{"LLMInferenceService model-serving/tiny is applied from git by Kustomization org-giantswarm/gpu01-models"}},
+		{name: "a Kustomization that runs on the target itself lists it", organization: "giantswarm", labels: "gpu01-local", labelsNamespace: "flux-system", owner: "Kustomization flux-system/gpu01-local",
+			refusal: []string{"LLMInferenceService model-serving/tiny is applied by the Flux Kustomization flux-system/gpu01-local from the OCIRepository flux-system/models, which is not a git source"}},
 		{name: "forged labels name a Kustomization through another Secret", organization: "giantswarm", labels: "other-wc"},
 		{name: "its Kustomization does not list it", organization: "giantswarm", labels: "gpu01-apps"},
 		{name: "the target names no organization", labels: "gpu01-models", owner: "Kustomization org-giantswarm/gpu01-models",
@@ -235,13 +239,20 @@ func TestARemoteServingObjectsOwnerIsHeldToTheTargetsKubeconfigSecret(t *testing
 				_, err := rf.flux.Resource(gitops.KustomizationGVR).Namespace("org-giantswarm").Create(ctx, ks, metav1.CreateOptions{})
 				require.NoError(t, err)
 			}
+			// The target's own Flux applies gpu01-local from an OCIRepository.
+			local := remoteKustomization("gpu01-local", "", servingID)
+			local.SetNamespace("flux-system")
+			unstructured.RemoveNestedField(local.Object, "spec", "kubeConfig")
+			require.NoError(t, unstructured.SetNestedStringMap(local.Object, map[string]string{"kind": "OCIRepository", "name": "models"}, "spec", "sourceRef"))
+			_, err := rf.dyn.Resource(gitops.KustomizationGVR).Namespace("flux-system").Create(ctx, local, metav1.CreateOptions{})
+			require.NoError(t, err)
 			require.NoError(t, rf.b.Load(ctx, backend.LoadRequest{Name: tinyRepo}))
 			if tc.labels != "" {
 				res := rf.dyn.Resource(llmisvcGVR).Namespace(testServingNS)
 				obj, err := res.Get(ctx, "tiny", metav1.GetOptions{})
 				require.NoError(t, err)
 				labels := obj.GetLabels()
-				labels[gitops.LabelKustomizeName], labels[gitops.LabelKustomizeNamespace] = tc.labels, "org-giantswarm"
+				labels[gitops.LabelKustomizeName], labels[gitops.LabelKustomizeNamespace] = tc.labels, cmp.Or(tc.labelsNamespace, "org-giantswarm")
 				obj.SetLabels(labels)
 				_, err = res.Update(ctx, obj, metav1.UpdateOptions{})
 				require.NoError(t, err)

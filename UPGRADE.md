@@ -26,9 +26,10 @@ renames each `Next` to its version.
   mode apply and a load that adds copies hold the serving object's
   Kustomization labels to the same Kustomization: one that applies through
   that Secret and lists the object is reported as its owner, and the live
-  write is refused (`gitops_owned`). A Kustomization on the target itself no
-  longer counts. Without `organization`, an object with Kustomization labels
-  is reported `unconfirmed` and is not unloaded live: set `organization`.
+  write is refused (`gitops_owned`). A Kustomization on the target itself
+  still counts. Without `organization`, an object with Kustomization labels
+  that the target's own Flux does not confirm is reported `unconfirmed` and is
+  not unloaded live: set `organization`.
 
 ## Next — allowed hosts and trusted origins
 

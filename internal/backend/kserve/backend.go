@@ -885,16 +885,25 @@ func stoppable(sv served) error {
 // that is not git). One the Kustomization dropped — a removal merged while
 // it does not prune leaves the object on the cluster, labels and all — is
 // model-manager's to delete, and the answer is nil (owned). The source is read
-// on the cluster Flux runs on (fluxDynamic).
+// where the owner may run (gitops.ApplyingOn): on model-manager's own cluster
+// (fluxDynamic), and on a remote target on the target itself too.
 func (b *Backend) applied(ctx context.Context, sv served) error {
 	if sv.GitOps == nil {
 		return nil
+	}
+	owner := sv.GitOps
+	if !b.opts.Target.Local() {
+		target, err := b.dynamic(ctx)
+		if err != nil {
+			return err
+		}
+		owner = gitops.Sourced(ctx, target, owner)
 	}
 	client, err := b.fluxDynamic(ctx)
 	if err != nil {
 		return err
 	}
-	return gitops.RefuseOwned(ctx, client, kindLLMInferenceService, sv.Namespace, sv.Name, sv.GitOps)
+	return gitops.RefuseOwned(ctx, client, kindLLMInferenceService, sv.Namespace, sv.Name, owner)
 }
 
 // StopPlan implements backend.StopPlanner: Stop's decision without the

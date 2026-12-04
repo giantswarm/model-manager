@@ -311,12 +311,13 @@ type LoadedModel struct {
 	// GitOps is the Flux object that applies the serving object from git
 	// (kserve), held to its Kustomization's inventory as unload_model holds
 	// it: absent for an object written live and for one its Kustomization does
-	// not list or that is gone. On a remote target the Kustomization counts
-	// only when it applies through the target's kubeconfig Secret, as in mode
-	// commit. A Kustomization that has recorded no inventory yet, and on a
-	// remote target that names no organization any Kustomization the labels
-	// name, is reported with Unconfirmed. A GitOps-owned object is changed in
-	// git.
+	// not list or that is gone. On a remote target a Kustomization on
+	// model-manager's own cluster counts only when it applies through the
+	// target's kubeconfig Secret, as in mode commit; one on the target itself
+	// counts too. A Kustomization that has recorded no inventory yet, and on a
+	// remote target that names no organization labels that the target's own
+	// Flux does not confirm, are reported with Unconfirmed. A GitOps-owned
+	// object is changed in git.
 	GitOps *GitOpsOwner `json:"gitops,omitempty"`
 }
 
