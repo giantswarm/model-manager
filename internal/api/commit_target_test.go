@@ -8,7 +8,8 @@ import (
 	"maps"
 	"testing"
 
-	"github.com/giantswarm/gitops-commit/commit"
+	"github.com/giantswarm/gitops-commit/forge"
+	"github.com/giantswarm/gitops-commit/forge/forgetest"
 	mcpserver "github.com/mark3labs/mcp-go/server"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -34,8 +35,8 @@ import (
 )
 
 var (
-	labGitops      = commit.Repository{Owner: "giantswarm", Name: "lab-gitops"}
-	elsewhereRepo  = commit.Repository{Owner: "giantswarm", Name: "elsewhere"}
+	labGitops      = forge.Repository{Owner: "giantswarm", Name: "lab-gitops"}
+	elsewhereRepo  = forge.Repository{Owner: "giantswarm", Name: "elsewhere"}
 	modelConfigGVR = schema.GroupVersionResource{Group: wiring.KagentGroup, Version: "v1alpha3", Resource: wiring.ModelConfigResource}
 )
 
@@ -62,7 +63,7 @@ func fluxKustomization(name, repo string, ids ...string) *unstructured.Unstructu
 	}}
 }
 
-func gitRepository(repo commit.Repository) *unstructured.Unstructured {
+func gitRepository(repo forge.Repository) *unstructured.Unstructured {
 	return &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": "source.toolkit.fluxcd.io/v1", "kind": "GitRepository",
 		"metadata": map[string]any{"name": repo.Name, "namespace": "flux-giantswarm"},
@@ -74,10 +75,10 @@ func gitRepository(repo commit.Repository) *unstructured.Unstructured {
 // commit mode read fluxClient's client. The caller holds a GitHub grant whose
 // remote is fake; giantswarm/elsewhere carries the ModelConfig's file in
 // model-manager's directory.
-func fluxServer(t *testing.T, flux *unstructured.Unstructured, b backend.Backend) (*mcpserver.MCPServer, *commit.Fake, *dynamicfake.FakeDynamicClient) {
+func fluxServer(t *testing.T, flux *unstructured.Unstructured, b backend.Backend) (*mcpserver.MCPServer, *forgetest.Remote, *dynamicfake.FakeDynamicClient) {
 	t.Helper()
 	client := fluxClient(t, flux)
-	fake := commit.NewFake()
+	fake := forgetest.NewRemote()
 	fake.AddBranch(labGitops, "main", map[string][]byte{"flux/kustomization.yaml": []byte("resources: []\n")})
 	fake.AddBranch(elsewhereRepo, "main", map[string][]byte{
 		"other/kustomization.yaml":                          []byte("resources:\n- model-manager\n"),
@@ -92,7 +93,7 @@ func fluxServer(t *testing.T, flux *unstructured.Unstructured, b backend.Backend
 	}
 	wirer := wiring.NewKagent(client, nil, "kagent", wiring.DefaultAPIVersion, "", "kagent-model-manager")
 	svc := service.New([]backend.Backend{b}, jobs.NewManager(jobs.WithAnonymousAccess(true)), wirer, &service.WiringInfo{Namespace: "kagent"}, service.Config{}, nil).
-		WithCommitter(gitops.NewCommitter(func(string) (gitops.Remote, error) { return gitops.FakeRemote{Fake: fake}, nil }, func(context.Context) (dynamic.Interface, error) { return client, nil }).
+		WithCommitter(gitops.NewCommitter(func(string) (gitops.Remote, error) { return gitops.FakeRemote{Remote: fake}, nil }, func(context.Context) (dynamic.Interface, error) { return client, nil }).
 			WithGitHubUser("model-manager", func(context.Context) (*gitops.GitHubUserAccessToken, error) {
 				return &gitops.GitHubUserAccessToken{Login: "jane", Token: "ghu_x"}, nil
 			}))
@@ -474,7 +475,7 @@ func (r remoteServingBackend) TargetDynamic(context.Context) (dynamic.Interface,
 }
 
 // labFleet is the fleet repository of the remote target wc.
-var labFleet = commit.Repository{Owner: "giantswarm", Name: "lab-fleet"}
+var labFleet = forge.Repository{Owner: "giantswarm", Name: "lab-fleet"}
 
 // wcKustomization is the Kustomization org-lab/name, which applies
 // ./clusters/wc/name of giantswarm/lab-fleet through the kubeconfig Secret

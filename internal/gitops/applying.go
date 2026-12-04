@@ -9,7 +9,8 @@ import (
 	"strings"
 
 	"github.com/giantswarm/gitops-commit/provenance"
-	fluxtarget "github.com/giantswarm/gitops-commit/target"
+	"github.com/giantswarm/gitops-commit/target"
+	fluxtarget "github.com/giantswarm/gitops-commit/target/flux"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -23,7 +24,7 @@ import (
 // Applying is the Flux object that applies obj now, nil when none does. The
 // labels name it (OwnerOf). A Kustomization's labels count only when it lists
 // obj in its inventory (status.inventory, what it applied last; gitops-commit's
-// target.Flux): labels it does not list are applied by nothing, and nothing
+// flux.Resolver): labels it does not list are applied by nothing, and nothing
 // reverts a live change. They are forged, or left behind: the object's file
 // was removed from git while the Kustomization does not prune (spec.prune
 // false), which leaves the object on the cluster with its labels. So is obj
@@ -52,8 +53,8 @@ func Applying(ctx context.Context, dyn dynamic.Interface, obj *unstructured.Unst
 //     inventory there: the owner they name is Unconfirmed, as Flux may still
 //     apply obj.
 //   - Flux on the remote cluster itself, read with the cluster's client
-//     (gitops-commit's NewFlux, as Applying reads model-manager's own): a
-//     Kustomization there that lists obj.
+//     (gitops-commit's flux.NewResolver, as Applying reads model-manager's
+//     own): a Kustomization there that lists obj.
 //
 // A confirmed owner wins over an Unconfirmed one, and an owner either one
 // finds wins over the other's failed read; a read that failed is the answer
@@ -90,7 +91,7 @@ func ApplyingOn(ctx context.Context, flux func(context.Context) (dynamic.Interfa
 }
 
 // onCluster is the owner that Flux on cluster itself confirms for obj, read
-// with cluster's client (gitops-commit's NewFlux).
+// with cluster's client (gitops-commit's flux.NewResolver).
 func onCluster(ctx context.Context, cluster *Cluster, obj *unstructured.Unstructured) (*Owner, error) {
 	objects, err := cluster.Dynamic(ctx)
 	if err != nil {
@@ -105,7 +106,7 @@ func onCluster(ctx context.Context, cluster *Cluster, obj *unstructured.Unstruct
 // confirmed the owner, never of one of the same name on another cluster.
 func sourcedOwner(ctx context.Context, r reader, obj *unstructured.Unstructured) (*Owner, error) {
 	res, err := resolve(ctx, r, obj)
-	if err != nil || !errors.Is(res.noTarget, provenance.ErrNotGit) {
+	if err != nil || !errors.Is(res.noTarget, fluxtarget.ErrNotGit) {
 		return res.owner, err
 	}
 	return Sourced(ctx, r.flux, res.owner), nil
@@ -166,19 +167,19 @@ func readerOn(ctx context.Context, flux func(context.Context) (dynamic.Interface
 // model-manager's own.
 type reader struct {
 	flux, objects dynamic.Interface
-	resolver      *fluxtarget.Flux
+	resolver      *fluxtarget.Resolver
 	kubeConfig    *types.NamespacedName
 }
 
 // localReader reads the objects on the cluster dyn reaches, where Flux runs.
 func localReader(dyn dynamic.Interface) reader {
-	return reader{flux: dyn, objects: dyn, resolver: fluxtarget.NewFlux(dyn)}
+	return reader{flux: dyn, objects: dyn, resolver: fluxtarget.NewResolver(dyn)}
 }
 
 // remoteReader reads the objects on the cluster objects reaches, to which
 // Flux, on the cluster flux reaches, applies through the Secret kubeConfig.
 func remoteReader(flux, objects dynamic.Interface, kubeConfig types.NamespacedName) reader {
-	return reader{flux: flux, objects: objects, resolver: fluxtarget.NewFluxRemote(flux, objects, kubeConfig), kubeConfig: &kubeConfig}
+	return reader{flux: flux, objects: objects, resolver: fluxtarget.NewRemoteResolver(flux, objects, kubeConfig), kubeConfig: &kubeConfig}
 }
 
 // appliesHere reports whether the Flux object obj, a Kustomization or a
@@ -201,7 +202,7 @@ func (r reader) appliesHere(obj *unstructured.Unstructured) bool {
 // commit target.
 type resolved struct {
 	owner  *Owner
-	target fluxtarget.Target
+	target target.Target
 	// noTarget is why owner gives no commit target: its labels are
 	// unconfirmed, or the Kustomization's source is no GitHub branch or could
 	// not be read. nil with a target, and for an object owner is nil for.
@@ -222,7 +223,7 @@ func resolve(ctx context.Context, r reader, obj *unstructured.Unstructured) (res
 	switch {
 	case err == nil:
 		return resolved{owner: owner, target: t}, nil
-	case errors.Is(err, fluxtarget.ErrUnconfirmed):
+	case errors.Is(err, target.ErrUnconfirmed):
 		gone, readErr := kustomizationGone(ctx, r.flux, owner)
 		if readErr != nil {
 			return resolved{}, fmt.Errorf("read the Flux provenance of %s %s/%s: %w", obj.GetKind(), obj.GetNamespace(), obj.GetName(), readErr)
@@ -230,9 +231,9 @@ func resolve(ctx context.Context, r reader, obj *unstructured.Unstructured) (res
 		if gone {
 			return resolved{notApplied: err}, nil
 		}
-		owner.Unconfirmed = strings.TrimPrefix(err.Error(), fluxtarget.ErrUnconfirmed.Error()+": ")
+		owner.Unconfirmed = strings.TrimPrefix(err.Error(), target.ErrUnconfirmed.Error()+": ")
 		return resolved{owner: owner, noTarget: err}, nil
-	case errors.Is(err, fluxtarget.ErrNotApplied):
+	case errors.Is(err, target.ErrNotApplied):
 		return resolved{notApplied: err}, nil
 	case sourceError(err):
 		// The inventory lists obj; its source gives no commit target.
@@ -262,13 +263,13 @@ func kustomizationGone(ctx context.Context, dyn dynamic.Interface, owner *Owner)
 	return false, nil
 }
 
-// sourceErrors are provenance's answers for a Kustomization whose source
-// gives no commit target: its GitRepository is gone, it is not a
-// GitRepository, it follows no branch, it is not on GitHub, or the path
-// leaves the repository.
-var sourceErrors = []error{provenance.ErrNotFound, provenance.ErrNotGit, provenance.ErrNoBranch, provenance.ErrNotGitHub, provenance.ErrInvalidPath, provenance.ErrUnknownObject}
+// sourceErrors are the Flux resolver's answers (gitops-commit's flux and
+// provenance) for a Kustomization whose source gives no commit target: its
+// GitRepository is gone, it is not a GitRepository, it follows no branch, it
+// is not on GitHub, or the path leaves the repository.
+var sourceErrors = []error{fluxtarget.ErrNotFound, fluxtarget.ErrNotGit, provenance.ErrNoBranch, provenance.ErrNotGitHub, provenance.ErrInvalidPath, fluxtarget.ErrUnknownObject}
 
-// sourceError reports whether err is provenance's answer that a
+// sourceError reports whether err is the resolver's answer that a
 // Kustomization's source gives no commit target. The resolver answers it
 // only after the inventory listed the object.
 func sourceError(err error) bool {

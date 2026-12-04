@@ -10,10 +10,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/giantswarm/gitops-commit/commit"
+	"github.com/giantswarm/gitops-commit/forge"
 	"github.com/giantswarm/gitops-commit/layout"
 	"github.com/giantswarm/gitops-commit/provenance"
-	fluxtarget "github.com/giantswarm/gitops-commit/target"
+	"github.com/giantswarm/gitops-commit/target"
+	fluxtarget "github.com/giantswarm/gitops-commit/target/flux"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -251,9 +252,12 @@ type planned struct {
 
 // Commit plans the request against the base branch and opens the pull
 // request as the caller (or, dry run, answers what it would open): one per
-// repository the parts land in. Every refusal is decided before anything is
-// written; a repository the App's token does not reach is one, reported per
-// part on a dry run.
+// repository the parts land in. Every refusal but one is decided before
+// anything is written; a repository the App's token does not reach is one,
+// reported per part on a dry run. The exception: a file the base got after
+// the plan read it refuses its repository in forge.Open, after the pull
+// requests of the repositories before it in name order are opened
+// (commitError).
 func (c *Committer) Commit(ctx context.Context, req Request) (*Result, error) {
 	var gh *GitHubUserAccessToken
 	if c.user != nil {
@@ -268,7 +272,7 @@ func (c *Committer) Commit(ctx context.Context, req Request) (*Result, error) {
 	var remote Remote
 	branch := "model-manager/" + req.Verb + "-" + req.Subject
 	var plans []planned
-	reached := map[commit.Repository]bool{}
+	reached := map[forge.Repository]bool{}
 	for i, part := range req.parts() {
 		target := Target{}
 		if i == 0 {
@@ -301,6 +305,11 @@ func (c *Committer) Commit(ctx context.Context, req Request) (*Result, error) {
 		}
 		p.res.Branch, p.res.Author = branch, gh.Login
 		for _, f := range p.plan.Files {
+			if f.Action == layout.Missing {
+				// A removal of a file the base does not carry (a placeholder
+				// Secret that has no file): no change, so no file of the commit.
+				continue
+			}
 			file := File{Path: f.Path, Action: string(f.Action)}
 			if req.DryRun {
 				file.Content = string(f.Content)
@@ -309,7 +318,7 @@ func (c *Committer) Commit(ctx context.Context, req Request) (*Result, error) {
 		}
 		plans = append(plans, p)
 	}
-	var changes []commit.Change
+	var changes []forge.Change
 	for _, p := range plans {
 		if p.plan != nil && p.plan.Changed() {
 			changes = append(changes, p.plan.Change())
@@ -318,7 +327,7 @@ func (c *Committer) Commit(ctx context.Context, req Request) (*Result, error) {
 	out := plans[0].res
 	if !req.DryRun && len(changes) > 0 {
 		title := fmt.Sprintf("feat(model-manager): %s %s", req.Verb, req.Subject)
-		prs, err := commit.Open(ctx, remote, commit.Request{Branch: branch, Title: title, Body: body(req, gh.Login, plans)}, changes)
+		prs, err := forge.Open(ctx, remote, forge.Request{Branch: branch, Title: title, Body: body(req, gh.Login, plans)}, changes)
 		if err != nil {
 			return nil, c.commitError(err)
 		}
@@ -338,7 +347,7 @@ func (c *Committer) Commit(ctx context.Context, req Request) (*Result, error) {
 
 // reachable reports whether the App's token reaches repo; reached caches
 // the answer per repository.
-func (c *Committer) reachable(ctx context.Context, remote Remote, reached map[commit.Repository]bool, repo commit.Repository) (bool, error) {
+func (c *Committer) reachable(ctx context.Context, remote Remote, reached map[forge.Repository]bool, repo forge.Repository) (bool, error) {
 	if ok, seen := reached[repo]; seen {
 		return ok, nil
 	}
@@ -422,7 +431,7 @@ func (c *Committer) inDirectory(ctx context.Context, remote Remote, loc location
 		switch {
 		case err == nil && raw != nil:
 			return nil
-		case err != nil && !errors.Is(err, commit.ErrFileNotFound):
+		case err != nil && !errors.Is(err, forge.ErrFileNotFound):
 			return c.commitError(err)
 		case removal:
 			return c.notInDirectory(ctx, loc, part, obj, p)
@@ -657,31 +666,30 @@ func listedLocation(ctx context.Context, dyn dynamic.Interface, r resolved, obj 
 	switch {
 	case errors.Is(r.noTarget, backend.ErrForbidden):
 		return location{}, r.noTarget
-	case errors.Is(r.noTarget, fluxtarget.ErrUnconfirmed):
+	case errors.Is(r.noTarget, target.ErrUnconfirmed):
 		return location{}, noTargetError{fmt.Errorf("%w: %v: commit mode needs the repository — pass repository, branch and path", backend.ErrInvalid, r.noTarget)}
 	case r.noTarget != nil:
 		return location{}, sourceRefusal(ctx, dyn, describe(obj.GetKind(), obj.GetNamespace(), obj.GetName()), r.owner, r.noTarget)
 	}
-	loc, err := targetLocation(ctx, dyn, r.target, part)
+	loc, err := targetLocation(r.target, part)
 	loc.owner = r.owner
 	return loc, err
 }
 
 // targetLocation is the location of t, which finds none when its
 // Kustomization's targetNamespace would move one of the part's objects out of
-// its namespace (moves). The resolver's target does not carry
-// spec.targetNamespace, so dyn reads it.
-func targetLocation(ctx context.Context, dyn dynamic.Interface, t fluxtarget.Target, part Part) (location, error) {
-	k := t.Kustomization
-	owner := &Owner{Kind: KindKustomization, Namespace: k.Namespace, Name: k.Name}
-	ks, err := dyn.Resource(KustomizationGVR).Namespace(k.Namespace).Get(ctx, k.Name, metav1.GetOptions{})
-	if err != nil {
-		return location{}, fmt.Errorf("get %s: %w", owner, err)
+// its namespace (moves). t carries the Kustomization as the resolver read it
+// (Controller.Object), spec.targetNamespace included.
+func targetLocation(t target.Target, part Part) (location, error) {
+	ks := t.Controller.Object
+	if ks == nil {
+		return location{}, fmt.Errorf("the Flux resolver answered the commit target %s without its Kustomization", t.Repository)
 	}
+	owner := &Owner{Kind: KindKustomization, Namespace: ks.GetNamespace(), Name: ks.GetName()}
 	if err := moves(owner, ks, part); err != nil {
 		return location{}, noTargetError{err}
 	}
-	return location{Location: t.Location, kustomization: k.Namespace + "/" + k.Name, prune: k.Prune}, nil
+	return location{Location: t.Location, kustomization: owner.Namespace + "/" + owner.Name, prune: t.Controller.Prunes}, nil
 }
 
 // namespaceLocation is where a new object of the part's namespace goes: the
@@ -740,10 +748,10 @@ func (c *Committer) namespaceLocation(ctx context.Context, r reader, part Part) 
 	case err == nil:
 		// ForNamespace holds spec.targetNamespace to the namespace; an object
 		// of another namespace in the part (a load's ModelConfig) is held here.
-		return targetLocation(ctx, r.flux, t, part)
-	case errors.Is(err, fluxtarget.ErrNotApplied):
+		return targetLocation(t, part)
+	case errors.Is(err, target.ErrNotApplied):
 		return location{}, noTargetError{fmt.Errorf("%w: namespace %s on %s: %v — commit mode needs the repository: pass repository, branch and path, or use mode apply", backend.ErrInvalid, part.Namespace, part.on(), err)}
-	case errors.Is(err, fluxtarget.ErrTargetNamespace):
+	case errors.Is(err, target.ErrTargetNamespace):
 		return location{}, noTargetError{fmt.Errorf("%w: %v, which would move the objects out of %s: pass repository, branch and path", backend.ErrInvalid, err, part.Namespace)}
 	case sourceError(err):
 		return location{}, noTargetError{sourceRefusal(ctx, r.flux, describe("Namespace", "", part.Namespace), owner, err)}
@@ -846,7 +854,7 @@ func moves(owner *Owner, ks *unstructured.Unstructured, part Part) error {
 }
 
 // kustomizationLocation is the directory of the Kustomization ks in its
-// GitRepository, which dyn reads (gitops-commit's provenance), for a
+// GitRepository, which dyn reads (gitops-commit's flux.Objects), for a
 // namespace on a remote cluster that a HelmRelease renders
 // (releaseLocation): the resolver confirms no HelmRelease. A Kustomization
 // whose targetNamespace would move the part's objects, and a source that
@@ -856,12 +864,12 @@ func kustomizationLocation(ctx context.Context, dyn dynamic.Interface, ks *unstr
 	if err := moves(owner, ks, part); err != nil {
 		return location{}, noTargetError{err}
 	}
-	var flux provenance.Flux
+	var flux fluxtarget.Objects
 	if err := flux.Add(ks.Object); err != nil {
 		return location{}, fmt.Errorf("read %s: %w", owner, err)
 	}
 	k := flux.Kustomizations[0]
-	if k.SourceRef.Kind == provenance.KindGitRepository {
+	if k.SourceRef.Kind == fluxtarget.KindGitRepository {
 		ns := cmp.Or(k.SourceRef.Namespace, k.Namespace)
 		repo, err := dyn.Resource(GitRepositoryGVR).Namespace(ns).Get(ctx, k.SourceRef.Name, metav1.GetOptions{})
 		switch {
@@ -872,7 +880,7 @@ func kustomizationLocation(ctx context.Context, dyn dynamic.Interface, ks *unstr
 		case !apierrors.IsNotFound(err):
 			return location{}, fmt.Errorf("get GitRepository %s/%s: %w", ns, k.SourceRef.Name, err)
 		}
-		// A missing GitRepository is provenance.ErrNotFound from Resolve.
+		// A missing GitRepository is fluxtarget.ErrNotFound from Resolve.
 	}
 	loc, err := flux.Resolve(k.Namespace, k.Name)
 	if err != nil {
@@ -932,11 +940,22 @@ func body(req Request, login string, plans []planned) string {
 	return b.String()
 }
 
-// commitError answers a token GitHub refused with the consent to renew. A
+// commitError answers a token GitHub refused with the consent to renew, and a
+// base the commit cannot land on as a conflict: a file the commit adds that
+// the base got after the plan read it (forge.Open refuses that repository
+// before it writes to it; a new call plans against the new base, and finds
+// the pull request it opened already in a repository that came first), and a
+// directory with two kustomization files, which Kustomize refuses to build. A
 // user access token GitHub answers 401 for means the grant must be given
 // again.
 func (c *Committer) commitError(err error) error {
-	var auth *commit.AuthError
+	switch {
+	case errors.Is(err, forge.ErrFileExists):
+		return fmt.Errorf("%w: %v: the file was added on the base meanwhile; call again", backend.ErrConflict, err)
+	case errors.Is(err, layout.ErrMultipleKustomizationFiles):
+		return fmt.Errorf("%w: %v: keep one kustomization file there", backend.ErrConflict, err)
+	}
+	var auth *forge.AuthError
 	if !errors.As(err, &auth) {
 		return err
 	}
