@@ -18,22 +18,6 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-// A served model on the platform's LLM endpoint (the agent-platform chart's
-// llmRouting, its LLMEndpoint document): per Ready LLMInferenceService
-// created from a preset, two AgentgatewayModels attached to the endpoint's
-// routes. The concrete one, <preset>-workload, is a Custom provider on the
-// workload Service whose formats are the API interfaces the server registered
-// (interfaces.go), so the gateway converts only what the model does not
-// speak; it matches the Hugging Face id vLLM serves the model under (the
-// llm-d template's --served-model-name) and is Internal. The public one,
-// named after the preset — the name a client sends as `model` —, is a
-// virtual model targeting it: agentgateway 2.1 forwards a concrete model's
-// `model` unchanged (its Custom settings carry no model override, and a
-// transformation of the field does not reach the provider), while a virtual
-// model rewrites it to its target's. The objects are the driver's own,
-// written with its ServiceAccount: they follow the serving object's
-// readiness, not a caller's request.
-
 var agentgatewayModelGVR = schema.GroupVersionResource{Group: "agentgateway.dev", Version: "v1alpha1", Resource: "agentgatewaymodels"}
 
 const (
@@ -124,10 +108,6 @@ func (c *config) readLLMEndpoint(ctx context.Context) (*llmEndpoint, error) {
 	return ep, nil
 }
 
-// llmEndpoint is the LLM endpoint document's spec: the parent references a
-// served model's AgentgatewayModels carry, the namespace the objects live in
-// (the first parent's: a model attaches to parents of its own namespace), the
-// listener's in-cluster URL and, when published, the endpoint's public one.
 type llmEndpoint struct {
 	ParentRefs []map[string]any
 	Namespace  string
@@ -135,8 +115,6 @@ type llmEndpoint struct {
 	External   string
 }
 
-// clientURL is the URL a client of the endpoint is given: the public one
-// when the installation publishes it, else the in-cluster listener.
 func (ep *llmEndpoint) clientURL() string {
 	if ep.External != "" {
 		return ep.External
@@ -171,53 +149,50 @@ func newLLMEndpoint(parentRefs []map[string]any, endpoint, external, defaultName
 	return ep, nil
 }
 
-// onEndpoint reports whether sv is eligible for the LLM endpoint at all: an
-// object created from a preset, whose name is the public one.
-func (sv served) onEndpointName() string {
+func (sv served) publicModelName() string {
 	if !sv.manageable() {
 		return ""
 	}
 	return sv.Preset
 }
 
-// workloadModelName names the concrete, Internal model of a public name.
 func workloadModelName(public string) string { return public + "-workload" }
 
-// composeGatewayModels builds sv's pair: the Internal concrete model on the
-// workload Service, matched on the Hugging Face id, and the public virtual
-// model of the preset's name targeting it.
-func composeGatewayModels(sv served, ep *llmEndpoint) []*unstructured.Unstructured {
-	formats := make([]any, 0, len(sv.API.Interfaces))
-	for _, i := range sv.API.Interfaces {
-		formats = append(formats, map[string]any{"type": i.Type})
+// The public virtual model rewrites the preset name to the workload's served model ID.
+func composeGatewayModels(model served, endpoint *llmEndpoint) []*unstructured.Unstructured {
+	formats := make([]any, 0, len(model.API.Interfaces))
+	for _, apiInterface := range model.API.Interfaces {
+		formats = append(formats, map[string]any{"type": apiInterface.Type})
 	}
-	parents := make([]any, 0, len(ep.ParentRefs))
-	for _, ref := range ep.ParentRefs {
-		parents = append(parents, ref)
+	parentRefs := make([]any, 0, len(endpoint.ParentRefs))
+	for _, parentRef := range endpoint.ParentRefs {
+		parentRefs = append(parentRefs, parentRef)
 	}
-	concrete := map[string]any{
-		"parentRefs": parents,
-		"match":      map[string]any{requestModelField: sv.Model},
+	concreteModel := map[string]any{
+		"parentRefs": parentRefs,
+		"match":      map[string]any{requestModelField: model.Model},
 		"visibility": "Internal",
 		"provider":   "Custom",
 		// The upstream path is the baseURL's path plus the format's suffix:
 		// /v1 makes /v1/chat/completions, /v1/messages, ...
-		"baseURL": workloadURL(sv.Name, sv.Namespace) + "/v1",
+		"baseURL": workloadURL(model.Name, model.Namespace) + "/v1",
 		"custom":  map[string]any{"formats": formats},
+		"policies": map[string]any{"headers": map[string]any{"request": map[string]any{
+			"remove": []any{"authorization", "x-api-key", "api-key"},
+		}}},
 	}
-	virtual := map[string]any{
-		"parentRefs": parents,
+	virtualModel := map[string]any{
+		"parentRefs": parentRefs,
 		"virtualModel": map[string]any{"weighted": map[string]any{"targets": []any{
-			map[string]any{"modelRef": map[string]any{"name": workloadModelName(sv.Preset)}},
+			map[string]any{"modelRef": map[string]any{"name": workloadModelName(model.Preset)}},
 		}}},
 	}
 	return []*unstructured.Unstructured{
-		gatewayModelObject(sv, ep, sv.Preset, virtual),
-		gatewayModelObject(sv, ep, workloadModelName(sv.Preset), concrete),
+		gatewayModelObject(model, endpoint, model.Preset, virtualModel),
+		gatewayModelObject(model, endpoint, workloadModelName(model.Preset), concreteModel),
 	}
 }
 
-// gatewayModelObject wraps a spec as one of sv's AgentgatewayModels.
 func gatewayModelObject(sv served, ep *llmEndpoint, name string, spec map[string]any) *unstructured.Unstructured {
 	return &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": agentgatewayModelGVR.GroupVersion().String(),
@@ -247,16 +222,9 @@ func specHash(spec map[string]any) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-// gatewayModelSelector selects the driver's AgentgatewayModels.
 var gatewayModelSelector = ManagedByLabel + "=" + ManagedByValue + "," + BackendLabel + "=kserve"
 
-// syncGatewayModels puts the served models on the LLM endpoint: an
-// AgentgatewayModel for every Ready model created from a preset whose server
-// registered at least one interface, kept while its serving object exists
-// (a model restarting keeps its object), deleted when that object is gone.
-// Each served entry learns whether it is on the endpoint, or why not. A pass
-// whose inputs match the last successful one within gatewayResync writes
-// nothing.
+// Models retain their routes during restarts until their serving object is deleted.
 func (b *Backend) syncGatewayModels(ctx context.Context, s settings, list []served) {
 	ep := s.LLMEndpoint
 	if ep == nil {
@@ -266,7 +234,7 @@ func (b *Backend) syncGatewayModels(ctx context.Context, s settings, list []serv
 	present := map[string]bool{}
 	for i := range list {
 		sv := &list[i]
-		name := sv.onEndpointName()
+		name := sv.publicModelName()
 		switch {
 		case sv.Deleting:
 			continue
@@ -304,7 +272,7 @@ func (b *Backend) syncGatewayModels(ctx context.Context, s settings, list []serv
 	}
 	for i := range list {
 		sv := &list[i]
-		name := sv.onEndpointName()
+		name := sv.publicModelName()
 		if name == "" || sv.Deleting {
 			continue
 		}
@@ -402,7 +370,6 @@ func (b *Backend) deleteGatewayModel(ctx context.Context, ep *llmEndpoint, publi
 	return nil
 }
 
-// deleteGatewayModelObject removes one of the driver's AgentgatewayModels.
 func (b *Backend) deleteGatewayModelObject(ctx context.Context, ep *llmEndpoint, name string) error {
 	err := b.dyn.Resource(agentgatewayModelGVR).Namespace(ep.Namespace).Delete(ctx, name, metav1.DeleteOptions{})
 	if err != nil && !apierrors.IsNotFound(err) {

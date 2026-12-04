@@ -171,7 +171,7 @@ func (sv served) expectedURL(gateway string) string {
 // ModelConfig is named after the object — the rule the portal's serve flow
 // applies.
 func (sv served) agentEndpoint() backend.AgentEndpoint {
-	if name := sv.onEndpointName(); sv.LLM != nil && name != "" {
+	if name := sv.publicModelName(); sv.LLM != nil && name != "" {
 		// On the platform's LLM endpoint: the in-cluster listener, which
 		// checks no key, under the public name — the data plane meters the
 		// model's turns with the provider models' (gatewaymodel.go).
