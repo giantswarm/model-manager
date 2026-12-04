@@ -1,0 +1,34 @@
+suite: cache agent isolation and security
+templates:
+  - templates/cache-agent-daemonset.yaml
+  - templates/service.yaml
+set:
+  backend: kserve
+  kserve.inventory.mode: daemonset
+  kserve.cache.claimName: hf-cache
+tests:
+  - it: isolates cache agents from the API Service and does not mount credentials
+    template: templates/cache-agent-daemonset.yaml
+    asserts:
+      - equal: {path: "spec.template.metadata.labels[\"app.kubernetes.io/name\"]", value: model-manager-cache-agent}
+      - equal: {path: 'spec.template.metadata.labels["application.giantswarm.io/team"]', value: bumblebee}
+      - notExists: {path: 'spec.selector.matchLabels["application.giantswarm.io/team"]'}
+      - equal: {path: "spec.template.spec.automountServiceAccountToken", value: false}
+      - equal: {path: "spec.template.spec.volumes[0].persistentVolumeClaim", value: {claimName: hf-cache, readOnly: true}}
+      - equal: {path: "spec.template.spec.securityContext.runAsNonRoot", value: true}
+      - equal: {path: "spec.template.spec.securityContext.fsGroup", value: 1000}
+      - equal: {path: "spec.template.spec.securityContext.seccompProfile.type", value: RuntimeDefault}
+      - equal: {path: "spec.template.spec.containers[0].securityContext.runAsUser", value: 1000}
+      - equal: {path: "spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation", value: false}
+      - equal: {path: "spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem", value: true}
+      - equal: {path: "spec.template.spec.containers[0].securityContext.capabilities.drop", value: [ALL]}
+  - it: selects only API pods for requests
+    template: templates/service.yaml
+    asserts:
+      - equal: {path: "spec.selector[\"app.kubernetes.io/name\"]", value: model-manager}
+  - it: does not render for pod inventory
+    template: templates/cache-agent-daemonset.yaml
+    set:
+      kserve.inventory.mode: pod
+    asserts:
+      - hasDocuments: {count: 0}

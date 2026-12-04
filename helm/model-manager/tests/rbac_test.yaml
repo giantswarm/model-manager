@@ -27,12 +27,23 @@ tests:
       - isKind:
           of: RoleBinding
         documentIndex: 1
-  - it: grants backend writes in local development without OAuth
+  - it: allows backend creation and restricts other writes by name without OAuth
     template: templates/rbac-backends.yaml
     asserts:
       - equal:
           path: rules[1].verbs
-          value: [create, update, patch, delete]
+          value: [create]
+        documentIndex: 0
+      - notExists:
+          path: rules[1].resourceNames
+        documentIndex: 0
+      - equal:
+          path: rules[2].verbs
+          value: [update, patch, delete]
+        documentIndex: 0
+      - equal:
+          path: rules[2].resourceNames
+          value: [model-backend-ollama, model-backend-lmstudio, model-backend-lemonade, model-backend-kserve]
         documentIndex: 0
   - it: grants serving permissions without OAuth
     template: templates/rbac.yaml

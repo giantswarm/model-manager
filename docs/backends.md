@@ -518,7 +518,8 @@ whenever `rbac.create` is on, including with OAuth enabled. Writes use the calle
 token with OAuth enabled: the caller needs ConfigMap `get`, `create`, `update` and
 `delete` permissions in model-manager's namespace. Kubernetes RBAC cannot limit
 top-level `create` by resource name. Without OAuth, local development grants the
-ServiceAccount writes to `model-backend-{ollama,lmstudio,lemonade,kserve}`.
+ServiceAccount ConfigMap creation in the release namespace and restricts
+updates, patches and deletion to `model-backend-{ollama,lmstudio,lemonade,kserve}`.
 
 The registry is shared installation configuration. ConfigMap labels filter the
 watch; they do not restrict its RBAC permissions. Organization isolation and

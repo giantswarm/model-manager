@@ -1,0 +1,124 @@
+suite: GitHub token exchange
+templates:
+  - templates/deployment.yaml
+  - templates/mcpserver.yaml
+  - templates/github-token-exchange-secret.yaml
+tests:
+  - it: registers the broker App and preserves the connector identity
+    template: templates/mcpserver.yaml
+    set:
+      oauth.enabled: true
+      global.domain: example.test
+      global.identity: {issuerUrl: 'https://dex.example.test', clientId: platform, existingSecret: oauth}
+      github.enabled: true
+      github.tokenExchange: {tokenEndpoint: 'https://muster.example.test/oauth/token', audience: model-manager-app, existingSecret: exchange}
+      muster.mcpServer.enabled: true
+    asserts:
+      - equal:
+          path: spec.auth.providerApps
+          value: [model-manager-app]
+      - equal:
+          path: metadata.labels["agent-platform.giantswarm.io/tool-group"]
+          value: agent-platform
+      - equal:
+          path: spec.url
+          value: http://RELEASE-NAME-model-manager.NAMESPACE.svc.cluster.local:8080/mcp
+      - equal:
+          path: spec.approval.tools.add_backend
+          value: Allow
+  - it: mounts the token exchange client and broker CA
+    template: templates/deployment.yaml
+    set:
+      oauth.enabled: true
+      global.domain: example.test
+      global.identity: {issuerUrl: 'https://dex.example.test', clientId: platform, existingSecret: oauth}
+      github.enabled: true
+      github.tokenExchange: {tokenEndpoint: 'https://muster.example.test/oauth/token', audience: model-manager-app, existingSecret: exchange, caSecretName: broker-ca}
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content: {name: github-token-exchange, secret: {secretName: exchange, defaultMode: 0440}}
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --github-token-exchange-ca-file=/etc/model-manager/github-token-exchange-ca/ca.crt
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content: {name: github-token-exchange, mountPath: /etc/model-manager/github-token-exchange, readOnly: true}
+  - it: refuses GitHub without OAuth
+    template: templates/mcpserver.yaml
+    set:
+      github.enabled: true
+    asserts:
+      - failedTemplate: {}
+
+  - it: renders inline token exchange credentials and their mount consistently
+    template: templates/deployment.yaml
+    set:
+      oauth.enabled: true
+      global.domain: example.test
+      global.identity: {issuerUrl: 'https://dex.example.test', clientId: platform, existingSecret: oauth}
+      github.enabled: true
+      github.tokenExchange: {tokenEndpoint: 'https://muster.example.test/oauth/token', audience: model-manager-app, clientID: manager, clientSecret: fixture-secret}
+    asserts:
+      - contains: {path: "spec.template.spec.containers[0].args", content: '--github-token-exchange-client-id=manager'}
+      - contains: {path: "spec.template.spec.containers[0].args", content: '--github-token-exchange-client-secret-file=/etc/model-manager/github-token-exchange/client-secret'}
+      - contains:
+          path: spec.template.spec.volumes
+          content: {name: github-token-exchange, secret: {secretName: RELEASE-NAME-model-manager-github-token-exchange, defaultMode: 0440}}
+
+  - it: refuses a token exchange without an audience
+    template: templates/mcpserver.yaml
+    set:
+      oauth.enabled: true
+      github.enabled: true
+      github.tokenExchange: {tokenEndpoint: 'https://muster.example.test/oauth/token', existingSecret: exchange}
+    asserts:
+      - failedTemplate: {errorPattern: github.tokenExchange.audience is required}
+
+  - it: refuses a token exchange without client credentials
+    template: templates/mcpserver.yaml
+    set:
+      oauth.enabled: true
+      github.enabled: true
+      github.tokenExchange: {tokenEndpoint: 'https://muster.example.test/oauth/token', audience: model-manager-app}
+    asserts:
+      - failedTemplate: {errorPattern: 'existingSecret \(preferred\) or clientSecret'}
+
+  - it: refuses an exchange when ID token forwarding is disabled
+    template: templates/mcpserver.yaml
+    set:
+      oauth.enabled: true
+      github.enabled: true
+      github.tokenExchange: {tokenEndpoint: 'https://muster.example.test/oauth/token', audience: model-manager-app, existingSecret: exchange}
+      muster.mcpServer.auth.forwardToken: false
+    asserts:
+      - failedTemplate: {errorPattern: muster.mcpServer.auth.forwardToken}
+
+  - it: refuses token exchange settings without a token endpoint
+    template: templates/mcpserver.yaml
+    set:
+      github.tokenExchange.audience: model-manager-app
+    asserts:
+      - failedTemplate: {errorPattern: github.tokenExchange.tokenEndpoint is required}
+
+  - it: refuses an authorization server override that suppresses ID token forwarding
+    template: templates/mcpserver.yaml
+    set:
+      oauth.enabled: true
+      github.enabled: true
+      github.tokenExchange: {tokenEndpoint: 'https://muster.example.test/oauth/token', audience: model-manager-app, existingSecret: exchange}
+      muster.mcpServer.enabled: true
+      muster.mcpServer.auth.authorizationServer.issuer: https://auth.example.test
+    asserts:
+      - failedTemplate: {errorPattern: muster.mcpServer.auth.forwardToken}
+
+  - it: refuses a connector token exchange that suppresses ID token forwarding
+    template: templates/mcpserver.yaml
+    set:
+      oauth.enabled: true
+      github.enabled: true
+      github.tokenExchange: {tokenEndpoint: 'https://muster.example.test/oauth/token', audience: model-manager-app, existingSecret: exchange}
+      muster.mcpServer.enabled: true
+      muster.mcpServer.auth.tokenExchange.enabled: true
+    asserts:
+      - failedTemplate: {errorPattern: muster.mcpServer.auth.forwardToken}

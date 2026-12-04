@@ -1,7 +1,6 @@
-suite: backend arguments and commit mode
+suite: backend arguments
 templates:
   - templates/deployment.yaml
-  - templates/mcpserver.yaml
 tests:
   - it: renders kserve discovery and inventory arguments
     template: templates/deployment.yaml
@@ -20,49 +19,71 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].args
           content: --kserve-cache-claim=hf-cache
-  - it: registers the broker App and preserves the connector identity
-    template: templates/mcpserver.yaml
-    set:
-      oauth.enabled: true
-      global.domain: example.test
-      global.identity: {issuerUrl: 'https://dex.example.test', clientId: platform, existingSecret: oauth}
-      github.enabled: true
-      github.tokenExchange: {tokenEndpoint: 'https://muster.example.test/oauth/token', audience: model-manager-app, existingSecret: exchange}
-      muster.mcpServer.enabled: true
-    asserts:
-      - equal:
-          path: spec.auth.providerApps
-          value: [model-manager-app]
-      - equal:
-          path: metadata.labels["agent-platform.giantswarm.io/tool-group"]
-          value: agent-platform
-      - equal:
-          path: spec.url
-          value: http://RELEASE-NAME-model-manager.NAMESPACE.svc.cluster.local:8080/mcp
-      - equal:
-          path: spec.approval.tools.add_backend
-          value: Allow
-  - it: mounts the token exchange client and broker CA
+  - it: starts with runtime backend discovery and no static backend
     template: templates/deployment.yaml
     set:
-      oauth.enabled: true
-      global.domain: example.test
-      global.identity: {issuerUrl: 'https://dex.example.test', clientId: platform, existingSecret: oauth}
-      github.enabled: true
-      github.tokenExchange: {tokenEndpoint: 'https://muster.example.test/oauth/token', audience: model-manager-app, existingSecret: exchange, caSecretName: broker-ca}
+      kagent.disableWiring: true
     asserts:
-      - contains:
-          path: spec.template.spec.volumes
-          content: {name: github-token-exchange, secret: {secretName: exchange, defaultMode: 0440}}
-      - contains:
-          path: spec.template.spec.containers[0].args
-          content: --github-token-exchange-ca-file=/etc/model-manager/github-token-exchange-ca/ca.crt
-      - contains:
-          path: spec.template.spec.containers[0].volumeMounts
-          content: {name: github-token-exchange, mountPath: /etc/model-manager/github-token-exchange, readOnly: true}
-  - it: refuses GitHub without OAuth
-    template: templates/mcpserver.yaml
+      - contains: {path: "spec.template.spec.containers[0].args", content: '--in-cluster=true'}
+      - notMatchRegex: {path: "spec.template.spec.containers[0].args[*]", pattern: '--backends?='}
+      - contains: {path: "spec.template.spec.containers[0].args", content: '--disable-wiring=true'}
+
+  - it: configures Ollama thinking without selecting another driver
+    template: templates/deployment.yaml
     set:
-      github.enabled: true
+      backend: ollama
     asserts:
-      - failedTemplate: {}
+      - contains: {path: "spec.template.spec.containers[0].args", content: '--backend=ollama'}
+      - contains: {path: "spec.template.spec.containers[0].args", content: '--ollama-think=false'}
+      - contains: {path: "spec.template.spec.containers[0].args", content: '--ollama-context-length=32768'}
+      - notMatchRegex: {path: "spec.template.spec.containers[0].args[*]", pattern: '--(lemonade|lmstudio|kserve)-'}
+
+  - it: preserves an explicit true thinking option
+    template: templates/deployment.yaml
+    set:
+      backend: ollama
+      ollama.think: true
+    asserts:
+      - contains: {path: "spec.template.spec.containers[0].args", content: '--ollama-think=true'}
+
+  - it: omits the model thinking override when empty
+    template: templates/deployment.yaml
+    set:
+      backend: ollama
+      ollama.think: ''
+    asserts:
+      - contains: {path: "spec.template.spec.containers[0].args", content: '--ollama-think='}
+
+  - it: configures Lemonade without selecting another driver
+    template: templates/deployment.yaml
+    set:
+      backend: lemonade
+      lemonade.agentHost: http://192.0.2.10:13305
+    asserts:
+      - contains: {path: "spec.template.spec.containers[0].args", content: '--lemonade-endpoint=http://host.docker.internal:13305'}
+      - contains: {path: "spec.template.spec.containers[0].args", content: '--lemonade-agent-host=http://192.0.2.10:13305'}
+      - notMatchRegex: {path: "spec.template.spec.containers[0].args[*]", pattern: '--(ollama|lmstudio|kserve)-'}
+
+  - it: configures LM Studio without selecting another driver
+    template: templates/deployment.yaml
+    set:
+      backend: lmstudio
+      lmstudio.agentHost: http://192.0.2.10:1234
+    asserts:
+      - contains: {path: "spec.template.spec.containers[0].args", content: '--lmstudio-endpoint=http://host.docker.internal:1234'}
+      - contains: {path: "spec.template.spec.containers[0].args", content: '--lmstudio-agent-host=http://192.0.2.10:1234'}
+      - notMatchRegex: {path: "spec.template.spec.containers[0].args[*]", pattern: '--(ollama|lemonade|kserve)-'}
+
+  - it: configures each listed backend in order without a single backend flag
+    template: templates/deployment.yaml
+    set:
+      backends: [ollama, lemonade, lmstudio, kserve]
+      kagent.disableWiring: true
+    asserts:
+      - contains: {path: "spec.template.spec.containers[0].args", content: '--backends=ollama,lemonade,lmstudio,kserve'}
+      - contains: {path: "spec.template.spec.containers[0].args", content: '--ollama-endpoint=http://host.docker.internal:11434'}
+      - contains: {path: "spec.template.spec.containers[0].args", content: '--lemonade-endpoint=http://host.docker.internal:13305'}
+      - contains: {path: "spec.template.spec.containers[0].args", content: '--lmstudio-endpoint=http://host.docker.internal:1234'}
+      - contains: {path: "spec.template.spec.containers[0].args", content: '--kserve-namespace=model-serving'}
+      - contains: {path: "spec.template.spec.containers[0].args", content: '--in-cluster=true'}
+      - notMatchRegex: {path: "spec.template.spec.containers[0].args[*]", pattern: '--backend='}

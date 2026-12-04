@@ -1,5 +1,9 @@
-{{- $backends := include "model-manager.backends" . | fromJsonArray }}
+{{- $backends := include "model-manager.backends" . | fromJsonArray | compact }}
+{{- if $backends }}
 model-manager is running with the {{ join ", " $backends }} backend{{ if gt (len $backends) 1 }}s (the first is the default backend; GET /api/v1/backends lists them){{ end }}.
+{{- else }}
+model-manager discovers registered backends from ConfigMaps in {{ .Release.Namespace }}.
+{{- end }}
 
   REST API : http://{{ include "helm-mcp-lib.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ int (include "helm-mcp-lib.service.values" . | fromJson).port }}/api/v1
   Contract : http://{{ include "helm-mcp-lib.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ int (include "helm-mcp-lib.service.values" . | fromJson).port }}/api/v1/openapi.yaml

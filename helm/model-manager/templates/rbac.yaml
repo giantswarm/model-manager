@@ -1,8 +1,6 @@
 {{- /*
-No RBAC at all with oauth.enabled: every Kubernetes call then carries the
-caller's ID token and the caller's RBAC governs; the ServiceAccount keeps only
-what every authenticated user has (API discovery). The token stays
-mounted for the in-cluster API address and CA.
+Serving and wiring permissions belong to the caller with oauth.enabled.
+Backend discovery has separate read-only permissions in rbac-backends.yaml.
 */}}
 {{- $oauth := include "helm-mcp-lib.oauth.values" . | fromJson }}
 {{- $rbac := and .Values.rbac.create (not $oauth.enabled) }}

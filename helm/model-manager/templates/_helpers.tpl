@@ -48,6 +48,16 @@ model-manager.giantswarm.io/component: cache-agent
 {{- end }}
 
 {{/*
+Cache-agent pod labels, with ownership separate from the immutable selector.
+*/}}
+{{- define "model-manager.cacheAgentPodLabels" -}}
+{{ include "model-manager.cacheAgentSelectorLabels" . }}
+helm.sh/chart: {{ include "helm-mcp-lib.chart" . | quote }}
+app.kubernetes.io/managed-by: {{ .Release.Service | quote }}
+application.giantswarm.io/team: {{ index .Chart.Annotations "io.giantswarm.application.team" | quote }}
+{{- end }}
+
+{{/*
 The same selector as a label-selector string (passed to the Deployment).
 */}}
 {{- define "model-manager.cacheAgentSelector" -}}
@@ -58,12 +68,12 @@ model-manager.giantswarm.io/component=cache-agent,app.kubernetes.io/instance={{ 
 "true" when github.tokenExchange is on (tokenEndpoint set), after refusing an
 incomplete or contradictory configuration: github.enabled needs the exchange,
 and the exchange needs github.enabled,
-Dex OAuth with downstream OAuth and muster's forwardToken (the person's ID
+Dex OAuth and muster's forwardToken (the person's ID
 token is the subject token), an audience, and a client secret (existingSecret or the inline clientSecret).
 */}}
 {{- define "model-manager.githubTokenExchange" -}}
-{{- $x := .Values.github.tokenExchange -}}
-{{- if $x.tokenEndpoint -}}
+{{- $tokenExchange := .Values.github.tokenExchange -}}
+{{- if $tokenExchange.tokenEndpoint -}}
 {{- if not .Values.github.enabled -}}
 {{- fail "github.tokenExchange.tokenEndpoint is set and github.enabled is false: set github.enabled to offer commit mode with the token exchange" -}}
 {{- end -}}
@@ -72,17 +82,18 @@ token is the subject token), an audience, and a client secret (existingSecret or
 {{- if not (and $oauth.enabled (eq $provider "dex")) -}}
 {{- fail "github.tokenExchange exchanges the person's Dex ID token: set oauth.enabled with the dex provider (oauth.authorizationServer.upstream.type)" -}}
 {{- end -}}
-{{- if not $x.audience -}}
+{{- if not $tokenExchange.audience -}}
 {{- fail "github.tokenExchange.audience is required with github.tokenExchange.tokenEndpoint" -}}
 {{- end -}}
-{{- if not (include "helm-mcp-lib.musterMCPServer.values" . | fromJson).auth.forwardToken -}}
-{{- fail "github.tokenExchange needs muster.mcpServer.auth.forwardToken: the exchange's subject is the forwarded ID token, and muster refuses auth.providerApps without it" -}}
+{{- $auth := (include "helm-mcp-lib.musterMCPServer.values" . | fromJson).auth -}}
+{{- if or (not $auth.forwardToken) $auth.authorizationServer (dig "enabled" false $auth.tokenExchange) -}}
+{{- fail "github.tokenExchange needs muster.mcpServer.auth.forwardToken=true without auth.authorizationServer or enabled auth.tokenExchange: those modes suppress the forwarded ID token required by auth.providerApps" -}}
 {{- end -}}
-{{- if not (or $x.existingSecret $x.clientSecret) -}}
+{{- if not (or $tokenExchange.existingSecret $tokenExchange.clientSecret) -}}
 {{- fail "github.tokenExchange needs existingSecret (preferred) or clientSecret" -}}
 {{- end -}}
 true
-{{- else if or $x.audience $x.clientID $x.clientSecret $x.existingSecret $x.caSecretName -}}
+{{- else if or $tokenExchange.audience $tokenExchange.clientID $tokenExchange.clientSecret $tokenExchange.existingSecret $tokenExchange.caSecretName -}}
 {{- fail "github.tokenExchange.tokenEndpoint is required when any other github.tokenExchange value is set" -}}
 {{- else if .Values.github.enabled -}}
 {{- fail "github.enabled needs github.tokenExchange.tokenEndpoint: commit mode fetches the person's GitHub App user access token per commit from muster's broker (github.tokenExchange)" -}}
@@ -99,8 +110,7 @@ github.tokenExchange.existingSecret, else the chart-rendered one.
 
 {{/*
 model-manager's arguments, as a YAML list. Call with a dict of the root context
-as root and the merged oauth, mcp and service values, githubExchange and
-kubeAccess.
+as root and the merged oauth, mcp and service values, and githubExchange.
 */}}
 {{- define "model-manager.args" -}}
 {{- $root := .root }}
@@ -193,9 +203,7 @@ driver's flags follow), else the single backend.
 - --kserve-ready-timeout={{ $k.readyTimeout }}
 - --kserve-scale-up-timeout={{ $k.scaleUpTimeout }}
 {{- end }}
-{{- if .kubeAccess }}
 - --in-cluster=true
-{{- end }}
 {{- if $root.Values.kagent.disableWiring }}
 - --disable-wiring=true
 {{- else }}

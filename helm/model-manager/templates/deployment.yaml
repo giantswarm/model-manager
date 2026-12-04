@@ -9,8 +9,7 @@ namespace, and the kserve backend works through the Kubernetes API.
 {{- $oauth := include "helm-mcp-lib.oauth.values" . | fromJson }}
 {{- $mcp := include "helm-mcp-lib.mcp.values" . | fromJson }}
 {{- $service := include "helm-mcp-lib.service.values" . | fromJson }}
-{{- $kubeAccess := true }}
-{{- $args := include "model-manager.args" (dict "root" . "oauth" $oauth "mcp" $mcp "service" $service "githubExchange" $githubExchange "kubeAccess" $kubeAccess) | fromYamlArray }}
+{{- $args := include "model-manager.args" (dict "root" . "oauth" $oauth "mcp" $mcp "service" $service "githubExchange" $githubExchange) | fromYamlArray }}
 {{- $volumeMounts := list }}
 {{- $volumes := list }}
 {{- if $githubExchange }}
