@@ -9,7 +9,7 @@ renames each `Next` to its version.
 
 ## 2.0.0 - Shared chart values
 
-The chart uses helm-mcp-lib v0.4.0. Regenerate installation values before upgrading;
+The chart uses helm-mcp-lib v0.4.1. Regenerate installation values before upgrading;
 unknown and removed keys fail schema validation. agent-platform supplies the new
 layout and network rules for its managed releases.
 
