@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -35,12 +36,13 @@ func TestPublicFailuresRetainStatusWithoutUpstreamDetails(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/models", nil)
 			request = request.WithContext(idtoken.ContextWith(request.Context(), "caller-id-token"))
-			recorder := httptest.NewRecorder()
-			(&REST{log: slog.Default()}).writeError(recorder, request, test.err)
-			require.Equal(t, test.status, recorder.Code)
-			require.Contains(t, recorder.Body.String(), test.code)
-			require.Contains(t, recorder.Body.String(), test.message)
-			require.NotContains(t, recorder.Body.String(), sensitive)
+			p := (&REST{log: slog.Default()}).problem(request.Context(), test.err)
+			require.Equal(t, test.status, p.GetStatus())
+			body, err := json.Marshal(p)
+			require.NoError(t, err)
+			require.Contains(t, string(body), test.code)
+			require.Contains(t, string(body), test.message)
+			require.NotContains(t, string(body), sensitive)
 			result := errResult(request.Context(), test.err)
 			require.True(t, result.IsError)
 			require.Contains(t, result.Content[0].(mcp.TextContent).Text, test.message)
@@ -60,12 +62,4 @@ func TestBackgroundPublicErrorMessages(t *testing.T) {
 	} {
 		require.Equal(t, test.message, backend.PublicErrorMessage(test.err))
 	}
-}
-
-func TestMissingRequiredArgumentIsAnInvalidRequest(t *testing.T) {
-	_, err := requiredString(mcp.CallToolRequest{}, argJobID)
-	require.ErrorIs(t, err, backend.ErrInvalid)
-	text := errResult(t.Context(), err).Content[0].(mcp.TextContent).Text
-	require.Contains(t, text, "invalid_request: ")
-	require.Contains(t, text, `required argument "id"`)
 }

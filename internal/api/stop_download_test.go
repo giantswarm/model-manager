@@ -55,21 +55,21 @@ func TestStopDownloadREST(t *testing.T) {
 	require.Equal(t, http.StatusOK, status, body)
 	require.Equal(t, backend.StopDownloadRequest{Ref: "org/tiny", Node: "n1", Preset: "tiny", UID: "job-uid", DryRun: true}, sb.got)
 	require.Equal(t, false, body["stopped"])
-	require.Equal(t, true, body[argDryRun])
+	require.Equal(t, true, body["dryRun"])
 	download := body["download"].(map[string]any)
 	require.Equal(t, "mm-pull-tiny", download["object"].(map[string]any)["name"])
 
 	status, body = f.do(t, http.MethodPost, Prefix+"/models/stop-download", map[string]any{"model": "org/tiny"})
 	require.Equal(t, http.StatusOK, status, body)
 	require.Equal(t, true, body["stopped"])
-	require.NotContains(t, body, argDryRun)
+	require.Equal(t, false, body["dryRun"])
 
 	sb.err = apierrors.NewForbidden(schema.GroupResource{Group: "batch", Resource: "jobs"}, "mm-pull-tiny", nil)
 	status, body = f.do(t, http.MethodPost, Prefix+"/models/stop-download", map[string]any{"model": "org/tiny"})
 	require.Equal(t, http.StatusForbidden, status, body)
 
 	status, body = f.do(t, http.MethodPost, Prefix+"/models/stop-download", map[string]any{})
-	require.Equal(t, http.StatusBadRequest, status, body)
+	require.Equal(t, http.StatusUnprocessableEntity, status, body)
 }
 
 func TestStopDownloadUnsupportedWhereDownloadsAreNotShared(t *testing.T) {
@@ -77,23 +77,23 @@ func TestStopDownloadUnsupportedWhereDownloadsAreNotShared(t *testing.T) {
 	status, body := f.do(t, http.MethodPost, Prefix+"/models/stop-download", map[string]any{"model": "qwen3:0.6b"})
 	require.Equal(t, http.StatusNotImplemented, status, body)
 
-	text, isErr := callTool(t, NewMCPServer(f.svc, buildinfo.Info{}), ToolStopDownload, map[string]any{argModel: "qwen3:0.6b"})
+	text, isErr := callTool(t, NewMCPServer(f.svc, buildinfo.Info{}), ToolStopDownload, map[string]any{"model": "qwen3:0.6b"})
 	require.True(t, isErr, text)
 	require.Contains(t, text, "unsupported")
 }
 
 func TestStopDownloadMCP(t *testing.T) {
 	sb, svc := stoppingService(t)
-	text, isErr := callTool(t, NewMCPServer(svc, buildinfo.Info{}), ToolStopDownload, map[string]any{argModel: "tiny", argNode: "n1", argUID: "job-uid"})
+	text, isErr := callTool(t, NewMCPServer(svc, buildinfo.Info{}), ToolStopDownload, map[string]any{"model": "tiny", "node": "n1", "uid": "job-uid"})
 	require.False(t, isErr, text)
 	require.Equal(t, backend.StopDownloadRequest{Ref: "tiny", Node: "n1", UID: "job-uid"}, sb.got)
 	var out map[string]any
 	require.NoError(t, json.Unmarshal([]byte(text), &out))
 	require.Equal(t, true, out["stopped"])
-	require.Equal(t, "kserve", out[argBackend])
+	require.Equal(t, "kserve", out["backend"])
 	require.Contains(t, out["next"], "tasks observing it fail with download stopped")
 
 	sb.err = backend.ErrConflict
-	text, isErr = callTool(t, NewMCPServer(svc, buildinfo.Info{}), ToolStopDownload, map[string]any{argModel: "tiny"})
+	text, isErr = callTool(t, NewMCPServer(svc, buildinfo.Info{}), ToolStopDownload, map[string]any{"model": "tiny"})
 	require.True(t, isErr, text)
 }

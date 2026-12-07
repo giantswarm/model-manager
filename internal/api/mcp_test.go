@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -126,7 +125,7 @@ func TestMCPToolsMirrorREST(t *testing.T) {
 
 	text, isErr = callTool(t, srv, ToolWireModel, map[string]any{"model": "smollm2:135m", "apiKeyPassthrough": true})
 	require.False(t, isErr, text)
-	assert.Contains(t, text, `"apiKeyPassthrough": true`, "wire_model takes the shape explicitly")
+	assert.Contains(t, text, `"apiKeyPassthrough":true`, "wire_model takes the shape explicitly")
 	text, isErr = callTool(t, srv, ToolWireModel, map[string]any{"model": "smollm2:135m", "apiKeyPassthrough": true, "apiKeySecret": "my-key"})
 	require.True(t, isErr, text)
 	assert.Contains(t, text, "mutually exclusive", "refused with the reason")
@@ -223,13 +222,11 @@ func TestARefusedCommitNamesThePullRequestsItOpened(t *testing.T) {
 		"transport, withheld": {err: &gitops.OpenedError{PullRequests: opened, Err: errors.New("create branch: connection reset")}, status: http.StatusBadGateway, code: "backend_error"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			recorder := httptest.NewRecorder()
-			NewREST(nil, buildinfo.Info{}, slog.New(slog.DiscardHandler)).writeError(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/models", nil), tc.err)
-			require.Equal(t, tc.status, recorder.Code)
-			var body errorBody
-			require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &body))
-			require.Equal(t, tc.code, body.Error.Code)
-			require.Equal(t, []string{url}, body.Error.PullRequests)
+			p := NewREST(nil, buildinfo.Info{}, slog.New(slog.DiscardHandler)).problem(t.Context(), tc.err)
+			require.Equal(t, tc.status, p.GetStatus())
+			body := p.Err
+			require.Equal(t, tc.code, body.Code)
+			require.Equal(t, []string{url}, body.PullRequests)
 
 			res := errResult(t.Context(), tc.err)
 			require.True(t, res.IsError)
@@ -255,14 +252,12 @@ func TestRESTErrorStatus(t *testing.T) {
 		"no client bound":  {err: jobs.ErrIdentityRequired, status: http.StatusForbidden, code: "forbidden"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			recorder := httptest.NewRecorder()
-			NewREST(nil, buildinfo.Info{}, slog.New(slog.DiscardHandler)).writeError(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/models", nil), tc.err)
-			require.Equal(t, tc.status, recorder.Code)
-			var body errorBody
-			require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &body))
-			require.Equal(t, tc.code, body.Error.Code)
-			require.Equal(t, tc.apps, body.Error.Apps)
-			require.Equal(t, tc.err.Error(), body.Error.Message)
+			p := NewREST(nil, buildinfo.Info{}, slog.New(slog.DiscardHandler)).problem(t.Context(), tc.err)
+			require.Equal(t, tc.status, p.GetStatus())
+			body := p.Err
+			require.Equal(t, tc.code, body.Code)
+			require.Equal(t, tc.apps, body.Apps)
+			require.Equal(t, tc.err.Error(), body.Message)
 		})
 	}
 }

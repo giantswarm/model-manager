@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -61,12 +60,9 @@ func TestTransportsAnswerTheSameCode(t *testing.T) {
 			require.Equal(t, test.status, status)
 			require.Equal(t, test.code, detail.Code)
 
-			recorder := httptest.NewRecorder()
-			NewREST(nil, buildinfo.Info{}, slog.New(slog.DiscardHandler)).writeError(recorder, request, test.err)
-			require.Equal(t, test.status, recorder.Code)
-			var body errorBody
-			require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &body))
-			require.Equal(t, test.code, body.Error.Code)
+			p := NewREST(nil, buildinfo.Info{}, slog.New(slog.DiscardHandler)).problem(request.Context(), test.err)
+			require.Equal(t, test.status, p.GetStatus())
+			require.Equal(t, test.code, p.Err.Code)
 
 			result := errResult(request.Context(), test.err)
 			require.True(t, result.IsError)
@@ -82,13 +78,10 @@ func TestServiceAccountRejectionIsABackendError(t *testing.T) {
 	rejected := apierrors.NewUnauthorized("service account token expired")
 	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/models", nil)
 
-	recorder := httptest.NewRecorder()
-	NewREST(nil, buildinfo.Info{}, slog.New(slog.DiscardHandler)).writeError(recorder, request, rejected)
-	require.Equal(t, http.StatusBadGateway, recorder.Code)
-	var body errorBody
-	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &body))
-	require.Equal(t, "backend_error", body.Error.Code)
-	require.Equal(t, "backend request failed", body.Error.Message)
+	p := NewREST(nil, buildinfo.Info{}, slog.New(slog.DiscardHandler)).problem(request.Context(), rejected)
+	require.Equal(t, http.StatusBadGateway, p.GetStatus())
+	require.Equal(t, "backend_error", p.Err.Code)
+	require.Equal(t, "backend request failed", p.Err.Message)
 
 	result := errResult(request.Context(), rejected)
 	require.True(t, result.IsError)

@@ -102,13 +102,13 @@ func TestZeroBackends(t *testing.T) {
 	}
 	// check_fit names the instance, the watched namespace and both ways a
 	// kserve backend comes to exist.
-	text, isErr := callTool(t, f.srv, ToolCheckFit, map[string]any{argPreset: "qwen3"})
+	text, isErr := callTool(t, f.srv, ToolCheckFit, map[string]any{"preset": "qwen3"})
 	assert.True(t, isErr)
 	assert.Contains(t, text, "no_backend: no backend registered on model-manager mm-test 1.2.3: 0 valid backend documents in namespace "+testNamespace)
 	assert.Contains(t, text, "add_backend kind=kserve servingNamespace=<namespace>")
 	assert.Contains(t, text, "cluster-manager registers model-backend-kserve-<cluster> with the first GPU node pool it creates on a cluster")
 	assert.Contains(t, text, "add_backend kind=ollama|lmstudio|lemonade endpoint=<url>")
-	text, isErr = callTool(t, f.srv, ToolPullModel, map[string]any{argModel: "x"})
+	text, isErr = callTool(t, f.srv, ToolPullModel, map[string]any{"model": "x"})
 	assert.True(t, isErr)
 	assert.Contains(t, text, "no backend registered")
 }
@@ -139,7 +139,7 @@ func TestInfoAndListBackendsFollowTheRegistry(t *testing.T) {
 	assert.Empty(t, out["backends"])
 	assert.Contains(t, out["backendsReason"], reason)
 
-	text, isErr := callTool(t, f.srv, ToolAddBackend, map[string]any{argKind: "kserve", argServingNamespace: "model-serving"})
+	text, isErr := callTool(t, f.srv, ToolAddBackend, map[string]any{"kind": "kserve", "servingNamespace": "model-serving"})
 	require.False(t, isErr, text)
 	info = f.info(t)
 	assert.Equal(t, []any{"kserve"}, info["backends"])
@@ -150,7 +150,7 @@ func TestInfoAndListBackendsFollowTheRegistry(t *testing.T) {
 	assert.Equal(t, "kserve", list[0].(map[string]any)["backend"])
 	assert.NotContains(t, out, "backendsReason")
 
-	text, isErr = callTool(t, f.srv, ToolRemoveBackend, map[string]any{argKind: "kserve"})
+	text, isErr = callTool(t, f.srv, ToolRemoveBackend, map[string]any{"kind": "kserve"})
 	require.False(t, isErr, text)
 	assert.Contains(t, f.info(t)["backendsReason"], reason, "the backend gone, both say so again")
 	assert.Contains(t, f.backends(t)["backendsReason"], reason)
@@ -182,7 +182,7 @@ func TestZeroBackendsCheckFitAnswersThePresetCatalog(t *testing.T) {
 	f := newRegistrationFixture(t)
 	f.svc.WithCatalog(&fakeCatalog{preset: "qwen3"})
 
-	text, isErr := callTool(t, f.srv, ToolCheckFit, map[string]any{argPreset: "qwen3"})
+	text, isErr := callTool(t, f.srv, ToolCheckFit, map[string]any{"preset": "qwen3"})
 	require.False(t, isErr, text)
 	var res backend.FitResult
 	require.NoError(t, json.Unmarshal([]byte(text), &res))
@@ -200,16 +200,16 @@ func TestZeroBackendsCheckFitAnswersThePresetCatalog(t *testing.T) {
 
 	// The same answer when the caller names kserve; another backend's name
 	// is not the catalog's to answer.
-	text, isErr = callTool(t, f.srv, ToolCheckFit, map[string]any{argPreset: "qwen3", argBackend: "kserve"})
+	text, isErr = callTool(t, f.srv, ToolCheckFit, map[string]any{"preset": "qwen3", "backend": "kserve"})
 	require.False(t, isErr, text)
-	text, isErr = callTool(t, f.srv, ToolCheckFit, map[string]any{argPreset: "qwen3", argBackend: "ollama"})
+	text, isErr = callTool(t, f.srv, ToolCheckFit, map[string]any{"preset": "qwen3", "backend": "ollama"})
 	assert.True(t, isErr)
 	assert.Contains(t, text, "no_backend: no backend registered")
 	assert.NotContains(t, text, "unverified")
 
 	// An unknown preset is the catalog's not_found, naming the published
 	// presets; a request naming neither model nor preset is invalid.
-	text, isErr = callTool(t, f.srv, ToolCheckFit, map[string]any{argPreset: "nope"})
+	text, isErr = callTool(t, f.srv, ToolCheckFit, map[string]any{"preset": "nope"})
 	assert.True(t, isErr)
 	assert.Contains(t, text, `not_found: model not found: preset "nope" not found (available: qwen3)`)
 	text, isErr = callTool(t, f.srv, ToolCheckFit, nil)
@@ -219,12 +219,12 @@ func TestZeroBackendsCheckFitAnswersThePresetCatalog(t *testing.T) {
 	// Nothing published, or a catalog that could not be read, is the
 	// no_backend answer naming why.
 	f.svc.WithCatalog(&fakeCatalog{err: fmt.Errorf("%w: no serving preset is published in namespace agent-platform (ConfigMaps labelled agent-platform.giantswarm.io/serving-preset=true)", backend.ErrNoBackend)})
-	text, isErr = callTool(t, f.srv, ToolCheckFit, map[string]any{argPreset: "qwen3"})
+	text, isErr = callTool(t, f.srv, ToolCheckFit, map[string]any{"preset": "qwen3"})
 	assert.True(t, isErr)
 	assert.Contains(t, text, "no_backend: no backend registered on model-manager mm-test 1.2.3")
 	assert.Contains(t, text, "or configure --backends; no serving preset is published in namespace agent-platform")
 	f.svc.WithCatalog(&fakeCatalog{err: errors.New("configmaps is forbidden")})
-	text, isErr = callTool(t, f.srv, ToolCheckFit, map[string]any{argPreset: "qwen3"})
+	text, isErr = callTool(t, f.srv, ToolCheckFit, map[string]any{"preset": "qwen3"})
 	assert.True(t, isErr)
 	assert.Contains(t, text, "no_backend: no backend registered on model-manager mm-test 1.2.3")
 	assert.Contains(t, text, "; the preset catalog could not be read: configmaps is forbidden")
@@ -234,7 +234,7 @@ func TestZeroBackendsCheckFitAnswersThePresetCatalog(t *testing.T) {
 	fb.name = backend.NameKServe
 	fb.caps.FitCheck = true
 	require.NoError(t, f.svc.RegisterDocument(fb, backend.SourcePerson, "model-backend-kserve"))
-	text, isErr = callTool(t, f.srv, ToolCheckFit, map[string]any{argPreset: "qwen3"})
+	text, isErr = callTool(t, f.srv, ToolCheckFit, map[string]any{"preset": "qwen3"})
 	assert.True(t, isErr)
 	assert.Contains(t, text, "unsupported: operation not supported: fit check on kserve", "the fake offers no FitChecker: the backend answered, not the catalog")
 }
@@ -243,7 +243,7 @@ func TestAddBackendDryRunAndApply(t *testing.T) {
 	f := newRegistrationFixture(t)
 
 	// Dry run renders the document and writes nothing.
-	text, isErr := callTool(t, f.srv, ToolAddBackend, map[string]any{argKind: "ollama", argEndpoint: "http://ollama:11434", argDryRun: true})
+	text, isErr := callTool(t, f.srv, ToolAddBackend, map[string]any{"kind": "ollama", "endpoint": "http://ollama:11434", "dryRun": true})
 	require.False(t, isErr, text)
 	var dry map[string]any
 	require.NoError(t, json.Unmarshal([]byte(text), &dry))
@@ -257,7 +257,7 @@ func TestAddBackendDryRunAndApply(t *testing.T) {
 	assert.Error(t, err, "dry run must not write")
 
 	// Apply writes the ConfigMap; the watch registers the backend.
-	text, isErr = callTool(t, f.srv, ToolAddBackend, map[string]any{argKind: "ollama", argEndpoint: "http://ollama:11434"})
+	text, isErr = callTool(t, f.srv, ToolAddBackend, map[string]any{"kind": "ollama", "endpoint": "http://ollama:11434"})
 	require.False(t, isErr, text)
 	var applied map[string]any
 	require.NoError(t, json.Unmarshal([]byte(text), &applied))
@@ -275,7 +275,7 @@ func TestAddBackendDryRunAndApply(t *testing.T) {
 	assert.Equal(t, "person", list[0].(map[string]any)["source"])
 
 	// A second apply of the same kind replaces the document (one per kind).
-	text, isErr = callTool(t, f.srv, ToolAddBackend, map[string]any{argKind: "ollama", argEndpoint: "http://other:11434", argSource: "cluster-manager"})
+	text, isErr = callTool(t, f.srv, ToolAddBackend, map[string]any{"kind": "ollama", "endpoint": "http://other:11434", "source": "cluster-manager"})
 	require.False(t, isErr, text)
 	require.NoError(t, json.Unmarshal([]byte(text), &applied))
 	assert.Equal(t, false, applied["created"])
@@ -298,7 +298,7 @@ func TestAddBackendReportsInvalidDocumentWithoutDetails(t *testing.T) {
 		return fb, nil
 	})
 
-	text, isErr := callTool(t, f.srv, ToolAddBackend, map[string]any{argKind: "ollama", argEndpoint: refusedEndpoint})
+	text, isErr := callTool(t, f.srv, ToolAddBackend, map[string]any{"kind": "ollama", "endpoint": refusedEndpoint})
 	require.False(t, isErr, text)
 	var out map[string]any
 	require.NoError(t, json.Unmarshal([]byte(text), &out))
@@ -306,7 +306,7 @@ func TestAddBackendReportsInvalidDocumentWithoutDetails(t *testing.T) {
 	assert.Equal(t, "backend document is invalid", out["error"])
 
 	// Registered, then edited into the refusal: dropped and reported.
-	text, isErr = callTool(t, f.srv, ToolAddBackend, map[string]any{argKind: "ollama", argEndpoint: "http://ollama:11434"})
+	text, isErr = callTool(t, f.srv, ToolAddBackend, map[string]any{"kind": "ollama", "endpoint": "http://ollama:11434"})
 	require.False(t, isErr, text)
 	out = nil
 	require.NoError(t, json.Unmarshal([]byte(text), &out))
@@ -314,7 +314,7 @@ func TestAddBackendReportsInvalidDocumentWithoutDetails(t *testing.T) {
 	assert.Nil(t, out["error"])
 
 	stop := sampleRegisteredAndReported(t, f.svc)
-	text, isErr = callTool(t, f.srv, ToolAddBackend, map[string]any{argKind: "ollama", argEndpoint: refusedEndpoint})
+	text, isErr = callTool(t, f.srv, ToolAddBackend, map[string]any{"kind": "ollama", "endpoint": refusedEndpoint})
 	require.False(t, isErr, text)
 	require.Eventually(t, func() bool {
 		_, has := f.svc.Has(backend.NameOllama)
@@ -332,11 +332,11 @@ func TestStaticBackendConflictMessageHasOnePrefix(t *testing.T) {
 	static.name = backend.NameLemonade
 	f := newRegistrationFixture(t, static)
 
-	text, isErr := callTool(t, f.srv, ToolRemoveBackend, map[string]any{argKind: "lemonade"})
+	text, isErr := callTool(t, f.srv, ToolRemoveBackend, map[string]any{"kind": "lemonade"})
 	require.True(t, isErr)
 	require.Equal(t, "conflict: backend lemonade is configured statically by the chart values (--backends) and cannot be removed here", text)
 
-	text, isErr = callTool(t, f.srv, ToolAddBackend, map[string]any{argKind: "lemonade", argEndpoint: "http://x"})
+	text, isErr = callTool(t, f.srv, ToolAddBackend, map[string]any{"kind": "lemonade", "endpoint": "http://x"})
 	require.True(t, isErr)
 	require.Equal(t, "conflict: backend lemonade is configured statically by the chart values (--backends); remove it there to register it at runtime", text)
 }
@@ -346,24 +346,24 @@ func TestAddBackendRefusals(t *testing.T) {
 	static.name = backend.NameLemonade
 	f := newRegistrationFixture(t, static)
 
-	text, isErr := callTool(t, f.srv, ToolAddBackend, map[string]any{argKind: "ollama", argEndpoint: "http://x", argMode: "commit"})
+	text, isErr := callTool(t, f.srv, ToolAddBackend, map[string]any{"kind": "ollama", "endpoint": "http://x", "mode": "commit"})
 	assert.True(t, isErr)
 	assert.Contains(t, text, "unsupported: operation not supported: mode commit")
 	assert.Contains(t, text, "use mode apply")
 
-	text, isErr = callTool(t, f.srv, ToolAddBackend, map[string]any{argKind: "ollama"})
+	text, isErr = callTool(t, f.srv, ToolAddBackend, map[string]any{"kind": "ollama"})
 	assert.True(t, isErr)
 	assert.Contains(t, text, "invalid_request: invalid request: spec.endpoint: required for ollama")
 
-	text, isErr = callTool(t, f.srv, ToolAddBackend, map[string]any{argKind: "kserve", argCluster: "gpu01", argServingNamespace: "ns"})
+	text, isErr = callTool(t, f.srv, ToolAddBackend, map[string]any{"kind": "kserve", "cluster": "gpu01", "servingNamespace": "ns"})
 	assert.True(t, isErr)
 	assert.Contains(t, text, "spec.kserve.target.apiServer: required")
 
-	text, isErr = callTool(t, f.srv, ToolAddBackend, map[string]any{argKind: "lemonade", argEndpoint: "http://x"})
+	text, isErr = callTool(t, f.srv, ToolAddBackend, map[string]any{"kind": "lemonade", "endpoint": "http://x"})
 	assert.True(t, isErr)
 	assert.Contains(t, text, "conflict: backend lemonade is configured statically")
 
-	text, isErr = callTool(t, f.srv, ToolRemoveBackend, map[string]any{argKind: "lemonade"})
+	text, isErr = callTool(t, f.srv, ToolRemoveBackend, map[string]any{"kind": "lemonade"})
 	assert.True(t, isErr)
 	assert.Contains(t, text, "conflict: backend lemonade is configured statically")
 
@@ -375,12 +375,12 @@ func TestAddBackendRefusals(t *testing.T) {
 
 func TestRemoveBackendDropsModelConfigs(t *testing.T) {
 	f := newRegistrationFixture(t)
-	text, isErr := callTool(t, f.srv, ToolAddBackend, map[string]any{argKind: "kserve", argServingNamespace: "model-serving"})
+	text, isErr := callTool(t, f.srv, ToolAddBackend, map[string]any{"kind": "kserve", "servingNamespace": "model-serving"})
 	require.False(t, isErr, text)
 	_, err := f.wirer.Ensure(context.Background(), "org/model", backend.AgentEndpoint{Backend: backend.NameKServe, BaseURL: "http://m/v1"})
 	require.NoError(t, err)
 
-	text, isErr = callTool(t, f.srv, ToolRemoveBackend, map[string]any{argKind: "kserve", argDryRun: true})
+	text, isErr = callTool(t, f.srv, ToolRemoveBackend, map[string]any{"kind": "kserve", "dryRun": true})
 	require.False(t, isErr, text)
 	var dry map[string]any
 	require.NoError(t, json.Unmarshal([]byte(text), &dry))
@@ -388,7 +388,7 @@ func TestRemoveBackendDropsModelConfigs(t *testing.T) {
 	_, ok := f.svc.Has(backend.NameKServe)
 	assert.True(t, ok, "dry run keeps the backend")
 
-	text, isErr = callTool(t, f.srv, ToolRemoveBackend, map[string]any{argKind: "kserve"})
+	text, isErr = callTool(t, f.srv, ToolRemoveBackend, map[string]any{"kind": "kserve"})
 	require.False(t, isErr, text)
 	var out map[string]any
 	require.NoError(t, json.Unmarshal([]byte(text), &out))
@@ -399,7 +399,7 @@ func TestRemoveBackendDropsModelConfigs(t *testing.T) {
 	assert.Empty(t, refs)
 	assert.Empty(t, f.backends(t)["backends"])
 
-	text, isErr = callTool(t, f.srv, ToolRemoveBackend, map[string]any{argKind: "kserve"})
+	text, isErr = callTool(t, f.srv, ToolRemoveBackend, map[string]any{"kind": "kserve"})
 	assert.True(t, isErr)
 	assert.Contains(t, text, "not_found")
 }
@@ -410,7 +410,7 @@ func TestRemoveBackendDropsModelConfigs(t *testing.T) {
 func TestRemoveBackendRefusedWhileAModelConfigWouldOutliveIt(t *testing.T) {
 	ctx := context.Background()
 	f := newRegistrationFixture(t)
-	text, isErr := callTool(t, f.srv, ToolAddBackend, map[string]any{argKind: "kserve", argServingNamespace: "model-serving"})
+	text, isErr := callTool(t, f.srv, ToolAddBackend, map[string]any{"kind": "kserve", "servingNamespace": "model-serving"})
 	require.False(t, isErr, text)
 	for _, m := range []string{"org/own", "org/leftover", "org/other"} {
 		_, err := f.wirer.Ensure(ctx, m, backend.AgentEndpoint{Backend: backend.NameKServe, BaseURL: "http://m/v1"})
@@ -425,7 +425,7 @@ func TestRemoveBackendRefusedWhileAModelConfigWouldOutliveIt(t *testing.T) {
 	}
 	f.wirer.mu.Unlock()
 
-	text, isErr = callTool(t, f.srv, ToolRemoveBackend, map[string]any{argKind: "kserve", argDryRun: true})
+	text, isErr = callTool(t, f.srv, ToolRemoveBackend, map[string]any{"kind": "kserve", "dryRun": true})
 	require.False(t, isErr, text)
 	var dry map[string]any
 	require.NoError(t, json.Unmarshal([]byte(text), &dry))
@@ -436,7 +436,7 @@ func TestRemoveBackendRefusedWhileAModelConfigWouldOutliveIt(t *testing.T) {
 	assert.Equal(t, leftover.Name, blocked[0].(map[string]any)["name"])
 	assert.Contains(t, dry["error"], "conflict")
 
-	text, isErr = callTool(t, f.srv, ToolRemoveBackend, map[string]any{argKind: "kserve"})
+	text, isErr = callTool(t, f.srv, ToolRemoveBackend, map[string]any{"kind": "kserve"})
 	assert.True(t, isErr)
 	assert.Contains(t, text, "conflict: backend kserve still has models wired")
 	assert.Contains(t, text, "org/leftover (ModelConfig "+leftover.Namespace+"/"+leftover.Name)
@@ -451,7 +451,7 @@ func TestRemoveBackendRefusedWhileAModelConfigWouldOutliveIt(t *testing.T) {
 	f.wirer.mu.Lock()
 	delete(f.wirer.refs, refKey(backend.NameKServe, "org/leftover"))
 	f.wirer.mu.Unlock()
-	text, isErr = callTool(t, f.srv, ToolRemoveBackend, map[string]any{argKind: "kserve"})
+	text, isErr = callTool(t, f.srv, ToolRemoveBackend, map[string]any{"kind": "kserve"})
 	require.False(t, isErr, text)
 	var out map[string]any
 	require.NoError(t, json.Unmarshal([]byte(text), &out))
@@ -518,7 +518,7 @@ func TestInvalidDocumentIsReportedNotLoaded(t *testing.T) {
 func TestNoStoreRefusesRegistration(t *testing.T) {
 	svc := service.New(nil, jobs.NewManager(jobs.WithAnonymousAccess(true)), nil, nil, service.Config{}, nil)
 	srv := NewMCPServer(svc, buildinfo.Info{Version: "test"})
-	text, isErr := callTool(t, srv, ToolAddBackend, map[string]any{argKind: "ollama", argEndpoint: "http://x"})
+	text, isErr := callTool(t, srv, ToolAddBackend, map[string]any{"kind": "ollama", "endpoint": "http://x"})
 	assert.True(t, isErr)
 	assert.Contains(t, text, "backend registration needs Kubernetes access")
 }
@@ -728,16 +728,16 @@ func TestSeveralKServeBackendsOnePerCluster(t *testing.T) {
 	assert.Equal(t, []string{"kserve", "kserve-wc1", "kserve-wc2"}, names)
 
 	// The fit check and the load go to the backend named, and only there.
-	text, isErr := callTool(t, f.srv, ToolCheckFit, map[string]any{argModel: "org/tiny", argBackend: "kserve-wc2"})
+	text, isErr := callTool(t, f.srv, ToolCheckFit, map[string]any{"model": "org/tiny", "backend": "kserve-wc2"})
 	require.False(t, isErr, text)
 	assert.Contains(t, text, `"backend":"kserve-wc2"`)
-	text, isErr = callTool(t, f.srv, ToolCheckFit, map[string]any{argModel: "org/tiny"})
+	text, isErr = callTool(t, f.srv, ToolCheckFit, map[string]any{"model": "org/tiny"})
 	assert.True(t, isErr, "three backends offer the fit check: the caller names one")
 	assert.Contains(t, text, "name the backend")
 
-	text, isErr = callTool(t, f.srv, ToolLoadModel, map[string]any{argModel: "tiny", argBackend: "kserve-wc2"})
+	text, isErr = callTool(t, f.srv, ToolLoadModel, map[string]any{"model": "tiny", "backend": "kserve-wc2"})
 	require.False(t, isErr, text)
-	assert.Contains(t, text, `"backend": "kserve-wc2"`)
+	assert.Contains(t, text, `"backend":"kserve-wc2"`)
 	mu.Lock()
 	wc1, wc2, local := built["kserve-wc1"], built["kserve-wc2"], built["kserve"]
 	mu.Unlock()
@@ -756,13 +756,13 @@ func TestSeveralKServeBackendsOnePerCluster(t *testing.T) {
 	require.NoError(t, f.client.CoreV1().ConfigMaps(testNamespace).Delete(ctx, "model-backend-kserve-wc1", metav1.DeleteOptions{}))
 	require.Eventually(t, func() bool { _, has := f.svc.Has("kserve-wc1"); return !has }, 5*time.Second, 20*time.Millisecond)
 	assert.Equal(t, []backend.Name{"kserve", "kserve-wc2"}, f.svc.Names())
-	text, isErr = callTool(t, f.srv, ToolCheckFit, map[string]any{argModel: "org/tiny", argBackend: "kserve-wc2"})
+	text, isErr = callTool(t, f.srv, ToolCheckFit, map[string]any{"model": "org/tiny", "backend": "kserve-wc2"})
 	require.False(t, isErr, text)
 
 	// remove_backend takes the name.
-	text, isErr = callTool(t, f.srv, ToolRemoveBackend, map[string]any{argName: "kserve-wc2"})
+	text, isErr = callTool(t, f.srv, ToolRemoveBackend, map[string]any{"name": "kserve-wc2"})
 	require.False(t, isErr, text)
-	assert.Contains(t, text, `"name": "model-backend-kserve-wc2"`)
+	assert.Contains(t, text, `"name":"model-backend-kserve-wc2"`)
 	assert.Equal(t, []backend.Name{"kserve"}, f.svc.Names())
 }
 
@@ -770,12 +770,12 @@ func TestSeveralKServeBackendsOnePerCluster(t *testing.T) {
 // is not kserve-<cluster> is refused before anything is written.
 func TestAddBackendNamesAKServeBackend(t *testing.T) {
 	f := newRegistrationFixture(t)
-	text, isErr := callTool(t, f.srv, ToolAddBackend, map[string]any{argKind: "kserve", argName: "kserve-wc1", argServingNamespace: "model-serving", argDryRun: true})
+	text, isErr := callTool(t, f.srv, ToolAddBackend, map[string]any{"kind": "kserve", "name": "kserve-wc1", "servingNamespace": "model-serving", "dryRun": true})
 	require.False(t, isErr, text)
-	assert.Contains(t, text, `"name": "model-backend-kserve-wc1"`)
+	assert.Contains(t, text, `"name":"model-backend-kserve-wc1"`)
 	assert.Contains(t, text, "name: kserve-wc1")
 
-	text, isErr = callTool(t, f.srv, ToolAddBackend, map[string]any{argKind: "kserve", argName: "kserve-wc1", argServingNamespace: "model-serving"})
+	text, isErr = callTool(t, f.srv, ToolAddBackend, map[string]any{"kind": "kserve", "name": "kserve-wc1", "servingNamespace": "model-serving"})
 	require.False(t, isErr, text)
 	_, has := f.svc.Has("kserve-wc1")
 	assert.True(t, has)
@@ -785,11 +785,11 @@ func TestAddBackendNamesAKServeBackend(t *testing.T) {
 		"kserve-":   "metadata.name: must be kserve or kserve-<cluster>",
 		"kserve-WC": `metadata.name: "kserve-WC" is not a DNS label`,
 	} {
-		text, isErr = callTool(t, f.srv, ToolAddBackend, map[string]any{argKind: "kserve", argName: name, argServingNamespace: "model-serving"})
+		text, isErr = callTool(t, f.srv, ToolAddBackend, map[string]any{"kind": "kserve", "name": name, "servingNamespace": "model-serving"})
 		assert.True(t, isErr, name)
 		assert.Contains(t, text, want, name)
 	}
-	text, isErr = callTool(t, f.srv, ToolAddBackend, map[string]any{argKind: "ollama", argName: "ollama-x", argEndpoint: "http://x"})
+	text, isErr = callTool(t, f.srv, ToolAddBackend, map[string]any{"kind": "ollama", "name": "ollama-x", "endpoint": "http://x"})
 	assert.True(t, isErr)
 	assert.Contains(t, text, "metadata.name: must equal spec.kind (ollama)")
 }

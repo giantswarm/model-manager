@@ -27,7 +27,7 @@ func TestWiredContextLengthIsCappedAtTheModels(t *testing.T) {
 	f.backend.models["unreported:1b"] = backend.Model{Name: "unreported:1b", SizeBytes: 10}
 
 	for model, want := range map[string]float64{"qwen3:0.6b": 32768, "smollm2:135m": 8192, "unreported:1b": 32768} {
-		status, body := f.do(t, http.MethodPost, Prefix+"/models/load", map[string]any{"model": model})
+		status, body := f.load(t, map[string]any{"model": model})
 		require.Equal(t, http.StatusOK, status, body)
 		assert.Equal(t, want, body["modelConfig"].(map[string]any)["contextLength"], "%s: the window agents run at", model)
 		assert.Equal(t, int64(want), f.backend.loadContext[model], "%s: loaded at the agents' window", model)
