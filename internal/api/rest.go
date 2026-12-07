@@ -134,7 +134,7 @@ func withErrors(body map[string]any, errs service.Errors) map[string]any {
 func (h *REST) getBackend(w http.ResponseWriter, r *http.Request) {
 	resp, err := h.svc.Backend(r.Context(), backendQuery(r))
 	if err != nil {
-		h.writeError(w, err)
+		h.writeError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, resp)
@@ -166,7 +166,7 @@ func (h *REST) getOpenAPI(w http.ResponseWriter, _ *http.Request) {
 func (h *REST) listModels(w http.ResponseWriter, r *http.Request) {
 	models, errs, err := h.svc.ListModels(r.Context(), backendQuery(r))
 	if err != nil {
-		h.writeError(w, err)
+		h.writeError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, withErrors(map[string]any{"models": models}, errs))
@@ -175,7 +175,7 @@ func (h *REST) listModels(w http.ResponseWriter, r *http.Request) {
 func (h *REST) getModel(w http.ResponseWriter, r *http.Request) {
 	m, err := h.svc.GetModel(r.Context(), backendQuery(r), r.PathValue("name"))
 	if err != nil {
-		h.writeError(w, err)
+		h.writeError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, m)
@@ -186,7 +186,7 @@ func (h *REST) deleteModel(w http.ResponseWriter, r *http.Request) {
 	unwire := !strings.EqualFold(r.URL.Query().Get("unwire"), "false")
 	b, err := h.svc.Delete(r.Context(), backendQuery(r), name, unwire)
 	if err != nil {
-		h.writeError(w, err)
+		h.writeError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{argBackend: b, argModel: name, "deleted": true, "unwired": unwire})
@@ -195,7 +195,7 @@ func (h *REST) deleteModel(w http.ResponseWriter, r *http.Request) {
 func (h *REST) listLoaded(w http.ResponseWriter, r *http.Request) {
 	loaded, errs, err := h.svc.ListLoaded(r.Context(), backendQuery(r))
 	if err != nil {
-		h.writeError(w, err)
+		h.writeError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, withErrors(map[string]any{keyLoaded: loaded}, errs))
@@ -208,7 +208,7 @@ func (h *REST) pull(w http.ResponseWriter, r *http.Request) {
 	}
 	job, created, err := h.svc.Pull(r.Context(), service.PullOptions{Backend: req.Backend, Model: req.Model, Wire: req.Wire, Preset: req.Preset, Node: req.Node})
 	if err != nil {
-		h.writeError(w, err)
+		h.writeError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]any{keyJob: job, "created": created})
@@ -221,7 +221,7 @@ func (h *REST) load(w http.ResponseWriter, r *http.Request) {
 	}
 	m, err := h.svc.Load(r.Context(), service.LoadOptions{Backend: req.Backend, Model: req.Model, KeepAlive: req.KeepAlive, Preset: req.Preset, Node: req.Node, Placement: req.Placement, Nodes: req.Nodes, Tracing: req.Tracing})
 	if err != nil {
-		h.writeError(w, err)
+		h.writeError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, m)
@@ -234,7 +234,7 @@ func (h *REST) fitCheck(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := h.svc.FitCheck(r.Context(), req.Backend, backend.FitRequest{Model: req.Model, Preset: req.Preset, Node: req.Node, Placement: req.Placement, Nodes: req.Nodes})
 	if err != nil {
-		h.writeError(w, err)
+		h.writeError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
@@ -243,7 +243,7 @@ func (h *REST) fitCheck(w http.ResponseWriter, r *http.Request) {
 func (h *REST) listPresets(w http.ResponseWriter, r *http.Request) {
 	presets, errs, err := h.svc.Presets(r.Context(), backendQuery(r))
 	if err != nil {
-		h.writeError(w, err)
+		h.writeError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, withErrors(map[string]any{"presets": presets}, errs))
@@ -255,14 +255,14 @@ func (h *REST) search(w http.ResponseWriter, r *http.Request) {
 	if raw := q.Get("limit"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 0 {
-			h.writeError(w, fmt.Errorf("%w: limit must be a non-negative integer", backend.ErrInvalid))
+			h.writeError(w, r, fmt.Errorf("%w: limit must be a non-negative integer", backend.ErrInvalid))
 			return
 		}
 		limit = n
 	}
 	hits, errs, err := h.svc.Search(r.Context(), backendQuery(r), q.Get("q"), limit)
 	if err != nil {
-		h.writeError(w, err)
+		h.writeError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, withErrors(map[string]any{"query": q.Get("q"), "results": hits}, errs))
@@ -271,7 +271,7 @@ func (h *REST) search(w http.ResponseWriter, r *http.Request) {
 func (h *REST) listNodes(w http.ResponseWriter, r *http.Request) {
 	nodes, errs, err := h.svc.Nodes(r.Context(), backendQuery(r))
 	if err != nil {
-		h.writeError(w, err)
+		h.writeError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, withErrors(map[string]any{"nodes": nodes}, errs))
@@ -284,7 +284,7 @@ func (h *REST) unload(w http.ResponseWriter, r *http.Request) {
 	}
 	view, err := h.svc.Unload(r.Context(), req.Backend, req.Model)
 	if err != nil {
-		h.writeError(w, err)
+		h.writeError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, view)
@@ -297,7 +297,7 @@ func (h *REST) stopDownload(w http.ResponseWriter, r *http.Request) {
 	}
 	b, stopped, err := h.svc.StopDownload(r.Context(), req.Backend, backend.StopDownloadRequest{Ref: req.Model, Preset: req.Preset, Node: req.Node, UID: req.UID, DryRun: req.DryRun})
 	if err != nil {
-		h.writeError(w, err)
+		h.writeError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, stopDownloadView(b, stopped))
@@ -310,7 +310,7 @@ func (h *REST) wire(w http.ResponseWriter, r *http.Request) {
 	}
 	ref, err := h.svc.Wire(r.Context(), req.Backend, req.Model, req.wireOptions())
 	if err != nil {
-		h.writeError(w, err)
+		h.writeError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{argBackend: ref.Backend, argModel: req.Model, "modelConfig": ref})
@@ -323,7 +323,7 @@ func (h *REST) unwire(w http.ResponseWriter, r *http.Request) {
 	}
 	u, err := h.svc.Unwire(r.Context(), req.Backend, req.Model)
 	if err != nil {
-		h.writeError(w, err)
+		h.writeError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, unwiredView(req.Model, u))
@@ -332,7 +332,7 @@ func (h *REST) unwire(w http.ResponseWriter, r *http.Request) {
 func (h *REST) listJobs(w http.ResponseWriter, r *http.Request) {
 	list, err := h.svc.Jobs(r.Context(), backendQuery(r))
 	if err != nil {
-		h.writeError(w, err)
+		h.writeError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"jobs": list})
@@ -341,7 +341,7 @@ func (h *REST) listJobs(w http.ResponseWriter, r *http.Request) {
 func (h *REST) getJob(w http.ResponseWriter, r *http.Request) {
 	job, err := h.svc.Job(r.Context(), r.PathValue("id"))
 	if err != nil {
-		h.writeError(w, err)
+		h.writeError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, job)
@@ -350,7 +350,7 @@ func (h *REST) getJob(w http.ResponseWriter, r *http.Request) {
 func (h *REST) cancelJob(w http.ResponseWriter, r *http.Request) {
 	job, err := h.svc.CancelJob(r.Context(), r.PathValue("id"))
 	if err != nil {
-		h.writeError(w, err)
+		h.writeError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, job)
@@ -362,32 +362,31 @@ func (h *REST) decodeModelRequest(w http.ResponseWriter, r *http.Request, preset
 	var req modelRequest
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
 	if err != nil {
-		h.writeError(w, fmt.Errorf("%w: read body: %w", backend.ErrInvalid, err))
+		h.writeError(w, r, fmt.Errorf("%w: read body: %w", backend.ErrInvalid, err))
 		return req, false
 	}
 	if len(strings.TrimSpace(string(body))) == 0 {
-		h.writeError(w, fmt.Errorf("%w: JSON body with \"model\" is required", backend.ErrInvalid))
+		h.writeError(w, r, fmt.Errorf("%w: JSON body with \"model\" is required", backend.ErrInvalid))
 		return req, false
 	}
 	if err := json.Unmarshal(body, &req); err != nil {
-		h.writeError(w, fmt.Errorf("%w: invalid JSON: %v", backend.ErrInvalid, err))
+		h.writeError(w, r, fmt.Errorf("%w: invalid JSON: %v", backend.ErrInvalid, err))
 		return req, false
 	}
 	allowPreset := len(presetOK) > 0 && presetOK[0]
 	if strings.TrimSpace(req.Model) == "" && (!allowPreset || strings.TrimSpace(req.Preset) == "") {
-		h.writeError(w, fmt.Errorf("%w: \"model\" is required", backend.ErrInvalid))
+		h.writeError(w, r, fmt.Errorf("%w: \"model\" is required", backend.ErrInvalid))
 		return req, false
 	}
 	return req, true
 }
 
-func (h *REST) writeError(w http.ResponseWriter, err error) {
-	failure := classify(err)
-	if failure.Status >= http.StatusInternalServerError {
-		h.log.Error("request failed", "status", failure.Status, "code", failure.Code, "error", err)
+func (h *REST) writeError(w http.ResponseWriter, r *http.Request, err error) {
+	status, detail := classify(r.Context(), err)
+	if status >= http.StatusInternalServerError {
+		h.log.ErrorContext(r.Context(), "request failed", "status", status, "code", detail.Code, "error", err)
 	}
-	detail := errorDetail{Code: failure.Code, Message: failure.Message, Apps: failure.Apps, PullRequests: failure.PullRequests}
-	httpx.WriteProblem(w, httpx.Problem{Status: failure.Status, Detail: detail.Message, Extensions: map[string]any{"error": detail}})
+	httpx.WriteProblem(w, httpx.Problem{Status: status, Detail: detail.Message, Extensions: map[string]any{"error": detail}})
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

@@ -816,7 +816,7 @@ components:
       schema: { $ref: "#/components/schemas/BackendName" }
   responses:
     Unauthorized:
-      description: "no valid bearer (mcp-oauth), or the cluster rejected the caller's bearer (code `invalid_token`) — sign in again; the WWW-Authenticate challenge names the protected resource metadata"
+      description: "no valid bearer (mcp-oauth), or the cluster rejected the caller's own token (code `invalid_token`, with --downstream-oauth) — sign in again; the WWW-Authenticate challenge names the protected resource metadata"
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Error" }

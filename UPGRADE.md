@@ -20,7 +20,8 @@ Error statuses that clients may switch on have changed:
 
 | Failure | Before | Now |
 |---|---|---|
-| The Kubernetes API rejects the caller's bearer | 401 `auth_required` | 401 `invalid_token`, with mcp-oauth's `WWW-Authenticate` challenge |
+| The Kubernetes API rejects the caller's token (`--downstream-oauth`) | 401 `auth_required` | 401 `invalid_token`, with mcp-oauth's `WWW-Authenticate` challenge |
+| The Kubernetes API rejects model-manager's ServiceAccount | 401 `auth_required` | 502 `backend_error` |
 | A commit has no usable GitHub authorization | 401 `auth_required` | 403 `auth_required` |
 
 ## 2.0.0 - Shared chart values

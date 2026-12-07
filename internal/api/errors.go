@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
@@ -8,43 +9,39 @@ import (
 
 	"github.com/giantswarm/model-manager/internal/backend"
 	"github.com/giantswarm/model-manager/internal/gitops"
+	"github.com/giantswarm/model-manager/internal/idtoken"
 	"github.com/giantswarm/model-manager/internal/jobs"
 	"github.com/giantswarm/model-manager/internal/service"
 )
 
-// apiError is a failed operation as both transports answer it: the HTTP
-// status and code REST sends, the code MCP prefixes its text with, and the
-// message neither may enrich with upstream detail.
-type apiError struct {
-	Status  int
-	Code    string
-	Message string
-	// Apps are the provider Apps (muster's names) the person must grant,
-	// with code grant_required.
-	Apps []string
-	// PullRequests are the pull requests a refused commit opened before the
-	// refusal: they stay open.
-	PullRequests []string
-}
-
-// classify is the one mapping from a domain error to its answer.
-func classify(err error) apiError {
+// classify is the one mapping from a domain error to the HTTP status REST
+// answers with and the error both transports report: REST as the problem's
+// "error" member, MCP as the code its text starts with.
+//
+// A 401 means the caller's bearer was rejected (RFC 6750 Section 3.1
+// invalid_token), so it is given only when the Kubernetes API refused the
+// caller's own token. Without one on ctx, model-manager called with its
+// ServiceAccount: a new bearer cannot fix that, so it is a 502.
+func classify(ctx context.Context, err error) (int, errorDetail) {
 	status, code := statusFor(err)
-	failure := apiError{Status: status, Code: code, Message: publicErrorMessage(err), PullRequests: openedPullRequests(err)}
-	if grant, ok := errors.AsType[*gitops.ErrGrantRequired](err); ok {
-		failure.Apps = []string{grant.App}
+	detail := errorDetail{Code: code, Message: publicErrorMessage(err), PullRequests: openedPullRequests(err)}
+	if _, callerToken := idtoken.FromContext(ctx); status == http.StatusUnauthorized && !callerToken {
+		status, detail.Code, detail.Message = http.StatusBadGateway, "backend_error", "backend request failed"
 	}
-	return failure
+	if grant, ok := errors.AsType[*gitops.ErrGrantRequired](err); ok {
+		detail.Apps = []string{grant.App}
+	}
+	return status, detail
 }
 
 // statusFor maps domain errors to HTTP status and a stable code clients can
 // switch on.
 //
-// Only a rejection of the caller's own bearer is a 401 (RFC 6750 §3.1
-// invalid_token); mcp-oauth's ValidateToken adds the WWW-Authenticate
-// challenge RFC 9110 requires on it. A GitHub credential missing or refused
-// is a 403: it is not the token presented to this server, so a challenge
-// that sends the client back for a new one would not fix it.
+// A 401 leaves through mcp-oauth's ValidateToken, which adds the
+// WWW-Authenticate challenge RFC 9110 Section 15.5.2 requires. A GitHub
+// authorization missing or refused is a 403: it is not the token presented to
+// this server, so a challenge that sends the client back for a new one would
+// not fix it.
 func statusFor(err error) (int, string) {
 	if _, oversized := errors.AsType[*http.MaxBytesError](err); oversized {
 		return http.StatusRequestEntityTooLarge, "request_too_large"

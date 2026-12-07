@@ -481,7 +481,7 @@ func withErrorsResult(body map[string]any, errs service.Errors) (*mcp.CallToolRe
 func (t *tools) getBackend(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	resp, err := t.svc.Backend(ctx, req.GetString(argBackend, ""))
 	if err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	return jsonResult(resp)
 }
@@ -501,7 +501,7 @@ func (t *tools) listBackends(ctx context.Context, _ mcp.CallToolRequest) (*mcp.C
 func (t *tools) listModels(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	models, errs, err := t.svc.ListModels(ctx, req.GetString(argBackend, ""))
 	if err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	return withErrorsResult(map[string]any{"models": models}, errs)
 }
@@ -509,11 +509,11 @@ func (t *tools) listModels(ctx context.Context, req mcp.CallToolRequest) (*mcp.C
 func (t *tools) getModel(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	name, err := requiredString(req, argModel)
 	if err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	m, err := t.svc.GetModel(ctx, req.GetString(argBackend, ""), name)
 	if err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	return jsonResult(m)
 }
@@ -521,7 +521,7 @@ func (t *tools) getModel(ctx context.Context, req mcp.CallToolRequest) (*mcp.Cal
 func (t *tools) listLoaded(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	loaded, errs, err := t.svc.ListLoaded(ctx, req.GetString(argBackend, ""))
 	if err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	return withErrorsResult(map[string]any{keyLoaded: loaded}, errs)
 }
@@ -529,7 +529,7 @@ func (t *tools) listLoaded(ctx context.Context, req mcp.CallToolRequest) (*mcp.C
 func (t *tools) pull(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	name, err := requiredString(req, argModel)
 	if err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	var wire *bool
 	if raw, ok := req.GetArguments()[argWire]; ok {
@@ -538,16 +538,16 @@ func (t *tools) pull(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToo
 		}
 	}
 	if err := refuseCommit(req, "pull_model", noCommitPull); err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	opts := service.PullOptions{Backend: req.GetString(argBackend, ""), Model: name, Wire: wire, Preset: req.GetString(argPreset, ""), Node: req.GetString(argNode, "")}
 	if req.GetBool(argDryRun, false) {
 		plan, err := t.svc.PlanPull(ctx, opts)
-		return planResult(plan, err)
+		return planResult(ctx, plan, err)
 	}
 	job, created, err := t.svc.Pull(ctx, opts)
 	if err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	return jsonResult(map[string]any{keyJob: job, "created": created})
 }
@@ -556,23 +556,23 @@ func (t *tools) load(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToo
 	name := req.GetString(argModel, "")
 	preset := req.GetString(argPreset, "")
 	if name == "" && preset == "" {
-		return errResult(fmt.Errorf("%w: model or preset is required", backend.ErrInvalid)), nil
+		return errResult(ctx, fmt.Errorf("%w: model or preset is required", backend.ErrInvalid)), nil
 	}
 	opts := service.LoadOptions{Backend: req.GetString(argBackend, ""), Model: name, KeepAlive: req.GetString(argKeepAlive, ""), Preset: preset, Node: req.GetString(argNode, ""), Placement: req.GetString(argPlacement, ""), Nodes: req.GetStringSlice(argNodes, nil), Tracing: req.GetBool(argTracing, false)}
 	mode, err := modeOf(req)
 	switch {
 	case err != nil:
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	case mode == ModeCommit:
 		plan, err := t.svc.CommitLoad(ctx, opts, commitTarget(req), req.GetBool(argDryRun, false))
-		return commitPlanResult(plan, err, req.GetBool(argDryRun, false))
+		return commitPlanResult(ctx, plan, err, req.GetBool(argDryRun, false))
 	case req.GetBool(argDryRun, false):
 		plan, err := t.svc.PlanLoad(ctx, opts)
-		return planResult(plan, err)
+		return planResult(ctx, plan, err)
 	}
 	m, err := t.svc.Load(ctx, opts)
 	if err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	return jsonResult(m)
 }
@@ -580,7 +580,7 @@ func (t *tools) load(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToo
 func (t *tools) listPresets(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	presets, errs, err := t.svc.Presets(ctx, req.GetString(argBackend, ""))
 	if err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	return withErrorsResult(map[string]any{"presets": presets}, errs)
 }
@@ -588,11 +588,11 @@ func (t *tools) listPresets(ctx context.Context, req mcp.CallToolRequest) (*mcp.
 func (t *tools) search(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	query, err := requiredString(req, argQuery)
 	if err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	hits, errs, err := t.svc.Search(ctx, req.GetString(argBackend, ""), query, req.GetInt(argLimit, 0))
 	if err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	return withErrorsResult(map[string]any{"query": query, "results": hits}, errs)
 }
@@ -600,7 +600,7 @@ func (t *tools) search(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallT
 func (t *tools) checkFit(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	res, err := t.svc.FitCheck(ctx, req.GetString(argBackend, ""), backend.FitRequest{Model: req.GetString(argModel, ""), Preset: req.GetString(argPreset, ""), Node: req.GetString(argNode, ""), Placement: req.GetString(argPlacement, ""), Nodes: req.GetStringSlice(argNodes, nil)})
 	if err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	return jsonResult(res)
 }
@@ -608,7 +608,7 @@ func (t *tools) checkFit(ctx context.Context, req mcp.CallToolRequest) (*mcp.Cal
 func (t *tools) listNodes(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	nodes, errs, err := t.svc.Nodes(ctx, req.GetString(argBackend, ""))
 	if err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	return withErrorsResult(map[string]any{"nodes": nodes}, errs)
 }
@@ -616,22 +616,22 @@ func (t *tools) listNodes(ctx context.Context, req mcp.CallToolRequest) (*mcp.Ca
 func (t *tools) unload(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	name, err := requiredString(req, argModel)
 	if err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	mode, err := modeOf(req)
 	switch {
 	case err != nil:
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	case mode == ModeCommit:
 		plan, err := t.svc.CommitUnload(ctx, req.GetString(argBackend, ""), name, commitTarget(req), req.GetBool(argDryRun, false))
-		return commitPlanResult(plan, err, req.GetBool(argDryRun, false))
+		return commitPlanResult(ctx, plan, err, req.GetBool(argDryRun, false))
 	case req.GetBool(argDryRun, false):
 		plan, err := t.svc.PlanUnload(ctx, req.GetString(argBackend, ""), name)
-		return planResult(plan, err)
+		return planResult(ctx, plan, err)
 	}
 	view, err := t.svc.Unload(ctx, req.GetString(argBackend, ""), name)
 	if err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	out := map[string]any{argBackend: view.Backend, argModel: name, keyLoaded: false}
 	if view.Backend.Kind() == backend.NameKServe {
@@ -655,19 +655,19 @@ func (t *tools) unload(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallT
 func (t *tools) deleteModel(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	name, err := requiredString(req, argModel)
 	if err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	unwire := req.GetBool(argUnwire, true)
 	if err := refuseCommit(req, "delete_model", noCommitDelete); err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	if req.GetBool(argDryRun, false) {
 		plan, err := t.svc.PlanDelete(ctx, req.GetString(argBackend, ""), name, unwire)
-		return planResult(plan, err)
+		return planResult(ctx, plan, err)
 	}
 	b, err := t.svc.Delete(ctx, req.GetString(argBackend, ""), name, unwire)
 	if err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	return jsonResult(map[string]any{argBackend: b, argModel: name, "deleted": true, "unwired": unwire})
 }
@@ -675,7 +675,7 @@ func (t *tools) deleteModel(ctx context.Context, req mcp.CallToolRequest) (*mcp.
 func (t *tools) wire(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	name, err := requiredString(req, argModel)
 	if err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	opts := backend.WireOptions{
 		APIKeyPassthrough: req.GetBool(argAPIKeyPassthrough, false),
@@ -684,25 +684,25 @@ func (t *tools) wire(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToo
 	}
 	mode, err := modeOf(req)
 	if err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	if mode == ModeCommit {
 		view, err := t.svc.CommitWire(ctx, req.GetString(argBackend, ""), name, opts, commitTarget(req), req.GetBool(argDryRun, false))
 		if err != nil {
-			return errResult(err), nil
+			return errResult(ctx, err), nil
 		}
 		return jsonResult(commitView(view, req.GetBool(argDryRun, false)))
 	}
 	if req.GetBool(argDryRun, false) {
 		plan, err := t.svc.PlanWire(ctx, req.GetString(argBackend, ""), name, opts)
 		if err != nil {
-			return errResult(err), nil
+			return errResult(ctx, err), nil
 		}
 		return jsonResult(dryRunView(plan))
 	}
 	ref, err := t.svc.Wire(ctx, req.GetString(argBackend, ""), name, opts)
 	if err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	return jsonResult(map[string]any{argBackend: ref.Backend, argModel: name, "modelConfig": ref})
 }
@@ -710,29 +710,29 @@ func (t *tools) wire(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToo
 func (t *tools) unwire(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	name, err := requiredString(req, argModel)
 	if err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	mode, err := modeOf(req)
 	if err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	if mode == ModeCommit {
 		view, err := t.svc.CommitUnwire(ctx, req.GetString(argBackend, ""), name, commitTarget(req), req.GetBool(argDryRun, false))
 		if err != nil {
-			return errResult(err), nil
+			return errResult(ctx, err), nil
 		}
 		return jsonResult(commitView(view, req.GetBool(argDryRun, false)))
 	}
 	if req.GetBool(argDryRun, false) {
 		plan, err := t.svc.PlanUnwire(ctx, req.GetString(argBackend, ""), name)
 		if err != nil {
-			return errResult(err), nil
+			return errResult(ctx, err), nil
 		}
 		return jsonResult(dryRunView(plan))
 	}
 	u, err := t.svc.Unwire(ctx, req.GetString(argBackend, ""), name)
 	if err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	return jsonResult(unwiredView(name, u))
 }
@@ -751,7 +751,7 @@ func unwiredView(model string, u *service.Unwired) map[string]any {
 func (t *tools) listJobs(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	list, err := t.svc.Jobs(ctx, req.GetString(argBackend, ""))
 	if err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	return jsonResult(map[string]any{"jobs": list})
 }
@@ -759,11 +759,11 @@ func (t *tools) listJobs(ctx context.Context, req mcp.CallToolRequest) (*mcp.Cal
 func (t *tools) getJob(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	id, err := requiredString(req, argJobID)
 	if err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	job, err := t.svc.Job(ctx, id)
 	if err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	return jsonResult(job)
 }
@@ -771,18 +771,18 @@ func (t *tools) getJob(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallT
 func (t *tools) cancelJob(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	id, err := requiredString(req, argJobID)
 	if err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	if req.GetBool(argDryRun, false) {
 		job, err := t.svc.PlanCancel(ctx, id)
 		if err != nil {
-			return errResult(err), nil
+			return errResult(ctx, err), nil
 		}
 		return jsonResult(map[string]any{argDryRun: true, keyJob: job})
 	}
 	job, err := t.svc.CancelJob(ctx, id)
 	if err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	return jsonResult(job)
 }
@@ -790,7 +790,7 @@ func (t *tools) cancelJob(ctx context.Context, req mcp.CallToolRequest) (*mcp.Ca
 func (t *tools) stopDownload(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	model, err := requiredString(req, argModel)
 	if err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	b, stopped, err := t.svc.StopDownload(ctx, req.GetString(argBackend, ""), backend.StopDownloadRequest{
 		Ref:    model,
@@ -800,7 +800,7 @@ func (t *tools) stopDownload(ctx context.Context, req mcp.CallToolRequest) (*mcp
 		DryRun: req.GetBool(argDryRun, false),
 	})
 	if err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	return jsonResult(stopDownloadView(b, stopped))
 }
@@ -838,9 +838,9 @@ func commitView(view *service.CommitView, dryRun bool) map[string]any {
 }
 
 // planResult is an operational write's dry-run answer.
-func planResult(plan *service.OpPlan, err error) (*mcp.CallToolResult, error) {
+func planResult(ctx context.Context, plan *service.OpPlan, err error) (*mcp.CallToolResult, error) {
 	if err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	return jsonResult(struct {
 		DryRun bool `json:"dryRun"`
@@ -850,9 +850,9 @@ func planResult(plan *service.OpPlan, err error) (*mcp.CallToolResult, error) {
 
 // commitPlanResult is a load or unload in mode commit: the plan, the pull
 // request (commit) and what follows (next).
-func commitPlanResult(plan *service.OpPlan, err error, dryRun bool) (*mcp.CallToolResult, error) {
+func commitPlanResult(ctx context.Context, plan *service.OpPlan, err error, dryRun bool) (*mcp.CallToolResult, error) {
 	if err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	var next string
 	switch c := plan.Commit; {
@@ -922,24 +922,24 @@ const statusGrantRequired = "grant_required"
 // carries {"status": "grant_required", "apps": [<app>]} as structured
 // content, which muster answers with the App's sign-in, and that object
 // serialized in a second text block.
-func errResult(err error) *mcp.CallToolResult {
-	failure := classify(err)
+func errResult(ctx context.Context, err error) *mcp.CallToolResult {
+	status, detail := classify(ctx, err)
 	if grant, ok := errors.AsType[*gitops.ErrGrantRequired](err); ok {
-		structured := map[string]any{"status": failure.Code, "apps": failure.Apps, "message": grant.Reason}
-		if len(failure.PullRequests) > 0 {
-			structured["pullRequests"] = failure.PullRequests
+		structured := map[string]any{"status": detail.Code, "apps": detail.Apps, "message": grant.Reason}
+		if len(detail.PullRequests) > 0 {
+			structured["pullRequests"] = detail.PullRequests
 		}
-		return withStructured(mcp.NewToolResultError(failure.Code+": "+grant.Reason), structured)
+		return withStructured(mcp.NewToolResultError(detail.Code+": "+grant.Reason), structured)
 	}
-	if failure.Status >= http.StatusInternalServerError {
-		slog.Error("tool call failed", "code", failure.Code, "error", err)
+	if status >= http.StatusInternalServerError {
+		slog.ErrorContext(ctx, "tool call failed", "code", detail.Code, "error", err)
 	}
-	message := strings.TrimPrefix(failure.Message, failure.Code+": ")
-	res := mcp.NewToolResultError(failure.Code + ": " + message)
-	if len(failure.PullRequests) > 0 {
+	message := strings.TrimPrefix(detail.Message, detail.Code+": ")
+	res := mcp.NewToolResultError(detail.Code + ": " + message)
+	if len(detail.PullRequests) > 0 {
 		// The pull requests a refused commit opened stay open: the caller
 		// must see them even when the message itself is withheld.
-		return withStructured(res, map[string]any{"status": failure.Code, "message": message, "pullRequests": failure.PullRequests})
+		return withStructured(res, map[string]any{"status": detail.Code, "message": message, "pullRequests": detail.PullRequests})
 	}
 	return res
 }
