@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	tooldescmcpgo "github.com/giantswarm/mcp-toolkit/tooldesc/mcpgo"
 	"github.com/mark3labs/mcp-go/mcp"
 	mcpserver "github.com/mark3labs/mcp-go/server"
 
@@ -36,11 +35,7 @@ func (o *operations) registerBackendTools(s *mcpserver.MCPServer) {
 	addTool(s, mcp.NewTool(ToolAddBackend,
 		mcp.WithInputSchema[AddBackendInput](),
 		mcp.WithOutputSchema[AddBackendOutput](),
-		tooldescmcpgo.Describe("Register a serving backend at runtime by writing its backend document, a ConfigMap in model-manager's namespace, as you.",
-			"One backend per name (default: the kind); kserve takes one per serving cluster, named kserve-<cluster> beside the installation's own kserve. "+
-				"An existing document of the name is replaced; a name the chart configures is refused. "+
-				"Host backends (ollama, lmstudio, lemonade) take endpoint; kserve takes the target cluster (local, else apiServer and caBundle, never credentials) and servingNamespace. "+
-				"mode commit is not available yet."),
+		describe(ToolAddBackend),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(true),
@@ -50,9 +45,7 @@ func (o *operations) registerBackendTools(s *mcpserver.MCPServer) {
 	addTool(s, mcp.NewTool(ToolRemoveBackend,
 		mcp.WithInputSchema[RemoveBackendInput](),
 		mcp.WithOutputSchema[RemoveBackendOutput](),
-		tooldescmcpgo.Describe("Remove a backend registered at runtime: unwire model-manager's ModelConfigs for it, then delete its backend document.",
-			"Refused with conflict, nothing removed, while a ModelConfig of the backend no model-manager deletes (no instance label, or applied by Flux) would be left pointing at nothing; the refusal names each and where it is removed. "+
-				"Its served models keep running: unload them first. A backend the chart configures cannot be removed here. dryRun reports what would go and blockedBy."),
+		describe(ToolRemoveBackend),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(true),

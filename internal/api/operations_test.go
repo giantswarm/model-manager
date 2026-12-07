@@ -21,44 +21,17 @@ import (
 	"github.com/giantswarm/model-manager/internal/wiring"
 )
 
-// operationInputs are the input types both transports register.
-var operationInputs = []any{
-	GetInfoInput{}, GetBackendInput{}, ListBackendsInput{}, ListModelsInput{}, GetModelInput{},
-	ListLoadedModelsInput{}, ListPresetsInput{}, SearchModelsInput{}, CheckFitInput{}, ListNodesInput{},
-	ListJobsInput{}, GetJobInput{},
-	PullModelInput{}, LoadModelInput{}, UnloadModelInput{}, DeleteModelInput{}, WireModelInput{}, UnwireModelInput{},
-	CancelJobInput{}, StopDownloadInput{}, AddBackendInput{}, RemoveBackendInput{},
-}
-
-// huma and mcp-go read different tags for a field's description and enum:
-// both must say the same, or the REST document and the tool schema differ.
-func TestOperationTagsAgree(t *testing.T) {
-	for _, input := range operationInputs {
-		typ := reflect.TypeOf(input)
-		for _, field := range reflect.VisibleFields(typ) {
-			if field.Anonymous {
-				continue
-			}
-			name := typ.Name() + "." + field.Name
-			require.NotEmpty(t, field.Tag.Get("doc"), name)
-			require.Equal(t, field.Tag.Get("doc"), field.Tag.Get("jsonschema_description"), name)
-
-			var enums []string
-			for part := range strings.SplitSeq(field.Tag.Get("jsonschema"), ",") {
-				if value, ok := strings.CutPrefix(part, "enum="); ok {
-					enums = append(enums, value)
-				}
-			}
-			if enum := field.Tag.Get("enum"); enum != "" || len(enums) > 0 {
-				require.Equal(t, strings.Split(enum, ","), enums, name)
-			}
-		}
-	}
-
+// The input docs that state a limit or an enum name the constants the
+// operations enforce.
+func TestInputDocsNameTheConstants(t *testing.T) {
 	limit, _ := reflect.TypeFor[SearchModelsInput]().FieldByName("Limit")
 	require.Equal(t, fmt.Sprintf("Maximum results (default %d, max %d)", backend.SearchLimitDefault, backend.SearchLimitMax), limit.Tag.Get("doc"))
-	placement, _ := reflect.TypeFor[CheckFitInput]().FieldByName("Placement")
-	require.Equal(t, backend.PlacementCopies+","+backend.PlacementSplit, placement.Tag.Get("enum"))
+	for _, typ := range []reflect.Type{reflect.TypeFor[CheckFitInput](), reflect.TypeFor[LoadModelInput]()} {
+		placement, _ := typ.FieldByName("Placement")
+		require.Equal(t, backend.PlacementCopies+","+backend.PlacementSplit, placement.Tag.Get("enum"), typ.Name())
+	}
+	mode, _ := reflect.TypeFor[CommitTarget]().FieldByName("Mode")
+	require.Equal(t, ModeApply+","+ModeCommit, mode.Tag.Get("enum"))
 }
 
 // transports serves one service over REST and MCP.
@@ -91,7 +64,7 @@ func (tr *transports) restCall(t *testing.T, method, path string, body any) (int
 	require.NoError(t, json.NewDecoder(response.Body).Decode(&decoded))
 	if response.StatusCode >= 400 {
 		require.Equal(t, "application/problem+json", response.Header.Get("Content-Type"))
-		return response.StatusCode, answer{code: decoded.(map[string]any)["error"].(map[string]any)["code"].(string)}
+		return response.StatusCode, answer{code: decoded.(map[string]any)["code"].(string)}
 	}
 	return response.StatusCode, answer{body: decoded}
 }
@@ -184,9 +157,9 @@ func TestUnknownMembersAreRefusedOnBothTransports(t *testing.T) {
 	f := newFixture(t, true)
 	status, body := f.do(t, http.MethodPost, Prefix+"/models/fit-check", map[string]any{"model": "org/tiny", "keepAlive": "5m"})
 	require.Equal(t, http.StatusUnprocessableEntity, status)
-	detail := body["error"].(map[string]any)
-	require.Equal(t, "invalid_request", detail["code"])
-	require.Contains(t, detail["message"], "keepAlive")
+	require.Equal(t, "invalid_request", body["code"])
+	require.Equal(t, problemTypes+"invalid_request", body["type"])
+	require.Contains(t, body["detail"], "keepAlive")
 	require.NotContains(t, fmt.Sprint(body), "5m", "the refusal does not repeat the request's values")
 
 	text, isErr := callTool(t, NewMCPServer(f.svc, buildinfo.Info{Version: "test"}), ToolCheckFit, map[string]any{"model": "org/tiny", "keepAlive": "5m"})

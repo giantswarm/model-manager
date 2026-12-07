@@ -119,8 +119,8 @@ func TestMultiBackendDescriptors(t *testing.T) {
 	assert.Equal(t, "lemonade", body["backend"])
 	status, body = f.do(t, http.MethodGet, Prefix+"/backend?backend=kserve", nil)
 	assert.Equal(t, http.StatusBadRequest, status)
-	assert.Equal(t, "invalid_request", body["error"].(map[string]any)["code"])
-	assert.Contains(t, body["error"].(map[string]any)["message"], "configured: ollama, lemonade")
+	assert.Equal(t, "invalid_request", body["code"])
+	assert.Contains(t, body["detail"], "configured: ollama, lemonade")
 }
 
 func TestMultiBackendAggregateReads(t *testing.T) {
@@ -141,7 +141,7 @@ func TestMultiBackendAggregateReads(t *testing.T) {
 
 	status, body = f.do(t, http.MethodGet, Prefix+"/models?backend=nope", nil)
 	assert.Equal(t, http.StatusBadRequest, status)
-	assert.Equal(t, "invalid_request", body["error"].(map[string]any)["code"])
+	assert.Equal(t, "invalid_request", body["code"])
 
 	// Loaded models aggregate the same way, each entry naming its backend.
 	status, _ = f.load(t, map[string]any{"model": "qwen3-it-4b-FLM", "keepAlive": "-1"})
@@ -173,13 +173,13 @@ func TestMultiBackendOneBackendDownDoesNotBlankTheOther(t *testing.T) {
 	// Filtered to the failing backend the read fails as it always did.
 	status, body = f.do(t, http.MethodGet, Prefix+"/models?backend=lemonade", nil)
 	assert.Equal(t, http.StatusBadGateway, status)
-	assert.Equal(t, "backend_error", body["error"].(map[string]any)["code"])
+	assert.Equal(t, "backend_error", body["code"])
 
 	// Both down: the aggregate fails.
 	both := newMultiFixture(t, &failingBackend{fakeBackend: newFakeBackend()}, down)
 	status, body = both.do(t, http.MethodGet, Prefix+"/models", nil)
 	assert.Equal(t, http.StatusBadGateway, status)
-	assert.Contains(t, body["error"].(map[string]any)["message"], "every backend failed")
+	assert.Contains(t, body["detail"], "every backend failed")
 
 	// An unqualified reference that the healthy backend does not have and the
 	// down one cannot answer for is the down backend's error, not a 404.
@@ -207,8 +207,8 @@ func TestMultiBackendResolution(t *testing.T) {
 	// On both: the unqualified request is refused, the qualified one routed.
 	status, body = f.do(t, http.MethodGet, Prefix+"/models/shared:1b", nil)
 	assert.Equal(t, http.StatusConflict, status)
-	assert.Equal(t, "conflict", body["error"].(map[string]any)["code"])
-	assert.Contains(t, body["error"].(map[string]any)["message"], "exists on ollama, lemonade; name the backend")
+	assert.Equal(t, "conflict", body["code"])
+	assert.Contains(t, body["detail"], "exists on ollama, lemonade; name the backend")
 	for _, path := range []string{"/models/load", "/models/unload", "/models/wire"} {
 		status, _ = f.do(t, http.MethodPost, Prefix+path, map[string]any{"model": "shared:1b"})
 		assert.Equal(t, http.StatusConflict, status, path)
@@ -254,7 +254,7 @@ func TestMultiBackendResolution(t *testing.T) {
 	// Nowhere: 404 naming the backends asked.
 	status, body = f.do(t, http.MethodGet, Prefix+"/models/nope:1b", nil)
 	assert.Equal(t, http.StatusNotFound, status)
-	assert.Contains(t, body["error"].(map[string]any)["message"], "none of the backends (ollama, lemonade)")
+	assert.Contains(t, body["detail"], "none of the backends (ollama, lemonade)")
 	// An unknown backend on a mutation is invalid, whatever the model.
 	status, _ = f.load(t, map[string]any{"model": "qwen3:0.6b", "backend": "kserve"})
 	assert.Equal(t, http.StatusBadRequest, status)
@@ -292,7 +292,7 @@ func TestUnwireRemovesTheModelConfigOfABackendNoLongerRegistered(t *testing.T) {
 	// An unknown backend with nothing wired under it stays invalid.
 	status, body = f.do(t, http.MethodPost, Prefix+"/models/unwire", map[string]any{"model": "qwen3-8b", "backend": "kserve"})
 	assert.Equal(t, http.StatusBadRequest, status, body)
-	assert.Equal(t, "invalid_request", body["error"].(map[string]any)["code"])
+	assert.Equal(t, "invalid_request", body["code"])
 
 	// No backend registered at all: the ModelConfig still goes.
 	fw := newFakeWirer()
@@ -392,7 +392,7 @@ func TestMultiBackendPullGoesToTheNamedOrDefaultBackend(t *testing.T) {
 	f.lemonade.caps.Pull = false
 	status, body = f.do(t, http.MethodPost, Prefix+"/models/pull", map[string]any{"model": "x:1", "backend": "lemonade"})
 	assert.Equal(t, http.StatusNotImplemented, status)
-	assert.Contains(t, body["error"].(map[string]any)["message"], "pull on lemonade")
+	assert.Contains(t, body["detail"], "pull on lemonade")
 }
 
 func TestMultiBackendServingReadsAggregateAcrossCapableBackends(t *testing.T) {
@@ -418,7 +418,7 @@ func TestMultiBackendServingReadsAggregateAcrossCapableBackends(t *testing.T) {
 	assert.Equal(t, "kserve", nodes[0].(map[string]any)["backend"])
 	status, body = f.do(t, http.MethodGet, Prefix+"/nodes?backend=ollama", nil)
 	assert.Equal(t, http.StatusNotImplemented, status, "named backend without the capability")
-	assert.Equal(t, "unsupported", body["error"].(map[string]any)["code"])
+	assert.Equal(t, "unsupported", body["code"])
 
 	status, body = f.do(t, http.MethodPost, Prefix+"/models/fit-check", map[string]any{"model": "org/tiny"})
 	require.Equal(t, http.StatusOK, status, body)
@@ -434,7 +434,7 @@ func TestMultiBackendServingReadsAggregateAcrossCapableBackends(t *testing.T) {
 	}())
 	status, body = two.do(t, http.MethodPost, Prefix+"/models/fit-check", map[string]any{"model": "org/tiny"})
 	assert.Equal(t, http.StatusConflict, status, body)
-	assert.Contains(t, body["error"].(map[string]any)["message"], "name the backend")
+	assert.Contains(t, body["detail"], "name the backend")
 
 	// Search aggregates the hubs of the capable backends.
 	status, body = f.do(t, http.MethodGet, Prefix+"/search?q=tiny", nil)

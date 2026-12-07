@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -19,7 +20,7 @@ import (
 
 // classify is the one mapping from a domain error to the HTTP status REST
 // answers with and the error both transports report: REST as the problem's
-// "error" member, MCP as the code its text starts with.
+// code and members, MCP as the code its text starts with.
 //
 // A 401 means the caller's bearer was rejected (RFC 6750 Section 3.1
 // invalid_token), so it is given only when the Kubernetes API refused the
@@ -158,24 +159,70 @@ func refusalMessage(refused *huma.ErrorModel) string {
 	return refused.Detail + ": " + strings.Join(parts, "; ")
 }
 
-// problem is a REST error answer: RFC 9457 problem details whose error
-// member carries the code, message, apps and pull requests classify gives,
-// the same members as the MCP error.
+// problemTypes is where every problem type is documented: a problem's type
+// is this page's anchor for its code (RFC 9457 Section 3.1.1).
+const problemTypes = "https://github.com/giantswarm/model-manager/blob/main/docs/errors.md#"
+
+// problem is a REST error answer: RFC 9457 problem details whose type names
+// the code classify gives, with the code, apps and pull requests as extension
+// members, the same members as the MCP error.
 type problem struct {
-	Type   string `json:"type"`
-	Title  string `json:"title"`
-	Status int    `json:"status"`
-	Detail string `json:"detail,omitempty"`
+	Type   string `json:"type" doc:"The problem type: docs/errors.md's anchor for code"`
+	Title  string `json:"title" doc:"The status text"`
+	Status int    `json:"status" doc:"HTTP status code"`
+	Detail string `json:"detail,omitempty" doc:"What failed, without upstream details"`
 	// Errors locate what a refused request got wrong.
-	Errors []*huma.ErrorDetail `json:"errors,omitempty"`
-	Err    errorDetail         `json:"error"`
+	Errors       []*huma.ErrorDetail `json:"errors,omitempty" doc:"Where a refused request is wrong"`
+	Code         string              `json:"code" doc:"Stable error code clients switch on, the last segment of type: not_found, conflict, grant_required, ..."`
+	Apps         []string            `json:"apps,omitempty" doc:"With grant_required: the provider Apps (muster's names) the person must grant"`
+	PullRequests []string            `json:"pullRequests,omitempty" doc:"Pull requests a commit opened before it was refused: they stay open"`
 }
 
 func newProblem(ctx context.Context, err error) *problem {
 	status, detail := classify(ctx, err)
-	p := &problem{Type: "about:blank", Title: http.StatusText(status), Status: status, Detail: detail.Message, Err: detail}
+	p := &problem{
+		Type: problemTypes + detail.Code, Title: http.StatusText(status), Status: status, Detail: detail.Message,
+		Code: detail.Code, Apps: detail.Apps, PullRequests: detail.PullRequests,
+	}
 	if refused, ok := errors.AsType[*huma.ErrorModel](err); ok && refused.Status < 500 {
 		p.Errors = refused.Errors
+	}
+	return p
+}
+
+// There is one huma API per process: its own errors (a refused body or
+// parameter, a response it could not write) are problems too, so the
+// document and the answers name one error type.
+func init() {
+	huma.NewError = func(status int, message string, errs ...error) huma.StatusError {
+		return humaProblem(context.Background(), status, message, errs)
+	}
+	huma.NewErrorWithContext = func(ctx huma.Context, status int, message string, errs ...error) huma.StatusError {
+		if ctx == nil {
+			return huma.NewError(status, message, errs...)
+		}
+		return humaProblem(ctx.Context(), status, message, errs)
+	}
+}
+
+// humaProblem is huma's error as a problem. A refused value is dropped from
+// its location: for a missing or unexpected member it is the whole request,
+// which can carry secrets.
+func humaProblem(ctx context.Context, status int, message string, errs []error) *problem {
+	refused := &huma.ErrorModel{Status: status, Title: http.StatusText(status), Detail: message}
+	for _, err := range errs {
+		if err == nil {
+			continue
+		}
+		detail := &huma.ErrorDetail{Message: err.Error()}
+		if located, ok := err.(huma.ErrorDetailer); ok {
+			detail = located.ErrorDetail()
+		}
+		refused.Errors = append(refused.Errors, &huma.ErrorDetail{Message: detail.Message, Location: detail.Location})
+	}
+	p := newProblem(ctx, refused)
+	if p.Status >= http.StatusInternalServerError {
+		slog.ErrorContext(ctx, "request failed", "status", p.Status, "code", p.Code, "error", refused.Detail)
 	}
 	return p
 }

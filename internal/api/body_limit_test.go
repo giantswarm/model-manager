@@ -35,13 +35,13 @@ func TestRESTBodyLimitUsesProblemDetails(t *testing.T) {
 				Type   string
 				Status int
 				Detail string
-				Error  errorDetail
+				Code   string
 			}
 			require.NoError(t, json.Unmarshal(encoded, &problem))
-			require.Equal(t, "about:blank", problem.Type)
+			require.Equal(t, problemTypes+"request_too_large", problem.Type)
 			require.Equal(t, http.StatusRequestEntityTooLarge, problem.Status)
-			require.Equal(t, "request_too_large", problem.Error.Code)
-			require.Equal(t, problem.Detail, problem.Error.Message)
+			require.Equal(t, "request_too_large", problem.Code)
+			require.NotEmpty(t, problem.Detail)
 		})
 	}
 }

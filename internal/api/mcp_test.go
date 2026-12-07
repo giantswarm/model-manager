@@ -224,9 +224,8 @@ func TestARefusedCommitNamesThePullRequestsItOpened(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			p := NewREST(nil, buildinfo.Info{}, slog.New(slog.DiscardHandler)).problem(t.Context(), tc.err)
 			require.Equal(t, tc.status, p.GetStatus())
-			body := p.Err
-			require.Equal(t, tc.code, body.Code)
-			require.Equal(t, []string{url}, body.PullRequests)
+			require.Equal(t, tc.code, p.Code)
+			require.Equal(t, []string{url}, p.PullRequests)
 
 			res := errResult(t.Context(), tc.err)
 			require.True(t, res.IsError)
@@ -254,10 +253,9 @@ func TestRESTErrorStatus(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			p := NewREST(nil, buildinfo.Info{}, slog.New(slog.DiscardHandler)).problem(t.Context(), tc.err)
 			require.Equal(t, tc.status, p.GetStatus())
-			body := p.Err
-			require.Equal(t, tc.code, body.Code)
-			require.Equal(t, tc.apps, body.Apps)
-			require.Equal(t, tc.err.Error(), body.Message)
+			require.Equal(t, tc.code, p.Code)
+			require.Equal(t, tc.apps, p.Apps)
+			require.Equal(t, tc.err.Error(), p.Detail)
 		})
 	}
 }

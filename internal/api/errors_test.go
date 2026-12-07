@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -24,6 +25,8 @@ import (
 // Both transports answer every failure with the code classify gives it, and
 // only a rejection of the caller's own bearer is a 401.
 func TestTransportsAnswerTheSameCode(t *testing.T) {
+	errorsDoc, err := os.ReadFile("../../docs/errors.md")
+	require.NoError(t, err)
 	callerRequest := func(t *testing.T) *http.Request {
 		t.Helper()
 		request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/models", nil)
@@ -55,6 +58,7 @@ func TestTransportsAnswerTheSameCode(t *testing.T) {
 		{errors.New("upstream"), http.StatusBadGateway, "backend_error"},
 	} {
 		t.Run(test.code+"/"+test.err.Error(), func(t *testing.T) {
+			require.Contains(t, string(errorsDoc), "\n## "+test.code+"\n", "docs/errors.md documents the problem type")
 			request := callerRequest(t)
 			status, detail := classify(request.Context(), test.err)
 			require.Equal(t, test.status, status)
@@ -62,7 +66,7 @@ func TestTransportsAnswerTheSameCode(t *testing.T) {
 
 			p := NewREST(nil, buildinfo.Info{}, slog.New(slog.DiscardHandler)).problem(request.Context(), test.err)
 			require.Equal(t, test.status, p.GetStatus())
-			require.Equal(t, test.code, p.Err.Code)
+			require.Equal(t, test.code, p.Code)
 
 			result := errResult(request.Context(), test.err)
 			require.True(t, result.IsError)
@@ -80,8 +84,8 @@ func TestServiceAccountRejectionIsABackendError(t *testing.T) {
 
 	p := NewREST(nil, buildinfo.Info{}, slog.New(slog.DiscardHandler)).problem(request.Context(), rejected)
 	require.Equal(t, http.StatusBadGateway, p.GetStatus())
-	require.Equal(t, "backend_error", p.Err.Code)
-	require.Equal(t, "backend request failed", p.Err.Message)
+	require.Equal(t, "backend_error", p.Code)
+	require.Equal(t, "backend request failed", p.Detail)
 
 	result := errResult(request.Context(), rejected)
 	require.True(t, result.IsError)

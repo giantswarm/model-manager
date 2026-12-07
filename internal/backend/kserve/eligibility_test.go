@@ -139,9 +139,8 @@ func TestNodesAreAcceleratorsWithEligibility(t *testing.T) {
 	}
 	status, body = call(http.MethodPost, api.Prefix+"/models/load", map[string]any{"model": tinyRepo, "node": testGPUNode})
 	assert.Equal(t, http.StatusPreconditionFailed, status)
-	apiErr := body["error"].(map[string]any)
-	assert.Equal(t, "does_not_fit", apiErr["code"])
-	assert.Contains(t, apiErr["message"], gpu.EligibilityReason)
+	assert.Equal(t, "does_not_fit", body["code"])
+	assert.Contains(t, body["detail"], gpu.EligibilityReason)
 	status, body = call(http.MethodPost, api.Prefix+"/models/fit-check", map[string]any{"model": tinyRepo, "node": testGPUNode})
 	assert.Equal(t, http.StatusOK, status)
 	assert.Equal(t, false, body["fits"])

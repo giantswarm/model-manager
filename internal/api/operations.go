@@ -21,7 +21,7 @@ import (
 // two schema generators read different ones: huma reads doc and enum, mcp-go
 // (google/jsonschema-go plus its own tag pass) reads jsonschema_description
 // and jsonschema enum=.
-// TestOperationTagsAgree keeps them equal.
+// TestOperationsAreTheSameOnBothTransports keeps them equal.
 type operations struct {
 	policy toolpolicy.Options
 	svc    *service.Service

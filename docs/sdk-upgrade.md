@@ -11,7 +11,7 @@ Tool calls default to a 30-second deadline and a 128 KiB complete JSON result
 limit. Use `MODEL_MANAGER_TOOL_TIMEOUT` and `MODEL_MANAGER_MAX_RESPONSE_BYTES`
 or the matching flags to configure these limits. Nonpositive values disable
 the respective limit. REST requests larger than 1 MiB receive 413 problem
-details; the existing `error.code` and `error.message` fields remain available.
+details with code `request_too_large` ([errors.md](errors.md)).
 Backend failures expose stable codes rather than raw upstream response bodies.
 Refresh a rejected caller credential through the existing sign-in flow.
 
