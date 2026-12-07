@@ -26,7 +26,7 @@ func TestPublicFailuresRetainStatusWithoutUpstreamDetails(t *testing.T) {
 		code, message string
 	}{
 		{"unknown", errors.New(sensitive), http.StatusBadGateway, "backend_error", "backend request failed"},
-		{"expired caller", apierrors.NewUnauthorized(sensitive), http.StatusUnauthorized, "auth_required", "caller credential was rejected; retry with a fresh credential"},
+		{"expired caller", apierrors.NewUnauthorized(sensitive), http.StatusUnauthorized, "invalid_token", "caller credential was rejected; retry with a fresh credential"},
 		{"forbidden", apierrors.NewForbidden(schema.GroupResource{Resource: "secrets"}, "private", errors.New(sensitive)), http.StatusForbidden, "forbidden", "operation forbidden for the caller"},
 		{"unavailable", fmt.Errorf("%w: %s", backend.ErrUnavailable, sensitive), http.StatusServiceUnavailable, "unavailable", "backend unavailable"},
 		{"validation", fmt.Errorf("%w: model is required", backend.ErrInvalid), http.StatusBadRequest, "invalid_request", "invalid request: model is required"},

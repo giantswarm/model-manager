@@ -816,7 +816,7 @@ components:
       schema: { $ref: "#/components/schemas/BackendName" }
   responses:
     Unauthorized:
-      description: the cluster rejected the caller's credential — sign in again
+      description: "no valid bearer (mcp-oauth), or the cluster rejected the caller's bearer (code `invalid_token`) — sign in again; the WWW-Authenticate challenge names the protected resource metadata"
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -846,7 +846,7 @@ components:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Error" }
     Forbidden:
-      description: the cluster refused the caller — model-manager acts as the caller, so their own Kubernetes RBAC decides — or the token names no single OAuth client or actor; not retryable
+      description: the cluster refused the caller — model-manager acts as the caller, so their own Kubernetes RBAC decides — or the token names no single OAuth client or actor; or a commit has no usable GitHub authorization (`auth_required`, `grant_required` with `apps`), which a new bearer for model-manager does not fix; not retryable as is
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -875,7 +875,7 @@ components:
           properties:
             code:
               type: string
-              enum: [not_found, invalid_request, request_too_large, no_backend, unsupported, conflict, gitops_owned, auth_required, grant_required, repository_unavailable, forbidden, does_not_fit, unavailable, backend_error]
+              enum: [not_found, invalid_request, request_too_large, no_backend, unsupported, conflict, gitops_owned, invalid_token, auth_required, grant_required, repository_unavailable, forbidden, does_not_fit, unavailable, backend_error]
             message: { type: string }
             apps: { type: array, items: { type: string } }
             pullRequests:

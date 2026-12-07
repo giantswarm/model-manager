@@ -7,6 +7,22 @@ A section is headed with the version that ships it (`## 1.26.0 - <title>`).
 A pull request that adds notes heads them `## Next - <title>`; the release
 renames each `Next` to its version.
 
+## Next - REST guard and error statuses
+
+The REST API (`/api/v1`) now gets the same Host and Origin checks as the MCP
+endpoint. A browser request from an origin not listed in `mcp.allowedOrigins`
+is refused with 403, and with `mcp.allowedHosts` set, so is a request whose
+Host is not listed. Server-side callers that send no `Origin` header, such as
+the portal backend, are not affected. If a browser application calls the
+REST API directly, add its origin to `mcp.allowedOrigins`.
+
+Error statuses that clients may switch on have changed:
+
+| Failure | Before | Now |
+|---|---|---|
+| The Kubernetes API rejects the caller's bearer | 401 `auth_required` | 401 `invalid_token`, with mcp-oauth's `WWW-Authenticate` challenge |
+| A commit has no usable GitHub authorization | 401 `auth_required` | 403 `auth_required` |
+
 ## 2.0.0 - Shared chart values
 
 The chart uses helm-mcp-lib v0.5.0. Regenerate installation values before upgrading;

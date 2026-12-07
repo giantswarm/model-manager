@@ -82,7 +82,11 @@ Lemonade-backend ADR in the team's decision log.
 
 Model references may contain `/` and `:` (`smollm2:135m`, `hf.co/org/repo:Q4_K_M`,
 `Qwen/Qwen3-14B`); path parameters capture the rest of the path. Errors are
-`{"error":{"code":"not_found|invalid_request|unsupported|conflict|gitops_owned|auth_required|repository_unavailable|forbidden|does_not_fit|backend_error","message":"…"}}`;
+`{"error":{"code":"not_found|invalid_request|unsupported|conflict|gitops_owned|invalid_token|auth_required|grant_required|repository_unavailable|forbidden|does_not_fit|backend_error","message":"…"}}`;
+`invalid_token` (401, with mcp-oauth's `WWW-Authenticate` challenge) means the
+Kubernetes API rejected the caller's bearer: sign in again. `auth_required`
+and `grant_required` (403) mean a commit has no usable GitHub authorization;
+a new bearer for model-manager does not change that.
 `unsupported` (501) means the matching capability flag is false, `does_not_fit`
 (412) that the kserve fit check refused a pull or load, `conflict` (409) also
 that an unqualified reference exists on several backends — repeat the request

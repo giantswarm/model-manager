@@ -923,24 +923,23 @@ const statusGrantRequired = "grant_required"
 // content, which muster answers with the App's sign-in, and that object
 // serialized in a second text block.
 func errResult(err error) *mcp.CallToolResult {
-	opened := openedPullRequests(err)
+	failure := classify(err)
 	if grant, ok := errors.AsType[*gitops.ErrGrantRequired](err); ok {
-		structured := map[string]any{"status": statusGrantRequired, "apps": []string{grant.App}, "message": grant.Reason}
-		if len(opened) > 0 {
-			structured["pullRequests"] = opened
+		structured := map[string]any{"status": failure.Code, "apps": failure.Apps, "message": grant.Reason}
+		if len(failure.PullRequests) > 0 {
+			structured["pullRequests"] = failure.PullRequests
 		}
-		return withStructured(mcp.NewToolResultError(statusGrantRequired+": "+grant.Reason), structured)
+		return withStructured(mcp.NewToolResultError(failure.Code+": "+grant.Reason), structured)
 	}
-	status, code := statusFor(err)
-	if status >= http.StatusInternalServerError {
-		slog.Error("tool call failed", "code", code, "error", err)
+	if failure.Status >= http.StatusInternalServerError {
+		slog.Error("tool call failed", "code", failure.Code, "error", err)
 	}
-	message := strings.TrimPrefix(publicErrorMessage(err), code+": ")
-	res := mcp.NewToolResultError(code + ": " + message)
-	if len(opened) > 0 {
+	message := strings.TrimPrefix(failure.Message, failure.Code+": ")
+	res := mcp.NewToolResultError(failure.Code + ": " + message)
+	if len(failure.PullRequests) > 0 {
 		// The pull requests a refused commit opened stay open: the caller
 		// must see them even when the message itself is withheld.
-		return withStructured(res, map[string]any{"status": code, "message": message, "pullRequests": opened})
+		return withStructured(res, map[string]any{"status": failure.Code, "message": message, "pullRequests": failure.PullRequests})
 	}
 	return res
 }

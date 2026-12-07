@@ -26,6 +26,7 @@ import (
 	"github.com/giantswarm/mcp-oauth/oauthconfig"
 	"github.com/giantswarm/mcp-oauth/providers"
 	oauthserver "github.com/giantswarm/mcp-oauth/server"
+	"github.com/giantswarm/mcp-toolkit/httpx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -186,6 +187,27 @@ func TestForwardedIDTokenBecomesTheUser(t *testing.T) {
 	rec = httptest.NewRecorder()
 	attachIDToken(next).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/models", nil))
 	assert.Equal(t, http.StatusUnauthorized, rec.Code)
+}
+
+// A 401 the API writes when the Kubernetes API rejects the caller's bearer
+// leaves with mcp-oauth's challenge, as RFC 9110 requires of every 401.
+func TestDownstreamRejectionCarriesTheChallenge(t *testing.T) {
+	idp := newPrivateIdP(t, "")
+	o, err := newOAuth(idp.config(t), "/mcp", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	require.NoError(t, err)
+	t.Cleanup(func() { o.shutdown(context.Background()) })
+
+	rejected := o.protect(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		httpx.WriteProblem(w, httpx.Problem{Status: http.StatusUnauthorized, Detail: "caller credential was rejected"})
+	}))
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/models", nil)
+	req.Header.Set("Authorization", "Bearer "+idp.idToken(t, []string{"agent-platform"}))
+	rec := httptest.NewRecorder()
+	rejected.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusUnauthorized, rec.Code)
+	challenge := rec.Header().Get("WWW-Authenticate")
+	require.True(t, strings.HasPrefix(challenge, "Bearer "), challenge)
+	require.Contains(t, challenge, "resource_metadata=")
 }
 
 func TestDownstreamOffKeepsTheServiceAccount(t *testing.T) {
