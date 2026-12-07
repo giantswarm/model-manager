@@ -923,18 +923,34 @@ const statusGrantRequired = "grant_required"
 // content, which muster answers with the App's sign-in, and that object
 // serialized in a second text block.
 func errResult(err error) *mcp.CallToolResult {
+	opened := openedPullRequests(err)
 	if grant, ok := errors.AsType[*gitops.ErrGrantRequired](err); ok {
 		structured := map[string]any{"status": statusGrantRequired, "apps": []string{grant.App}, "message": grant.Reason}
-		res := mcp.NewToolResultError(statusGrantRequired + ": " + grant.Reason)
-		if data, err := json.Marshal(structured); err == nil {
-			res.Content = append(res.Content, mcp.NewTextContent(string(data)))
+		if len(opened) > 0 {
+			structured["pullRequests"] = opened
 		}
-		res.StructuredContent = structured
-		return res
+		return withStructured(mcp.NewToolResultError(statusGrantRequired+": "+grant.Reason), structured)
 	}
 	status, code := statusFor(err)
 	if status >= http.StatusInternalServerError {
 		slog.Error("tool call failed", "code", code, "error", err)
 	}
-	return mcp.NewToolResultError(code + ": " + strings.TrimPrefix(publicErrorMessage(err), code+": "))
+	message := strings.TrimPrefix(publicErrorMessage(err), code+": ")
+	res := mcp.NewToolResultError(code + ": " + message)
+	if len(opened) > 0 {
+		// The pull requests a refused commit opened stay open: the caller
+		// must see them even when the message itself is withheld.
+		return withStructured(res, map[string]any{"status": code, "message": message, "pullRequests": opened})
+	}
+	return res
+}
+
+// withStructured adds structured to res, as structured content and as its
+// JSON text for clients that read text only.
+func withStructured(res *mcp.CallToolResult, structured map[string]any) *mcp.CallToolResult {
+	if data, err := json.Marshal(structured); err == nil {
+		res.Content = append(res.Content, mcp.NewTextContent(string(data)))
+	}
+	res.StructuredContent = structured
+	return res
 }

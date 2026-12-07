@@ -93,7 +93,7 @@ func fluxServer(t *testing.T, flux *unstructured.Unstructured, b backend.Backend
 	}
 	wirer := wiring.NewKagent(client, nil, "kagent", wiring.DefaultAPIVersion, "", "kagent-model-manager")
 	svc := service.New([]backend.Backend{b}, jobs.NewManager(jobs.WithAnonymousAccess(true)), wirer, &service.WiringInfo{Namespace: "kagent"}, service.Config{}, nil).
-		WithCommitter(gitops.NewCommitter(func(string) (gitops.Remote, error) { return gitops.FakeRemote{Remote: fake}, nil }, func(context.Context) (dynamic.Interface, error) { return client, nil }).
+		WithCommitter(gitops.NewCommitter(func(string) (gitops.Remote, error) { return fake, nil }, func(context.Context) (dynamic.Interface, error) { return client, nil }).
 			WithGitHubUser("model-manager", func(context.Context) (*gitops.GitHubUserAccessToken, error) {
 				return &gitops.GitHubUserAccessToken{Login: "jane", Token: "ghu_x"}, nil
 			}))
