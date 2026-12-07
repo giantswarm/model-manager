@@ -21,6 +21,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/giantswarm/model-manager/internal/backend"
+	"github.com/giantswarm/model-manager/internal/buildinfo"
 	"github.com/giantswarm/model-manager/internal/jobs"
 	"github.com/giantswarm/model-manager/internal/service"
 	"github.com/giantswarm/model-manager/internal/wiring"
@@ -333,7 +334,7 @@ func newFixture(t *testing.T, withWirer bool) *fixture {
 	}
 	svc := service.New([]backend.Backend{fb}, jobs.NewManager(jobs.WithAnonymousAccess(true)), w, info, service.Config{AutoWire: true, DefaultKeepAlive: "5m"}, nil)
 	mux := http.NewServeMux()
-	NewREST(svc, nil).Register(mux)
+	NewREST(svc, buildinfo.Info{Version: "test"}, nil).Register(mux)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return &fixture{backend: fb, wirer: fw, svc: svc, srv: srv}
@@ -394,7 +395,7 @@ func TestListBackendsSaysWhyItIsEmpty(t *testing.T) {
 
 	svc := service.New(nil, jobs.NewManager(jobs.WithAnonymousAccess(true)), nil, nil, service.Config{Instance: "mm-test", Version: "1.2.3", DocumentNamespace: "agent-platform"}, nil)
 	mux := http.NewServeMux()
-	NewREST(svc, nil).Register(mux)
+	NewREST(svc, buildinfo.Info{Version: "test"}, nil).Register(mux)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	empty := &fixture{svc: svc, srv: srv}

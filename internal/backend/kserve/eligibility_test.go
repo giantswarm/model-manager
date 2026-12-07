@@ -14,6 +14,7 @@ import (
 
 	"github.com/giantswarm/model-manager/internal/api"
 	"github.com/giantswarm/model-manager/internal/backend"
+	"github.com/giantswarm/model-manager/internal/buildinfo"
 	"github.com/giantswarm/model-manager/internal/jobs"
 	"github.com/giantswarm/model-manager/internal/service"
 )
@@ -101,7 +102,7 @@ func TestNodesAreAcceleratorsWithEligibility(t *testing.T) {
 	// reason as 412 does_not_fit on load, fits=false on the fit check.
 	svc := service.New([]backend.Backend{f.b}, jobs.NewManager(jobs.WithAnonymousAccess(true)), nil, nil, service.Config{}, nil)
 	mux := http.NewServeMux()
-	api.NewREST(svc, nil).Register(mux)
+	api.NewREST(svc, buildinfo.Info{Version: "test"}, nil).Register(mux)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	call := func(method, path string, body any) (int, map[string]any) {

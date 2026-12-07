@@ -48,8 +48,9 @@ type Server struct {
 	shutdownContext func() context.Context
 }
 
-// New builds the server.
-func New(cfg Config, svc *service.Service, mcpSrv *mcpserver.MCPServer, log *slog.Logger) (*Server, error) {
+// New builds the server. rest serves /api/v1 and mcpSrv the MCP endpoint: the
+// same operations, built from the same service and options.
+func New(cfg Config, svc *service.Service, rest *api.REST, mcpSrv *mcpserver.MCPServer, log *slog.Logger) (*Server, error) {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -79,22 +80,34 @@ func New(cfg Config, svc *service.Service, mcpSrv *mcpserver.MCPServer, log *slo
 		s.oauth = o
 	}
 
-	// The REST API on its own mux so one guard covers every route; the
+	// The REST API and the MCP endpoint answer the same callers, so both get
+	// the same Host and Origin checks, body bound and authentication; the
 	// health endpoints above stay open for the probes.
-	rest := http.NewServeMux()
-	api.NewREST(svc, log).Register(rest)
-	mux.Handle(api.Prefix+"/", s.guard(rest))
+	protect := func(next http.Handler) (http.Handler, error) {
+		protected, err := httpx.ProtectOriginWith(http.MaxBytesHandler(s.guard(next), maxBodyBytes), cfg.Origins)
+		if err != nil {
+			return nil, fmt.Errorf("%s / %s: %w", httpx.EnvAllowedHosts, httpx.EnvAllowedOrigins, err)
+		}
+		return protected, nil
+	}
+	restMux := http.NewServeMux()
+	rest.Register(restMux)
+	protectedREST, err := protect(restMux)
+	if err != nil {
+		return nil, err
+	}
+	mux.Handle(api.Prefix+"/", protectedREST)
 
 	if cfg.MCPEnabled && mcpSrv != nil {
 		// mcp-go reads a POST body whole before validating it
 		// (CVE-2026-108859): the bound keeps that read to what the REST API accepts.
 		mcpHandler := mcpserver.NewStreamableHTTPServer(mcpSrv, mcpserver.WithEndpointPath(cfg.MCPPath), mcpserver.WithStateLess(true),
 			mcpserver.WithAllowedHosts(cfg.Origins.AllowedHosts...))
-		protected, err := httpx.ProtectOriginWith(http.MaxBytesHandler(s.guard(mcpHandler), maxMCPBodyBytes), cfg.Origins)
+		protectedMCP, err := protect(mcpHandler)
 		if err != nil {
-			return nil, fmt.Errorf("%s / %s: %w", httpx.EnvAllowedHosts, httpx.EnvAllowedOrigins, err)
+			return nil, err
 		}
-		mux.Handle(cfg.MCPPath, protected)
+		mux.Handle(cfg.MCPPath, protectedMCP)
 	}
 
 	s.http = &http.Server{
@@ -108,10 +121,10 @@ func New(cfg Config, svc *service.Service, mcpSrv *mcpserver.MCPServer, log *slo
 	return s, nil
 }
 
-// traced leaves the kubelet probes out of the traces.
-// maxMCPBodyBytes bounds an MCP request body, as the REST API bounds its own.
-const maxMCPBodyBytes = 1 << 20
+// maxBodyBytes bounds a REST or MCP request body.
+const maxBodyBytes = 1 << 20
 
+// traced leaves the kubelet probes out of the traces.
 func traced(r *http.Request) bool {
 	return r.URL.Path != "/healthz" && r.URL.Path != "/readyz"
 }

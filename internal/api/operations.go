@@ -1,0 +1,306 @@
+package api
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/giantswarm/mcp-toolkit/toolpolicy"
+
+	"github.com/giantswarm/model-manager/internal/backend"
+	"github.com/giantswarm/model-manager/internal/buildinfo"
+	"github.com/giantswarm/model-manager/internal/jobs"
+	"github.com/giantswarm/model-manager/internal/registry"
+	"github.com/giantswarm/model-manager/internal/service"
+)
+
+// operations are the service functions both transports register: an MCP tool
+// and a REST route of one operation call the same function with the same
+// input type and answer its output type.
+//
+// Input fields carry two sets of struct tags with the same text, because the
+// two schema generators read different ones: huma reads doc and enum, mcp-go
+// (google/jsonschema-go plus its own tag pass) reads jsonschema_description
+// and jsonschema enum=.
+// TestOperationTagsAgree keeps them equal.
+type operations struct {
+	policy toolpolicy.Options
+	svc    *service.Service
+	build  buildinfo.Info
+	store  *registry.Store // nil: no Kubernetes access, registration refuses
+}
+
+// Option tunes NewMCPServer and NewREST.
+type Option func(*operations)
+
+// WithBackendStore enables add_backend / remove_backend over store; without
+// it both answer that registration needs Kubernetes access.
+func WithBackendStore(store *registry.Store) Option {
+	return func(o *operations) { o.store = store }
+}
+
+// WithToolPolicy supplies resolved tool limits, audit identity and telemetry.
+func WithToolPolicy(options toolpolicy.Options) Option {
+	return func(o *operations) { o.policy = options }
+}
+
+func newOperations(svc *service.Service, build buildinfo.Info, opts ...Option) *operations {
+	o := &operations{svc: svc, build: build, policy: toolpolicy.Options{MaxResultBytes: 128 * 1024}}
+	for _, option := range opts {
+		option(o)
+	}
+	return o
+}
+
+// backendFailed is what an aggregate read reports for a backend that did not
+// answer: the backend's own error can carry internal addresses.
+const backendFailed = "backend request failed"
+
+// BackendFailures are the backends an aggregate read could not read, each
+// with backendFailed; the others' results are answered all the same.
+type BackendFailures struct {
+	Errors service.Errors `json:"errors,omitempty" doc:"Backends that failed to answer, by name; the other backends' results are returned" jsonschema_description:"Backends that failed to answer, by name; the other backends' results are returned"`
+}
+
+func failures(errs service.Errors) BackendFailures {
+	if len(errs) == 0 {
+		return BackendFailures{}
+	}
+	failed := make(service.Errors, len(errs))
+	for name := range errs {
+		failed[name] = backendFailed
+	}
+	return BackendFailures{Errors: failed}
+}
+
+// GetInfoInput is get_info's input: none.
+type GetInfoInput struct{}
+
+// Info is get_info's answer: the build this server runs, the tools it
+// registers, the backends it holds and where it wires models into kagent.
+type Info struct {
+	// Version is the release (the image tag), dev for an untagged local
+	// build; Commit and Built identify the source and the build time.
+	Version string   `json:"version"`
+	Commit  string   `json:"commit"`
+	Built   string   `json:"built"`
+	Tools   []string `json:"tools"`
+	// Backends names every configured backend in order, the first being the
+	// default; empty on an installation that has registered none yet.
+	Backends []backend.Name `json:"backends"`
+	// BackendsReason says why Backends is empty — the no_backend wording: no
+	// backend is registered on this instance, the namespace it watches for
+	// backend documents and how to register one. Absent while a backend is
+	// configured, so an empty list is never left for the caller to guess at.
+	BackendsReason string `json:"backendsReason,omitempty"`
+	// Wiring describes where ModelConfigs are created; absent when agent
+	// wiring is disabled.
+	Wiring *service.WiringInfo `json:"wiring,omitempty"`
+}
+
+func (o *operations) getInfo(context.Context, GetInfoInput) (*Info, error) {
+	info := Info{Version: o.build.Version, Commit: o.build.Commit, Built: o.build.Date, Tools: ToolNames(), Backends: o.svc.Names(), Wiring: o.svc.Wiring()}
+	if len(info.Backends) == 0 {
+		info.Backends = []backend.Name{}
+		info.BackendsReason = o.svc.NoBackendReason()
+	}
+	return &info, nil
+}
+
+// GetBackendInput is get_backend's input.
+type GetBackendInput struct {
+	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend to describe, as list_backends names it; optional with one backend" jsonschema_description:"Backend to describe, as list_backends names it; optional with one backend"`
+}
+
+func (o *operations) getBackend(ctx context.Context, in GetBackendInput) (*service.BackendResponse, error) {
+	resp, err := o.svc.Backend(ctx, in.Backend)
+	if err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+// ListBackendsInput is list_backends' input: none.
+type ListBackendsInput struct{}
+
+// ListBackendsOutput is list_backends' answer: the backends read and, when
+// there is none, backendsReason — the no_backend wording — so an empty list
+// says no backend is registered rather than leaving a caller to guess whether
+// the read missed one.
+type ListBackendsOutput struct {
+	Backends       []service.BackendResponse `json:"backends"`
+	BackendsReason string                    `json:"backendsReason,omitempty"`
+	// Invalid are the backend documents that were refused, by ConfigMap.
+	Invalid []service.InvalidDocument `json:"invalid,omitempty"`
+}
+
+func (o *operations) listBackends(ctx context.Context, _ ListBackendsInput) (*ListBackendsOutput, error) {
+	backends, invalid := o.svc.Backends(ctx)
+	out := ListBackendsOutput{Backends: backends, Invalid: invalid}
+	if len(backends) == 0 {
+		out.Backends = []service.BackendResponse{}
+		out.BackendsReason = o.svc.NoBackendReason()
+	}
+	for i := range out.Invalid {
+		out.Invalid[i].Error = "backend document is invalid"
+	}
+	return &out, nil
+}
+
+// ListModelsInput is list_models' input.
+type ListModelsInput struct {
+	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend to list, as list_backends names it; optional with one backend" jsonschema_description:"Backend to list, as list_backends names it; optional with one backend"`
+}
+
+// ListModelsOutput is list_models' answer.
+type ListModelsOutput struct {
+	Models []service.ModelView `json:"models"`
+	BackendFailures
+}
+
+func (o *operations) listModels(ctx context.Context, in ListModelsInput) (*ListModelsOutput, error) {
+	models, errs, err := o.svc.ListModels(ctx, in.Backend)
+	if err != nil {
+		return nil, err
+	}
+	return &ListModelsOutput{Models: models, BackendFailures: failures(errs)}, nil
+}
+
+// GetModelInput is get_model's input. On REST the model reference is one
+// path segment, URL-encoded: a reference such as hf.co/org/repo:Q4_K_M
+// carries slashes.
+type GetModelInput struct {
+	Model   string `json:"model" path:"name" doc:"Model reference, e.g. smollm2:135m or hf.co/org/repo:Q4_K_M" jsonschema_description:"Model reference, e.g. smollm2:135m or hf.co/org/repo:Q4_K_M"`
+	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend holding the model; else resolved across backends (conflict when several hold it), as list_backends names it; optional with one backend" jsonschema_description:"Backend holding the model; else resolved across backends (conflict when several hold it), as list_backends names it; optional with one backend"`
+}
+
+func (o *operations) getModel(ctx context.Context, in GetModelInput) (*service.ModelView, error) {
+	return o.svc.GetModel(ctx, in.Backend, in.Model)
+}
+
+// ListLoadedModelsInput is list_loaded_models' input.
+type ListLoadedModelsInput struct {
+	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend to list, as list_backends names it; optional with one backend" jsonschema_description:"Backend to list, as list_backends names it; optional with one backend"`
+}
+
+// ListLoadedModelsOutput is list_loaded_models' answer.
+type ListLoadedModelsOutput struct {
+	Loaded []service.LoadedView `json:"loaded"`
+	BackendFailures
+}
+
+func (o *operations) listLoadedModels(ctx context.Context, in ListLoadedModelsInput) (*ListLoadedModelsOutput, error) {
+	loaded, errs, err := o.svc.ListLoaded(ctx, in.Backend)
+	if err != nil {
+		return nil, err
+	}
+	return &ListLoadedModelsOutput{Loaded: loaded, BackendFailures: failures(errs)}, nil
+}
+
+// ListPresetsInput is list_presets' input.
+type ListPresetsInput struct {
+	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend to list presets of, as list_backends names it; optional with one backend" jsonschema_description:"Backend to list presets of, as list_backends names it; optional with one backend"`
+}
+
+// ListPresetsOutput is list_presets' answer.
+type ListPresetsOutput struct {
+	Presets []backend.Preset `json:"presets"`
+	BackendFailures
+}
+
+func (o *operations) listPresets(ctx context.Context, in ListPresetsInput) (*ListPresetsOutput, error) {
+	presets, errs, err := o.svc.Presets(ctx, in.Backend)
+	if err != nil {
+		return nil, err
+	}
+	return &ListPresetsOutput{Presets: presets, BackendFailures: failures(errs)}, nil
+}
+
+// SearchModelsInput is search_models' input. On REST the search text is the
+// q query parameter.
+type SearchModelsInput struct {
+	Query   string `json:"query" query:"q" required:"true" doc:"Search text" jsonschema_description:"Search text"`
+	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend whose hub to search, as list_backends names it; optional with one backend" jsonschema_description:"Backend whose hub to search, as list_backends names it; optional with one backend"`
+	Limit   int    `json:"limit,omitempty" query:"limit" doc:"Maximum results (default 20, max 50)" jsonschema_description:"Maximum results (default 20, max 50)"`
+}
+
+// SearchModelsOutput is search_models' answer.
+type SearchModelsOutput struct {
+	Query   string                 `json:"query"`
+	Results []backend.SearchResult `json:"results"`
+	BackendFailures
+}
+
+func (o *operations) searchModels(ctx context.Context, in SearchModelsInput) (*SearchModelsOutput, error) {
+	if in.Limit < 0 {
+		return nil, fmt.Errorf("%w: limit must be a non-negative integer", backend.ErrInvalid)
+	}
+	hits, errs, err := o.svc.Search(ctx, in.Backend, in.Query, in.Limit)
+	if err != nil {
+		return nil, err
+	}
+	return &SearchModelsOutput{Query: in.Query, Results: hits, BackendFailures: failures(errs)}, nil
+}
+
+// CheckFitInput is check_fit's input.
+type CheckFitInput struct {
+	Model     string   `json:"model,omitempty" doc:"Hugging Face repository owner/name (required unless preset is given)" jsonschema_description:"Hugging Face repository owner/name (required unless preset is given)"`
+	Backend   string   `json:"backend,omitempty" doc:"Backend to check on; required when several backends offer fit checks, as list_backends names it; optional with one backend" jsonschema_description:"Backend to check on; required when several backends offer fit checks, as list_backends names it; optional with one backend"`
+	Preset    string   `json:"preset,omitempty" doc:"Serving preset (overhead, model id)" jsonschema_description:"Serving preset (overhead, model id)"`
+	Node      string   `json:"node,omitempty" doc:"Node to check against; default: the best eligible node" jsonschema_description:"Node to check against; default: the best eligible node"`
+	Placement string   `json:"placement,omitempty" enum:"copies,split" jsonschema:"enum=copies,enum=split" doc:"kserve: copies (default; each holds the whole model) or split across one fast link's nodes (each its share); the answer recommends one" jsonschema_description:"kserve: copies (default; each holds the whole model) or split across one fast link's nodes (each its share); the answer recommends one"`
+	Nodes     []string `json:"nodes,omitempty" doc:"kserve: split, the nodes to split across (default: the first fast link hosting the model); copies, one copy on each, fitting when every copy does" jsonschema_description:"kserve: split, the nodes to split across (default: the first fast link hosting the model); copies, one copy on each, fitting when every copy does"`
+}
+
+func (o *operations) checkFit(ctx context.Context, in CheckFitInput) (*backend.FitResult, error) {
+	return o.svc.FitCheck(ctx, in.Backend, backend.FitRequest{Model: in.Model, Preset: in.Preset, Node: in.Node, Placement: in.Placement, Nodes: in.Nodes})
+}
+
+// ListNodesInput is list_nodes' input.
+type ListNodesInput struct {
+	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend to list nodes of, as list_backends names it; optional with one backend" jsonschema_description:"Backend to list nodes of, as list_backends names it; optional with one backend"`
+}
+
+// ListNodesOutput is list_nodes' answer.
+type ListNodesOutput struct {
+	Nodes []backend.NodeInfo `json:"nodes"`
+	BackendFailures
+}
+
+func (o *operations) listNodes(ctx context.Context, in ListNodesInput) (*ListNodesOutput, error) {
+	nodes, errs, err := o.svc.Nodes(ctx, in.Backend)
+	if err != nil {
+		return nil, err
+	}
+	return &ListNodesOutput{Nodes: nodes, BackendFailures: failures(errs)}, nil
+}
+
+// ListJobsInput is list_jobs' input.
+type ListJobsInput struct {
+	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend to list jobs of, as list_backends names it; optional with one backend" jsonschema_description:"Backend to list jobs of, as list_backends names it; optional with one backend"`
+}
+
+// ListJobsOutput is list_jobs' answer.
+type ListJobsOutput struct {
+	Jobs []jobs.Job `json:"jobs"`
+}
+
+func (o *operations) listJobs(ctx context.Context, in ListJobsInput) (*ListJobsOutput, error) {
+	list, err := o.svc.Jobs(ctx, in.Backend)
+	if err != nil {
+		return nil, err
+	}
+	return &ListJobsOutput{Jobs: list}, nil
+}
+
+// GetJobInput is get_job's input.
+type GetJobInput struct {
+	ID string `json:"id" path:"id" doc:"Job id from pull_model" jsonschema_description:"Job id from pull_model"`
+}
+
+func (o *operations) getJob(ctx context.Context, in GetJobInput) (*jobs.Job, error) {
+	job, err := o.svc.Job(ctx, in.ID)
+	if err != nil {
+		return nil, err
+	}
+	return &job, nil
+}

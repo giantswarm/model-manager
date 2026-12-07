@@ -49,7 +49,7 @@ func (downBackend) AgentEndpoint(model string) backend.AgentEndpoint {
 
 func TestReadinessDoesNotTrackBackend(t *testing.T) {
 	svc := service.New([]backend.Backend{downBackend{}}, jobs.NewManager(jobs.WithAnonymousAccess(true)), nil, nil, service.Config{}, nil)
-	srv, err := New(Config{Addr: "127.0.0.1:0", MCPEnabled: true}, svc, api.NewMCPServer(svc, buildinfo.Info{Version: "test"}), nil)
+	srv, err := New(Config{Addr: "127.0.0.1:0", MCPEnabled: true}, svc, api.NewREST(svc, buildinfo.Info{Version: "test"}, nil), api.NewMCPServer(svc, buildinfo.Info{Version: "test"}), nil)
 	require.NoError(t, err)
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
@@ -69,7 +69,7 @@ func TestReadinessDoesNotTrackBackend(t *testing.T) {
 // A body beyond the bound is refused, and the endpoint keeps answering.
 func TestMCPBodyIsBounded(t *testing.T) {
 	svc := service.New([]backend.Backend{downBackend{}}, jobs.NewManager(jobs.WithAnonymousAccess(true)), nil, nil, service.Config{}, nil)
-	srv, err := New(Config{Addr: "127.0.0.1:0", MCPEnabled: true}, svc, api.NewMCPServer(svc, buildinfo.Info{Version: "test"}), nil)
+	srv, err := New(Config{Addr: "127.0.0.1:0", MCPEnabled: true}, svc, api.NewREST(svc, buildinfo.Info{Version: "test"}, nil), api.NewMCPServer(svc, buildinfo.Info{Version: "test"}), nil)
 	require.NoError(t, err)
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
@@ -84,14 +84,14 @@ func TestMCPBodyIsBounded(t *testing.T) {
 		return resp.StatusCode
 	}
 
-	big := `{"jsonrpc":"2.0","id":1,"method":"ping","params":{"pad":"` + strings.Repeat("x", maxMCPBodyBytes) + `"}}`
+	big := `{"jsonrpc":"2.0","id":1,"method":"ping","params":{"pad":"` + strings.Repeat("x", maxBodyBytes) + `"}}`
 	assert.GreaterOrEqual(t, post(big), 400)
 	assert.Equal(t, http.StatusOK, post(`{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}`))
 }
 
 func TestMCPNativeStatelessCompatibilityAndOrigin(t *testing.T) {
 	svc := service.New(nil, jobs.NewManager(jobs.WithAnonymousAccess(true)), nil, nil, service.Config{}, nil)
-	server, err := New(Config{MCPEnabled: true}, svc, api.NewMCPServer(svc, buildinfo.Info{Version: "test"}), nil)
+	server, err := New(Config{MCPEnabled: true}, svc, api.NewREST(svc, buildinfo.Info{Version: "test"}, nil), api.NewMCPServer(svc, buildinfo.Info{Version: "test"}), nil)
 	require.NoError(t, err)
 	host := httptest.NewServer(server.Handler())
 	defer host.Close()
@@ -160,7 +160,7 @@ func TestMCPOriginPolicy(t *testing.T) {
 	svc := service.New(nil, jobs.NewManager(jobs.WithAnonymousAccess(true)), nil, nil, service.Config{}, nil)
 	post := func(t *testing.T, origins httpx.OriginPolicy, host, origin string) int {
 		t.Helper()
-		server, err := New(Config{MCPEnabled: true, Origins: origins}, svc, api.NewMCPServer(svc, buildinfo.Info{Version: "test"}), nil)
+		server, err := New(Config{MCPEnabled: true, Origins: origins}, svc, api.NewREST(svc, buildinfo.Info{Version: "test"}, nil), api.NewMCPServer(svc, buildinfo.Info{Version: "test"}), nil)
 		require.NoError(t, err)
 		listener := httptest.NewServer(server.Handler())
 		defer listener.Close()
@@ -184,6 +184,55 @@ func TestMCPOriginPolicy(t *testing.T) {
 	assert.Equal(t, http.StatusOK, post(t, trusted, "localhost", "https://portal.example.test"))
 	assert.Equal(t, http.StatusForbidden, post(t, trusted, "localhost", "https://attacker.example.test"))
 
-	_, err := New(Config{MCPEnabled: true, Origins: httpx.OriginPolicy{TrustedOrigins: []string{"portal.example.test"}}}, svc, api.NewMCPServer(svc, buildinfo.Info{Version: "test"}), nil)
+	_, err := New(Config{MCPEnabled: true, Origins: httpx.OriginPolicy{TrustedOrigins: []string{"portal.example.test"}}}, svc, api.NewREST(svc, buildinfo.Info{Version: "test"}, nil), api.NewMCPServer(svc, buildinfo.Info{Version: "test"}), nil)
 	require.Error(t, err)
+}
+
+// The REST API answers the callers the MCP endpoint answers, with the same
+// Host and Origin checks and body bound; the probes stay open.
+func TestRESTOriginPolicyAndBodyBound(t *testing.T) {
+	const publicHost = "model-manager.example.test"
+	svc := service.New([]backend.Backend{downBackend{}}, jobs.NewManager(jobs.WithAnonymousAccess(true)), nil, nil, service.Config{}, nil)
+	serve := func(t *testing.T, origins httpx.OriginPolicy) *httptest.Server {
+		t.Helper()
+		server, err := New(Config{Origins: origins}, svc, api.NewREST(svc, buildinfo.Info{Version: "test"}, nil), nil, nil)
+		require.NoError(t, err)
+		listener := httptest.NewServer(server.Handler())
+		t.Cleanup(listener.Close)
+		return listener
+	}
+	call := func(t *testing.T, listener *httptest.Server, method, path, host string, header map[string]string, body io.Reader) int {
+		t.Helper()
+		request, err := http.NewRequestWithContext(t.Context(), method, listener.URL+path, body)
+		require.NoError(t, err)
+		if host != "" {
+			request.Host = host
+		}
+		for name, value := range header {
+			request.Header.Set(name, value)
+		}
+		response, err := listener.Client().Do(request)
+		require.NoError(t, err)
+		require.NoError(t, response.Body.Close())
+		return response.StatusCode
+	}
+
+	open := serve(t, httpx.OriginPolicy{TrustedOrigins: []string{"https://portal.example.test"}})
+	require.Equal(t, http.StatusOK, call(t, open, http.MethodGet, "/api/v1/backend", "", nil, nil), "a server-side caller sends no Origin")
+	require.Equal(t, http.StatusOK, call(t, open, http.MethodGet, "/api/v1/backend", "", map[string]string{"Origin": "https://portal.example.test"}, nil))
+	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodDelete} {
+		require.Equal(t, http.StatusForbidden, call(t, open, method, "/api/v1/models/x", "", map[string]string{"Origin": "https://attacker.example.test"}, nil), method)
+	}
+	require.Equal(t, http.StatusForbidden, call(t, open, http.MethodGet, "/api/v1/backend", "", map[string]string{"Sec-Fetch-Site": "cross-site"}, nil))
+	require.Equal(t, http.StatusOK, call(t, open, http.MethodGet, "/healthz", "", map[string]string{"Origin": "https://attacker.example.test"}, nil), "the probes stay open")
+
+	big := `{"model":"` + strings.Repeat("x", maxBodyBytes) + `"}`
+	require.Equal(t, http.StatusRequestEntityTooLarge, call(t, open, http.MethodPost, "/api/v1/models/pull", "", map[string]string{"Content-Type": "application/json"}, strings.NewReader(big)))
+
+	listed := serve(t, httpx.OriginPolicy{AllowedHosts: []string{publicHost}})
+	require.Equal(t, http.StatusOK, call(t, listed, http.MethodGet, "/api/v1/backend", publicHost, nil, nil))
+	require.Equal(t, http.StatusForbidden, call(t, listed, http.MethodGet, "/api/v1/backend", "other.example.test", nil, nil))
+
+	_, err := New(Config{Origins: httpx.OriginPolicy{TrustedOrigins: []string{"portal.example.test"}}}, svc, api.NewREST(svc, buildinfo.Info{Version: "test"}, nil), nil, nil)
+	require.Error(t, err, "an invalid trusted origin fails with the MCP endpoint off too")
 }

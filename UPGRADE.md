@@ -7,6 +7,48 @@ A section is headed with the version that ships it (`## 1.26.0 - <title>`).
 A pull request that adds notes heads them `## Next - <title>`; the release
 renames each `Next` to its version.
 
+## Next - REST reads from the tools' types
+
+The REST read routes now take the same inputs and answer the same bodies as
+the MCP tools. REST clients, such as the portal backend, must change:
+
+- `GET /api/v1/models/{name}` takes the model reference as one URL-encoded
+  path segment: `hf.co%2Forg%2Frepo:Q4_K_M`, not `hf.co/org/repo:Q4_K_M`.
+  Unencoded slashes answer 404 (405 where a write route matches).
+- `POST /api/v1/models/fit-check` accepts only `model`, `backend`, `preset`,
+  `node`, `placement` and `nodes`. Any other member is refused with 422.
+- A parameter or body that does not match its schema answers 422 with code
+  `invalid_request`, where it answered 400 before. This includes
+  `GET /api/v1/search` without `q` and a `limit` that is not an integer. The
+  problem's `errors` member names each location. A body that is not JSON
+  still answers 400.
+- New route: `GET /api/v1/info`, the same answer as `get_info`.
+- `GET /api/v1/backends` now also lists refused backend documents under
+  `invalid`, as `list_backends` does.
+
+MCP tools now validate their arguments against the input schema, and their
+results against the output schema. An unknown or mistyped argument is
+refused before the tool runs, with a tool error that names it (SEP-1303)
+instead of an `invalid_request:` message. Results carry `structuredContent`
+beside the JSON text.
+
+## Next - REST guard and error statuses
+
+The REST API (`/api/v1`) now gets the same Host and Origin checks as the MCP
+endpoint. A browser request from an origin not listed in `mcp.allowedOrigins`
+is refused with 403, and with `mcp.allowedHosts` set, so is a request whose
+Host is not listed. Server-side callers that send no `Origin` header, such as
+the portal backend, are not affected. If a browser application calls the
+REST API directly, add its origin to `mcp.allowedOrigins`.
+
+Error statuses that clients may switch on have changed:
+
+| Failure | Before | Now |
+|---|---|---|
+| The Kubernetes API rejects the caller's token (`--downstream-oauth`) | 401 `auth_required` | 401 `invalid_token`, with mcp-oauth's `WWW-Authenticate` challenge |
+| The Kubernetes API rejects model-manager's ServiceAccount | 401 `auth_required` | 502 `backend_error` |
+| A commit has no usable GitHub authorization | 401 `auth_required` | 403 `auth_required` |
+
 ## 2.0.0 - Shared chart values
 
 The chart uses helm-mcp-lib v0.5.0. Regenerate installation values before upgrading;

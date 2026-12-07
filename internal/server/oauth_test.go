@@ -26,6 +26,7 @@ import (
 	"github.com/giantswarm/mcp-oauth/oauthconfig"
 	"github.com/giantswarm/mcp-oauth/providers"
 	oauthserver "github.com/giantswarm/mcp-oauth/server"
+	"github.com/giantswarm/mcp-toolkit/httpx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -188,6 +189,27 @@ func TestForwardedIDTokenBecomesTheUser(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, rec.Code)
 }
 
+// A 401 the API writes when the Kubernetes API rejects the caller's bearer
+// leaves with mcp-oauth's challenge, as RFC 9110 requires of every 401.
+func TestDownstreamRejectionCarriesTheChallenge(t *testing.T) {
+	idp := newPrivateIdP(t, "")
+	o, err := newOAuth(idp.config(t), "/mcp", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	require.NoError(t, err)
+	t.Cleanup(func() { o.shutdown(context.Background()) })
+
+	rejected := o.protect(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		httpx.WriteProblem(w, httpx.Problem{Status: http.StatusUnauthorized, Detail: "caller credential was rejected"})
+	}))
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/models", nil)
+	req.Header.Set("Authorization", "Bearer "+idp.idToken(t, []string{"agent-platform"}))
+	rec := httptest.NewRecorder()
+	rejected.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusUnauthorized, rec.Code)
+	challenge := rec.Header().Get("WWW-Authenticate")
+	require.True(t, strings.HasPrefix(challenge, "Bearer "), challenge)
+	require.Contains(t, challenge, "resource_metadata=")
+}
+
 func TestDownstreamOffKeepsTheServiceAccount(t *testing.T) {
 	idp := newPrivateIdP(t, "")
 	o, err := newOAuth(idp.config(t), "/mcp", slog.New(slog.NewTextHandler(io.Discard, nil)))
@@ -240,7 +262,7 @@ func TestServerGuardsRESTAndMCPButNotProbes(t *testing.T) {
 	idp := newFakeIdP(t)
 	svc := service.New([]backend.Backend{downBackend{}}, jobs.NewManager(jobs.WithAnonymousAccess(true)), nil, nil, service.Config{}, nil)
 	cfg := idp.config(t, false)
-	srv, err := New(Config{Addr: "127.0.0.1:0", MCPEnabled: true, OAuth: &cfg}, svc, api.NewMCPServer(svc, buildinfo.Info{Version: "test"}), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	srv, err := New(Config{Addr: "127.0.0.1:0", MCPEnabled: true, OAuth: &cfg}, svc, api.NewREST(svc, buildinfo.Info{Version: "test"}, nil), api.NewMCPServer(svc, buildinfo.Info{Version: "test"}), slog.New(slog.NewTextHandler(io.Discard, nil)))
 	require.NoError(t, err)
 	t.Cleanup(func() { srv.oauth.shutdown(context.Background()) })
 	ts := httptest.NewServer(srv.Handler())

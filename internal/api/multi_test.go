@@ -62,7 +62,7 @@ func newMultiFixture(t *testing.T, backends ...backend.Backend) *multiFixture {
 	fw := newFakeWirer()
 	svc := service.New(backends, jobs.NewManager(jobs.WithAnonymousAccess(true)), fw, &service.WiringInfo{Namespace: "kagent", APIVersion: wiring.DefaultAPIVersion}, service.Config{AutoWire: true, DefaultKeepAlive: "5m"}, nil)
 	mux := http.NewServeMux()
-	NewREST(svc, nil).Register(mux)
+	NewREST(svc, buildinfo.Info{Version: "test"}, nil).Register(mux)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return &multiFixture{ollama: ollama, lemonade: lemonade, wirer: fw, svc: svc, srv: srv}
@@ -294,7 +294,7 @@ func TestUnwireRemovesTheModelConfigOfABackendNoLongerRegistered(t *testing.T) {
 	wiredOn(fw, backend.NameKServe, "qwen3-8b")
 	svc := service.New(nil, jobs.NewManager(jobs.WithAnonymousAccess(true)), fw, &service.WiringInfo{Namespace: "kagent", APIVersion: wiring.DefaultAPIVersion}, service.Config{}, nil)
 	mux := http.NewServeMux()
-	NewREST(svc, nil).Register(mux)
+	NewREST(svc, buildinfo.Info{Version: "test"}, nil).Register(mux)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	none := &fixture{srv: srv}
@@ -448,19 +448,19 @@ func TestMultiBackendMCPTools(t *testing.T) {
 
 	out, isErr := callTool(t, srv, ToolListBackends, nil)
 	require.False(t, isErr, out)
-	assert.Contains(t, out, `"backend": "ollama"`)
-	assert.Contains(t, out, `"backend": "lemonade"`)
+	assert.Contains(t, out, `"backend":"ollama"`)
+	assert.Contains(t, out, `"backend":"lemonade"`)
 
 	out, isErr = callTool(t, srv, ToolGetBackend, map[string]any{argBackend: "lemonade"})
 	require.False(t, isErr, out)
-	assert.True(t, strings.Contains(out, `"backend": "lemonade"`), out)
+	assert.True(t, strings.Contains(out, `"backend":"lemonade"`), out)
 
 	out, isErr = callTool(t, srv, ToolGetModel, map[string]any{argModel: "shared:1b"})
 	assert.True(t, isErr)
 	assert.Contains(t, out, "conflict")
 	out, isErr = callTool(t, srv, ToolGetModel, map[string]any{argModel: "shared:1b", argBackend: "lemonade"})
 	require.False(t, isErr, out)
-	assert.Contains(t, out, `"backend": "lemonade"`)
+	assert.Contains(t, out, `"backend":"lemonade"`)
 
 	out, isErr = callTool(t, srv, ToolPullModel, map[string]any{argModel: "new:1b", argBackend: "lemonade"})
 	require.False(t, isErr, out)
