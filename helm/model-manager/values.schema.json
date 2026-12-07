@@ -3838,7 +3838,7 @@
             "properties": {
                 "authorizationServer": {
                     "type": "object",
-                    "description": "This server's own authorization server: people sign in through the upstream provider and MCP clients get tokens from this server.",
+                    "description": "This server's own authorization server: people sign in through its OpenID Provider and MCP clients get tokens from this server.",
                     "additionalProperties": false,
                     "properties": {
                         "clientIDMetadataDocuments": {
@@ -3912,6 +3912,76 @@
                             "description": "This server's issuer identifier (OAUTH_ISSUER, RFC 8414) and the base of its endpoints; https, or http on loopback. Empty uses https://<fullname>.<global.domain>.",
                             "default": ""
                         },
+                        "openIDProvider": {
+                            "type": "object",
+                            "description": "The OpenID Provider people sign in with.",
+                            "additionalProperties": false,
+                            "properties": {
+                                "type": {
+                                    "type": "string",
+                                    "description": "dex or google (OAUTH_PROVIDER). Empty uses global.identity.type, else dex.",
+                                    "enum": [
+                                        "",
+                                        "dex",
+                                        "google"
+                                    ],
+                                    "default": ""
+                                },
+                                "certificateAuthority": {
+                                    "type": "object",
+                                    "description": "CA bundle of a Dex that serves a private certificate (OAUTH_DEX_CA_FILE), added to system trust.",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "secretKeyRef": {
+                                            "$ref": "#/$defs/oauth.schema.json/$defs/keyRef",
+                                            "description": "Secret key with the PEM bundle. Empty name uses global.identity.ca.",
+                                            "default": {
+                                                "key": "ca.crt",
+                                                "name": ""
+                                            }
+                                        }
+                                    }
+                                },
+                                "client": {
+                                    "type": "object",
+                                    "description": "This server's OAuth client at the OpenID Provider.",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "id": {
+                                            "type": "string",
+                                            "description": "Client ID (OAUTH_DEX_CLIENT_ID, OAUTH_GOOGLE_CLIENT_ID). Empty uses global.identity.clientId for dex.",
+                                            "default": ""
+                                        },
+                                        "secretKeyRef": {
+                                            "$ref": "#/$defs/oauth.schema.json/$defs/keyRef",
+                                            "description": "Secret key with the client secret (OAUTH_DEX_CLIENT_SECRET_FILE, OAUTH_GOOGLE_CLIENT_SECRET_FILE). Empty name uses global.identity.existingSecret with the key <type>-client-secret.",
+                                            "default": {
+                                                "key": "client-secret",
+                                                "name": ""
+                                            }
+                                        }
+                                    }
+                                },
+                                "connectorID": {
+                                    "type": "string",
+                                    "description": "Dex connector that skips Dex's connector choice (OAUTH_DEX_CONNECTOR_ID), for example github.",
+                                    "default": ""
+                                },
+                                "issuer": {
+                                    "type": "string",
+                                    "description": "The OpenID Provider's issuer (OAUTH_DEX_ISSUER_URL). Empty uses global.identity.issuerUrl for dex and https://accounts.google.com for google.",
+                                    "default": ""
+                                },
+                                "scopes": {
+                                    "type": "array",
+                                    "description": "Scopes requested from Dex (OAUTH_DEX_SCOPES); a list must contain openid. Empty uses mcp-oauth's default.",
+                                    "items": {
+                                        "type": "string"
+                                    },
+                                    "default": []
+                                }
+                            }
+                        },
                         "storage": {
                             "type": "object",
                             "description": "Where sessions and tokens are stored.",
@@ -3974,76 +4044,6 @@
                                     }
                                 }
                             }
-                        },
-                        "upstream": {
-                            "type": "object",
-                            "description": "The OpenID Provider people sign in with.",
-                            "additionalProperties": false,
-                            "properties": {
-                                "type": {
-                                    "type": "string",
-                                    "description": "dex or google (OAUTH_PROVIDER). Empty uses global.identity.type, else dex.",
-                                    "enum": [
-                                        "",
-                                        "dex",
-                                        "google"
-                                    ],
-                                    "default": ""
-                                },
-                                "certificateAuthority": {
-                                    "type": "object",
-                                    "description": "CA bundle of a Dex that serves a private certificate (OAUTH_DEX_CA_FILE), added to system trust.",
-                                    "additionalProperties": false,
-                                    "properties": {
-                                        "secretKeyRef": {
-                                            "$ref": "#/$defs/oauth.schema.json/$defs/keyRef",
-                                            "description": "Secret key with the PEM bundle. Empty name uses global.identity.ca.",
-                                            "default": {
-                                                "key": "ca.crt",
-                                                "name": ""
-                                            }
-                                        }
-                                    }
-                                },
-                                "client": {
-                                    "type": "object",
-                                    "description": "This server's OAuth client at the provider.",
-                                    "additionalProperties": false,
-                                    "properties": {
-                                        "id": {
-                                            "type": "string",
-                                            "description": "Client ID (OAUTH_DEX_CLIENT_ID, OAUTH_GOOGLE_CLIENT_ID). Empty uses global.identity.clientId for dex.",
-                                            "default": ""
-                                        },
-                                        "secretKeyRef": {
-                                            "$ref": "#/$defs/oauth.schema.json/$defs/keyRef",
-                                            "description": "Secret key with the client secret (OAUTH_DEX_CLIENT_SECRET_FILE, OAUTH_GOOGLE_CLIENT_SECRET_FILE). Empty name uses global.identity.existingSecret with the key <type>-client-secret.",
-                                            "default": {
-                                                "key": "client-secret",
-                                                "name": ""
-                                            }
-                                        }
-                                    }
-                                },
-                                "connectorID": {
-                                    "type": "string",
-                                    "description": "Dex connector that skips Dex's connector choice (OAUTH_DEX_CONNECTOR_ID), for example github.",
-                                    "default": ""
-                                },
-                                "issuer": {
-                                    "type": "string",
-                                    "description": "The provider's issuer URL (OAUTH_DEX_ISSUER_URL). Empty uses global.identity.issuerUrl for dex and https://accounts.google.com for google.",
-                                    "default": ""
-                                },
-                                "scopes": {
-                                    "type": "array",
-                                    "description": "Scopes requested from Dex (OAUTH_DEX_SCOPES); a list must contain openid. Empty uses mcp-oauth's default.",
-                                    "items": {
-                                        "type": "string"
-                                    },
-                                    "default": []
-                                }
-                            }
                         }
                     }
                 },
@@ -4085,7 +4085,7 @@
                         },
                         "trustedIssuers": {
                             "type": "array",
-                            "description": "Explicit JWT trust anchors (OAUTH_TRUSTED_ISSUERS), set only by installation administrators. With requireResourceAccessTokens true, accepted access-token audiences must name the protected resource. With false and an empty list, derive upstream OpenID Provider ID-token compatibility from its client ID and global.identity.kubernetes.audiences.",
+                            "description": "Explicit JWT trust anchors (OAUTH_TRUSTED_ISSUERS), set only by installation administrators. With requireResourceAccessTokens true, accepted access-token audiences must name the protected resource. With false and an empty list, derive ID-token compatibility for authorizationServer.openIDProvider from its client ID and global.identity.kubernetes.audiences.",
                             "items": {
                                 "$ref": "#/$defs/oauth.schema.json/$defs/trustedIssuer"
                             },

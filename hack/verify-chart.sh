@@ -17,7 +17,7 @@ for removed in "${removed_values[@]}"; do
     exit 1
   fi
 done
-for removed in oauth.dex oauth.google oauth.sso oauth.downstream serviceMonitor; do
+for removed in oauth.dex oauth.google oauth.sso oauth.downstream oauth.authorizationServer.upstream serviceMonitor; do
   if helm template model-manager "$chart" --kube-context "$context" --set-json "$removed={}" >/dev/null 2>&1; then
     printf 'schema accepted removed object: %s\n' "$removed" >&2
     exit 1
