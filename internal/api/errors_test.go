@@ -4,9 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -67,12 +69,27 @@ func TestTransportsAnswerTheSameCode(t *testing.T) {
 			p := NewREST(nil, buildinfo.Info{}, slog.New(slog.DiscardHandler)).problem(request.Context(), test.err)
 			require.Equal(t, test.status, p.GetStatus())
 			require.Equal(t, test.code, p.Code)
+			require.Equal(t, problemTitles[test.code], p.Title)
 
 			result := errResult(request.Context(), test.err)
 			require.True(t, result.IsError)
 			require.True(t, strings.HasPrefix(result.Content[0].(mcp.TextContent).Text, test.code+": "))
 		})
 	}
+}
+
+// Every problem type has one title and one section in docs/errors.md, and
+// the reverse.
+func TestProblemTypesAreDocumented(t *testing.T) {
+	errorsDoc, err := os.ReadFile("../../docs/errors.md")
+	require.NoError(t, err)
+	var documented []string
+	for line := range strings.Lines(string(errorsDoc)) {
+		if code, ok := strings.CutPrefix(strings.TrimSpace(line), "## "); ok {
+			documented = append(documented, code)
+		}
+	}
+	require.ElementsMatch(t, documented, slices.Collect(maps.Keys(problemTitles)))
 }
 
 // Without the caller's token on the request, model-manager called the

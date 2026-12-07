@@ -1,4 +1,25 @@
 components:
+  responses:
+    Unauthorized:
+      content:
+        application/json:
+          schema:
+            description: mcp-oauth's OAuth error (RFC 6749 Section 5.2 members)
+            properties:
+              error:
+                type: string
+              error_description:
+                type: string
+            type: object
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+      description: "The bearer is missing or refused: sign in again"
+      headers:
+        WWW-Authenticate:
+          description: The Bearer challenge, with resource_metadata (RFC 9728 Section 5.1) and, for a refused token, error="invalid_token"
+          schema:
+            type: string
   schemas:
     AddBackendInput:
       additionalProperties: false
@@ -1537,7 +1558,7 @@ components:
           format: int64
           type: integer
         title:
-          description: The status text
+          description: The problem type's summary, the same for every occurrence
           type: string
         type:
           description: "The problem type: docs/errors.md's anchor for code"
@@ -2149,6 +2170,11 @@ components:
         - wired
         - reason
       type: object
+  securitySchemes:
+    bearer:
+      description: With OAuth on, an access token from the platform's authorization server (RFC 6750); mcp-oauth answers 401 with a WWW-Authenticate challenge (RFC 9728) without one. With OAuth off, no token is checked.
+      scheme: bearer
+      type: http
 info:
   description: |-
     Backend-agnostic model management for the Giant Swarm Agent Platform.
@@ -2177,8 +2203,8 @@ info:
     repeats its stable code.
 
     Each operation is also an MCP tool (streamable HTTP at /mcp), named by
-    x-mcp-tool; through muster it is x_<server>_<tool>. Besides the operations
-    below, the server answers GET /healthz, /readyz and /backendz, and serves
+    x-mcp-tool; through muster it is x_<server>_<tool>. The server also answers
+    the probes GET /healthz, /readyz and /backendz, without a bearer, and serves
     this document at GET /api/v1/openapi.yaml.
   title: model-manager API
   version: 1.0.0
@@ -2203,12 +2229,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/BackendResponse"
           description: OK
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-          description: Error
+        "401":
+          $ref: "#/components/responses/Unauthorized"
       summary: "Report one serving backend (default: the first configured): health, version, load semantics and capability flags."
       x-mcp-tool: get_backend
   /api/v1/backends:
@@ -2222,12 +2244,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ListBackendsOutput"
           description: OK
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-          description: Error
+        "401":
+          $ref: "#/components/responses/Unauthorized"
       summary: List the serving backends this model-manager runs, in order (the first is the default), with health and capabilities.
       x-mcp-tool: list_backends
     post:
@@ -2246,12 +2264,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/AddBackendOutput"
           description: OK
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-          description: Error
+        "401":
+          $ref: "#/components/responses/Unauthorized"
       summary: Register a serving backend at runtime by writing its backend document, a ConfigMap in model-manager's namespace, as you.
       x-mcp-tool: add_backend
   /api/v1/backends/{name}:
@@ -2297,12 +2311,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/RemoveBackendOutput"
           description: OK
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-          description: Error
+        "401":
+          $ref: "#/components/responses/Unauthorized"
       summary: "Remove a backend registered at runtime: unwire model-manager's ModelConfigs for it, then delete its backend document."
       x-mcp-tool: remove_backend
   /api/v1/info:
@@ -2315,12 +2325,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/Info"
           description: OK
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-          description: Error
+        "401":
+          $ref: "#/components/responses/Unauthorized"
       summary: Report this server's build, its tool names, the configured backends and, with agent wiring on, where ModelConfigs go.
       x-mcp-tool: get_info
   /api/v1/jobs:
@@ -2342,12 +2348,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ListJobsOutput"
           description: OK
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-          description: Error
+        "401":
+          $ref: "#/components/responses/Unauthorized"
       summary: List your pull and load tasks, newest first, with backend, phase and progress.
       x-mcp-tool: list_jobs
   /api/v1/jobs/{id}:
@@ -2376,12 +2378,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/CancelJobOutput"
           description: OK
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-          description: Error
+        "401":
+          $ref: "#/components/responses/Unauthorized"
       summary: Cancel your pull or load task; a KServe download or serving resource continues independently.
       x-mcp-tool: cancel_job
     get:
@@ -2402,12 +2400,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/Job"
           description: OK
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-          description: Error
+        "401":
+          $ref: "#/components/responses/Unauthorized"
       summary: "Get one of your tasks: backend, phase, progress, error, and the ModelConfig created on success."
       x-mcp-tool: get_job
   /api/v1/loaded:
@@ -2429,12 +2423,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ListLoadedModelsOutput"
           description: OK
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-          description: Error
+        "401":
+          $ref: "#/components/responses/Unauthorized"
       summary: List the models loaded or serving now, with memory use and expiry; on kserve phase, steps, API interfaces and endpoint.
       x-mcp-tool: list_loaded_models
   /api/v1/models:
@@ -2456,12 +2446,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ListModelsOutput"
           description: OK
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-          description: Error
+        "401":
+          $ref: "#/components/responses/Unauthorized"
       summary: List downloaded models with backend, size, family and parameters, whether each is loaded, and its kagent ModelConfig.
       x-mcp-tool: list_models
   /api/v1/models/fit-check:
@@ -2481,12 +2467,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/FitResult"
           description: OK
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-          description: Error
+        "401":
+          $ref: "#/components/responses/Unauthorized"
       summary: "Check whether a model or serving preset fits a kserve node before pulling or loading: the verdict load_model reaches."
       x-mcp-tool: check_fit
   /api/v1/models/load:
@@ -2506,12 +2488,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/LoadModelOutput"
           description: OK
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-          description: Error
+        "401":
+          $ref: "#/components/responses/Unauthorized"
       summary: Load a model into memory, or on kserve serve it from a preset after a fit check; auto-wire writes its ModelConfig.
       x-mcp-tool: load_model
   /api/v1/models/pull:
@@ -2537,6 +2515,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/PullModelOutput"
           description: Accepted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
       summary: "Download a model onto a backend: start a pull job and return at once; poll get_job for progress."
       x-mcp-tool: pull_model
   /api/v1/models/stop-download:
@@ -2556,12 +2536,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/StopDownloadOutput"
           description: OK
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-          description: Error
+        "401":
+          $ref: "#/components/responses/Unauthorized"
       summary: "Stop a running kserve download for everyone: delete its download Job as you."
       x-mcp-tool: stop_download
   /api/v1/models/unload:
@@ -2581,12 +2557,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/UnloadModelOutput"
           description: OK
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-          description: Error
+        "401":
+          $ref: "#/components/responses/Unauthorized"
       summary: Unload a model from memory, or on kserve stop serving it and unwire its ModelConfig; the download stays.
       x-mcp-tool: unload_model
   /api/v1/models/unwire:
@@ -2606,12 +2578,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/UnwireModelOutput"
           description: OK
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-          description: Error
+        "401":
+          $ref: "#/components/responses/Unauthorized"
       summary: Delete the kagent ModelConfig model-manager created for a model, and its placeholder Secret; the model stays.
       x-mcp-tool: unwire_model
   /api/v1/models/wire:
@@ -2631,12 +2599,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/WireModelOutput"
           description: OK
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-          description: Error
+        "401":
+          $ref: "#/components/responses/Unauthorized"
       summary: Create or refresh the kagent ModelConfig for a downloaded model so agents can use it.
       x-mcp-tool: wire_model
   /api/v1/models/{name}:
@@ -2690,12 +2654,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/DeleteModelOutput"
           description: OK
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-          description: Error
+        "401":
+          $ref: "#/components/responses/Unauthorized"
       summary: Delete a downloaded model and, by default, its kagent ModelConfig.
       x-mcp-tool: delete_model
     get:
@@ -2723,12 +2683,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ModelView"
           description: OK
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-          description: Error
+        "401":
+          $ref: "#/components/responses/Unauthorized"
       summary: Get one downloaded model with its loaded state and kagent ModelConfig.
       x-mcp-tool: get_model
   /api/v1/nodes:
@@ -2750,12 +2706,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ListNodesOutput"
           description: OK
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-          description: Error
+        "401":
+          $ref: "#/components/responses/Unauthorized"
       summary: List the nodes a backend serves on, with memory budget, what loaded models reserve and the download cache each holds.
       x-mcp-tool: list_nodes
   /api/v1/presets:
@@ -2777,12 +2729,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ListPresetsOutput"
           description: OK
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-          description: Error
+        "401":
+          $ref: "#/components/responses/Unauthorized"
       summary: "List the kserve serving presets, the only way to serve a model there: model, runtime, GPUs and memory requirements."
       x-mcp-tool: list_presets
   /api/v1/search:
@@ -2820,11 +2768,64 @@ paths:
               schema:
                 $ref: "#/components/schemas/SearchModelsOutput"
           description: OK
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-          description: Error
+        "401":
+          $ref: "#/components/responses/Unauthorized"
       summary: "Search the model hub (kserve: Hugging Face Hub) by free text; each hit with gated and private flags and its presets."
       x-mcp-tool: search_models
+  /backendz:
+    get:
+      operationId: backendz
+      responses:
+        "200":
+          content:
+            text/plain:
+              schema:
+                type: string
+          description: ok
+        "503":
+          content:
+            text/plain:
+              schema:
+                type: string
+          description: Not ready
+      security: []
+      summary: The backends answer
+  /healthz:
+    get:
+      operationId: healthz
+      responses:
+        "200":
+          content:
+            text/plain:
+              schema:
+                type: string
+          description: ok
+        "503":
+          content:
+            text/plain:
+              schema:
+                type: string
+          description: Not ready
+      security: []
+      summary: "Liveness: the process serves"
+  /readyz:
+    get:
+      operationId: readyz
+      responses:
+        "200":
+          content:
+            text/plain:
+              schema:
+                type: string
+          description: ok
+        "503":
+          content:
+            text/plain:
+              schema:
+                type: string
+          description: Not ready
+      security: []
+      summary: "Readiness: the server takes requests"
+security:
+  - bearer: []
+  - {}

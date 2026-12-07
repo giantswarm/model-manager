@@ -42,7 +42,7 @@ type openAPIMedia struct {
 }
 
 type openAPIOperation struct {
-	ID         string `json:"operationId"`
+	Tool       string `json:"x-mcp-tool"`
 	Parameters []struct {
 		Name        string     `json:"name"`
 		In          string     `json:"in"`
@@ -109,9 +109,9 @@ func members(s jsonSchema) map[string]member {
 	return out
 }
 
-// Every openAPIOperation is a tool and a REST openAPIOperation, and both state the same
-// inputs (names, descriptions, enums, types, required) and the same output
-// members, as the generated schemas give them.
+// Every operation is a tool and a REST operation naming it in x-mcp-tool,
+// and both state the same inputs (names, descriptions, enums, types,
+// required) and the same output members, as the generated schemas give them.
 func TestOperationsAreTheSameOnBothTransports(t *testing.T) {
 	svc := service.New(nil, jobs.NewManager(jobs.WithAnonymousAccess(true)), nil, nil, service.Config{}, nil)
 	build := buildinfo.Info{Version: "test"}
@@ -121,13 +121,16 @@ func TestOperationsAreTheSameOnBothTransports(t *testing.T) {
 	require.NoError(t, yaml.Unmarshal(rendered, &doc))
 
 	operations := map[string]openAPIOperation{}
-	for _, item := range doc.Paths {
+	for path, item := range doc.Paths {
+		if !strings.HasPrefix(path, Prefix+"/") {
+			continue // the probes
+		}
 		for _, op := range item {
-			operations[op.ID] = op
+			operations[op.Tool] = op
 		}
 	}
 	tools := NewMCPServer(svc, build).ListTools()
-	require.ElementsMatch(t, slices.Collect(maps.Keys(tools)), slices.Collect(maps.Keys(operations)), "every openAPIOperation on both transports")
+	require.ElementsMatch(t, slices.Collect(maps.Keys(tools)), slices.Collect(maps.Keys(operations)), "every operation on both transports")
 	require.ElementsMatch(t, ToolNames(), slices.Collect(maps.Keys(tools)))
 
 	for name, op := range operations {

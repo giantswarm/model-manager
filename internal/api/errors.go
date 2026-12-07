@@ -163,12 +163,33 @@ func refusalMessage(refused *huma.ErrorModel) string {
 // is this page's anchor for its code (RFC 9457 Section 3.1.1).
 const problemTypes = "https://github.com/giantswarm/model-manager/blob/main/docs/errors.md#"
 
+// problemTitles are each problem type's title, which RFC 9457 Section 3.1.3
+// keeps the same for every occurrence of the type, whatever its status.
+// docs/errors.md has a section for each code.
+var problemTitles = map[string]string{
+	"invalid_request":        "Invalid request",
+	"request_too_large":      "Request too large",
+	"invalid_token":          "Token refused by the Kubernetes API",
+	"forbidden":              "Forbidden by the cluster",
+	statusGrantRequired:      "Provider App grant required",
+	"auth_required":          "GitHub authorization required",
+	"not_found":              "Not found",
+	"conflict":               "Conflict",
+	"gitops_owned":           "Applied from git by Flux",
+	"no_backend":             "No backend registered",
+	"repository_unavailable": "Repository unavailable",
+	"does_not_fit":           "Does not fit",
+	"unsupported":            "Unsupported",
+	"backend_error":          "Backend error",
+	"unavailable":            "Unavailable",
+}
+
 // problem is a REST error answer: RFC 9457 problem details whose type names
 // the code classify gives, with the code, apps and pull requests as extension
 // members, the same members as the MCP error.
 type problem struct {
 	Type   string `json:"type" doc:"The problem type: docs/errors.md's anchor for code"`
-	Title  string `json:"title" doc:"The status text"`
+	Title  string `json:"title" doc:"The problem type's summary, the same for every occurrence"`
 	Status int    `json:"status" doc:"HTTP status code"`
 	Detail string `json:"detail,omitempty" doc:"What failed, without upstream details"`
 	// Errors locate what a refused request got wrong.
@@ -181,7 +202,7 @@ type problem struct {
 func newProblem(ctx context.Context, err error) *problem {
 	status, detail := classify(ctx, err)
 	p := &problem{
-		Type: problemTypes + detail.Code, Title: http.StatusText(status), Status: status, Detail: detail.Message,
+		Type: problemTypes + detail.Code, Title: problemTitles[detail.Code], Status: status, Detail: detail.Message,
 		Code: detail.Code, Apps: detail.Apps, PullRequests: detail.PullRequests,
 	}
 	if refused, ok := errors.AsType[*huma.ErrorModel](err); ok && refused.Status < 500 {

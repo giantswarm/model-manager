@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"reflect"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
@@ -50,7 +51,16 @@ func (h *REST) Register(mux *http.ServeMux) {
 func (h *REST) mount(mux *http.ServeMux) huma.API {
 	config := openapi.Config("model-manager API", "1.0.0")
 	config.Info.Description = apiDescription
+	config.Components.SecuritySchemes = map[string]*huma.SecurityScheme{
+		bearerScheme: {
+			Type: "http", Scheme: "bearer",
+			Description: "With OAuth on, an access token from the platform's authorization server (RFC 6750); mcp-oauth answers 401 with a WWW-Authenticate challenge (RFC 9728) without one. With OAuth off, no token is checked.",
+		},
+	}
+	config.Security = []map[string][]string{{bearerScheme: {}}, {}}
+	config.Components.Responses = map[string]*huma.Response{unauthorizedResponse: unauthorized()}
 	api := humago.New(mux, config)
+	documentProbes(api)
 
 	get(h, api, ToolGetInfo, "/info", h.ops.getInfo)
 	get(h, api, ToolGetBackend, "/backend", h.ops.getBackend)
@@ -87,6 +97,54 @@ func operation(method, tool, path string) huma.Operation {
 		OperationID: tool, Method: method, Path: Prefix + path,
 		Summary: d.summary, Description: d.details,
 		Extensions: map[string]any{"x-mcp-tool": tool},
+		Responses:  map[string]*huma.Response{"401": {Ref: "#/components/responses/" + unauthorizedResponse}},
+	}
+}
+
+const (
+	bearerScheme         = "bearer"
+	unauthorizedResponse = "Unauthorized"
+)
+
+// unauthorized is the 401 every operation can answer: mcp-oauth refusing the
+// bearer (an OAuth error, RFC 6750 Section 3), or the Kubernetes API refusing
+// the caller's own token (the invalid_token problem). Both carry mcp-oauth's
+// challenge.
+func unauthorized() *huma.Response {
+	text := &huma.Schema{Type: huma.TypeString}
+	return &huma.Response{
+		Description: "The bearer is missing or refused: sign in again",
+		Headers: map[string]*huma.Param{"WWW-Authenticate": {
+			Description: "The Bearer challenge, with resource_metadata (RFC 9728 Section 5.1) and, for a refused token, error=\"invalid_token\"",
+			Schema:      text,
+		}},
+		Content: map[string]*huma.MediaType{
+			"application/json": {Schema: &huma.Schema{
+				Type:        huma.TypeObject,
+				Description: "mcp-oauth's OAuth error (RFC 6749 Section 5.2 members)",
+				Properties:  map[string]*huma.Schema{"error": text, "error_description": text},
+			}},
+			"application/problem+json": {Schema: &huma.Schema{Ref: "#/components/schemas/Problem"}},
+		},
+	}
+}
+
+// documentProbes adds the probes the server answers outside the API, with no
+// bearer, to the document.
+func documentProbes(api huma.API) {
+	for path, summary := range map[string]string{
+		"/healthz":  "Liveness: the process serves",
+		"/readyz":   "Readiness: the server takes requests",
+		"/backendz": "The backends answer",
+	} {
+		api.OpenAPI().AddOperation(&huma.Operation{
+			OperationID: strings.TrimPrefix(path, "/"), Method: http.MethodGet, Path: path, Summary: summary,
+			Security: []map[string][]string{},
+			Responses: map[string]*huma.Response{
+				"200": {Description: "ok", Content: map[string]*huma.MediaType{"text/plain": {Schema: &huma.Schema{Type: huma.TypeString}}}},
+				"503": {Description: "Not ready", Content: map[string]*huma.MediaType{"text/plain": {Schema: &huma.Schema{Type: huma.TypeString}}}},
+			},
+		})
 	}
 }
 
@@ -145,10 +203,10 @@ func post[I, O any](h *REST, api huma.API, tool, path string, run func(context.C
 		// Applied, the operation answers 202, its work running on; a dry run
 		// answers 200 with the same body.
 		op.DefaultStatus = http.StatusAccepted
-		op.Responses = map[string]*huma.Response{"200": {
+		op.Responses["200"] = &huma.Response{
 			Description: "Dry run",
 			Content:     map[string]*huma.MediaType{"application/json": {Schema: api.OpenAPI().Components.Schemas.Schema(reflect.TypeFor[O](), true, "")}},
-		}}
+		}
 	}
 	huma.Register(api, op, func(ctx context.Context, in *requestBody[I]) (*output[O], error) {
 		out, err := run(ctx, in.Body)
@@ -215,6 +273,6 @@ details: type names the problem, documented in docs/errors.md, and code
 repeats its stable code.
 
 Each operation is also an MCP tool (streamable HTTP at /mcp), named by
-x-mcp-tool; through muster it is x_<server>_<tool>. Besides the operations
-below, the server answers GET /healthz, /readyz and /backendz, and serves
+x-mcp-tool; through muster it is x_<server>_<tool>. The server also answers
+the probes GET /healthz, /readyz and /backendz, without a bearer, and serves
 this document at GET /api/v1/openapi.yaml.`

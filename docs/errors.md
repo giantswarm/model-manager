@@ -2,13 +2,15 @@
 
 A REST error is an [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem
 (`application/problem+json`). Its `type` is this page's anchor for its code,
-and `code` repeats that code, the last segment of `type`. The MCP tools answer
+and `code` repeats that code, the last segment of `type`. `title` is the
+type's summary, the same for every occurrence (RFC 9457 Section 3.1.3);
+`status` may differ, as each section says. The MCP tools answer
 the same code: a tool error's text starts with `<code>: `.
 
 ```json
 {
   "type": "https://github.com/giantswarm/model-manager/blob/main/docs/errors.md#grant_required",
-  "title": "Forbidden",
+  "title": "Provider App grant required",
   "status": 403,
   "detail": "grant the GitHub App in muster",
   "code": "grant_required",

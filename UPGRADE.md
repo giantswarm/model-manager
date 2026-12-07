@@ -21,12 +21,16 @@ members move to the top level:
 
 Clients switch on `code` (or the last segment of `type`). The codes and their
 statuses are unchanged and listed in [docs/errors.md](docs/errors.md).
+`title` is now the problem type's summary (`Provider App grant required`),
+not the HTTP status text.
 
 `api/openapi.yaml`, served at `/api/v1/openapi.yaml`, is now generated from
 the operations and kept current by a test. It names every schema after its Go
 type (`BackendResponse`, `ModelView`, ...), states the problem as `Problem`,
-and gives each operation `x-mcp-tool` and the tool's description. It no longer
-lists `/healthz`, `/readyz` and `/backendz`, which are not part of the API.
+and gives each operation `x-mcp-tool` and the tool's description. It declares
+the `bearer` security scheme (optional, for installations with OAuth off) and
+the 401 every operation can answer, with its `WWW-Authenticate` challenge, and
+lists the probes `/healthz`, `/readyz` and `/backendz` without security.
 
 ## Next - REST writes from the tools' types
 
