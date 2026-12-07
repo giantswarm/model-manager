@@ -26,7 +26,9 @@ commit (load, unload, wire, unwire). Plans move under `plan`:
 Apply answers keep their members otherwise. `cancel_job` still answers the
 job, now with `dryRun`; the dry runs of `stop_download`, `add_backend` and
 `remove_backend` keep their members too. `unload_model` over MCP now names `modelConfigLeft`,
-as REST did.
+as REST did. `add_backend` and `remove_backend` refuse mode `commit` with 501
+`unsupported`, like `pull_model` and `delete_model`, where they answered 400
+`invalid_request`.
 
 REST clients, such as the portal backend, must also change:
 
