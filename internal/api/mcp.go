@@ -11,7 +11,6 @@ import (
 
 	brandmcpgo "github.com/giantswarm/mcp-toolkit/brand/mcpgo"
 	tooldescmcpgo "github.com/giantswarm/mcp-toolkit/tooldesc/mcpgo"
-	"github.com/giantswarm/mcp-toolkit/toolpolicy"
 	policymcpgo "github.com/giantswarm/mcp-toolkit/toolpolicy/mcpgo"
 	"github.com/mark3labs/mcp-go/mcp"
 	mcpserver "github.com/mark3labs/mcp-go/server"
@@ -19,7 +18,7 @@ import (
 	"github.com/giantswarm/model-manager/internal/backend"
 	"github.com/giantswarm/model-manager/internal/buildinfo"
 	"github.com/giantswarm/model-manager/internal/gitops"
-	"github.com/giantswarm/model-manager/internal/registry"
+	"github.com/giantswarm/model-manager/internal/jobs"
 	"github.com/giantswarm/model-manager/internal/service"
 )
 
@@ -186,87 +185,71 @@ func inventoryOperation() mcp.ToolOption {
 	}
 }
 
-// Info is get_info's answer: the build this server runs, the tools it
-// registers, the backends it holds and where it wires models into kagent.
-type Info struct {
-	// Version is the release (the image tag), dev for an untagged local
-	// build; Commit and Built identify the source and the build time.
-	Version string   `json:"version"`
-	Commit  string   `json:"commit"`
-	Built   string   `json:"built"`
-	Tools   []string `json:"tools"`
-	// Backends names every configured backend in order, the first being the
-	// default; empty on an installation that has registered none yet.
-	Backends []backend.Name `json:"backends"`
-	// BackendsReason says why Backends is empty — the no_backend wording: no
-	// backend is registered on this instance, the namespace it watches for
-	// backend documents and how to register one. Absent while a backend is
-	// configured, so an empty list is never left for the caller to guess at.
-	BackendsReason string `json:"backendsReason,omitempty"`
-	// Wiring describes where ModelConfigs are created; absent when agent
-	// wiring is disabled.
-	Wiring *service.WiringInfo `json:"wiring,omitempty"`
-}
-
 // NewMCPServer builds an MCP server exposing the same operations as the REST
 // API as tools. Results are JSON text with the same shapes as the REST bodies.
 // build is what get_info and the MCP server identity report as the version.
 func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *mcpserver.MCPServer {
-	t := &tools{svc: svc, build: build, policy: toolpolicy.Options{MaxResultBytes: 128 * 1024}}
-	for _, option := range opts {
-		option(t)
-	}
+	o := newOperations(svc, build, opts...)
 	s := mcpserver.NewMCPServer("model-manager", build.Version, append(tracingOptions(),
-		policymcpgo.New(t.policy),
+		policymcpgo.New(o.policy),
+		mcpserver.WithInputSchemaValidation(),
+		mcpserver.WithOutputSchemaValidation(),
 		brandmcpgo.WithGiantSwarmIcon(),
 		mcpserver.WithToolCapabilities(false),
 		mcpserver.WithInstructions("Manage the models one or several serving backends (ollama, kserve, lemonade, lmstudio) hold: list downloaded and loaded models, pull with progress, load/unload, delete, and wire models into kagent ModelConfigs so agents can use them. Backends are registered at runtime with add_backend (remove_backend drops one); an installation may run none yet: list_backends and get_info then answer an empty list with backendsReason saying that no backend is registered and how to register one. Call list_backends first to learn which backends this installation runs and which capabilities each supports; every model carries its backend, and every tool takes an optional backend argument — required when the same model reference exists on several backends (the tool then answers conflict). On kserve also use list_presets, search_models, check_fit and list_nodes before pulling or loading."),
 	)...)
-	t.registerBackendTools(s)
+	o.registerBackendTools(s)
 
-	s.AddTool(mcp.NewTool(ToolGetInfo,
+	addTool(s, mcp.NewTool(ToolGetInfo,
+		mcp.WithInputSchema[GetInfoInput](),
+		mcp.WithOutputSchema[Info](),
 		tooldescmcpgo.Describe("Report this server's build, its tool names, the configured backends and, with agent wiring on, where ModelConfigs go.", ""),
 		readOnly(),
 		mcp.WithOpenWorldHintAnnotation(false),
-	), t.getInfo)
+	), o.getInfo)
 
-	s.AddTool(mcp.NewTool(ToolGetBackend,
+	addTool(s, mcp.NewTool(ToolGetBackend,
+		mcp.WithInputSchema[GetBackendInput](),
+		mcp.WithOutputSchema[service.BackendResponse](),
 		tooldescmcpgo.Describe("Report one serving backend (default: the first configured): health, version, load semantics and capability flags.",
 			"Clients must honor the capability flags."),
-		backendArg("to describe"),
 		readOnly(),
-	), t.getBackend)
+	), o.getBackend)
 
-	s.AddTool(mcp.NewTool(ToolListBackends,
+	addTool(s, mcp.NewTool(ToolListBackends,
+		mcp.WithInputSchema[ListBackendsInput](),
+		mcp.WithOutputSchema[ListBackendsOutput](),
 		tooldescmcpgo.Describe("List the serving backends this model-manager runs, in order (the first is the default), with health and capabilities.",
 			"Call it first: most tools take an optional backend. An empty list comes with backendsReason: no backend is registered and how to register one. "+
 				"A ModelConfig labelled with a backend not listed is left over from one that went."),
 		readOnly(),
-	), t.listBackends)
+	), o.listBackends)
 
-	s.AddTool(mcp.NewTool(ToolListModels,
+	addTool(s, mcp.NewTool(ToolListModels,
+		mcp.WithInputSchema[ListModelsInput](),
+		mcp.WithOutputSchema[ListModelsOutput](),
 		tooldescmcpgo.Describe("List downloaded models with backend, size, family and parameters, whether each is loaded, and its kagent ModelConfig.",
 			"Without backend every backend is listed; one that fails to answer is reported under errors while the others' models are returned. "+inventoryEffects),
-		backendArg("to list"),
 		inventoryOperation(),
-	), t.listModels)
+	), o.listModels)
 
-	s.AddTool(mcp.NewTool(ToolGetModel,
+	addTool(s, mcp.NewTool(ToolGetModel,
+		mcp.WithInputSchema[GetModelInput](),
+		mcp.WithOutputSchema[service.ModelView](),
 		tooldescmcpgo.Describe("Get one downloaded model with its loaded state and kagent ModelConfig.", inventoryEffects),
-		mcp.WithString(argModel, mcp.Required(), mcp.Description("Model reference, e.g. smollm2:135m or hf.co/org/repo:Q4_K_M")),
-		backendArg("holding the model; else resolved across backends (conflict when several hold it)"),
 		inventoryOperation(),
-	), t.getModel)
+	), o.getModel)
 
-	s.AddTool(mcp.NewTool(ToolListLoadedModels,
+	addTool(s, mcp.NewTool(ToolListLoadedModels,
+		mcp.WithInputSchema[ListLoadedModelsInput](),
+		mcp.WithOutputSchema[ListLoadedModelsOutput](),
 		tooldescmcpgo.Describe("List the models loaded or serving now, with memory use and expiry; on kserve phase, steps, API interfaces and endpoint.",
 			"On kserve, a managed served model without a ModelConfig is wired as you (wiring.reason \"wired on read\"). "+
 				"A Ready kserve model carries runtime and interfaces, the APIs its server registered ([] with interfacesReason when unreadable); "+
 				"on the platform's LLM endpoint publicName is the model name clients send there. "+
 				"gitops names the Flux object applying a serving object from git: change it there. "+inventoryEffects),
-		backendArg("to list"),
 		inventoryOperation(),
-	), t.listLoaded)
+	), o.listLoadedModels)
 
 	s.AddTool(mcp.NewTool(ToolPullModel,
 		tooldescmcpgo.Describe("Download a model onto a backend: start a pull job and return at once; poll get_job for progress.",
@@ -285,7 +268,7 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 		mcp.WithOpenWorldHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(false),
 		mcp.WithIdempotentHintAnnotation(false),
-	), t.pull)
+	), o.pull)
 
 	s.AddTool(mcp.NewTool(ToolLoadModel,
 		tooldescmcpgo.Describe("Load a model into memory, or on kserve serve it from a preset after a fit check; auto-wire writes its ModelConfig.",
@@ -306,48 +289,45 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 		mcp.WithOpenWorldHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(false),
 		mcp.WithIdempotentHintAnnotation(true),
-	), t.load)
+	), o.load)
 
-	s.AddTool(mcp.NewTool(ToolListPresets,
+	addTool(s, mcp.NewTool(ToolListPresets,
+		mcp.WithInputSchema[ListPresetsInput](),
+		mcp.WithOutputSchema[ListPresetsOutput](),
 		tooldescmcpgo.Describe("List the kserve serving presets, the only way to serve a model there: model, runtime, GPUs and memory requirements.",
 			"A preset states no API interfaces; list_loaded_models reads them from the running server. "+
 				"kserve: unavailable, naming the backend and what it waits on, while it publishes no preset and its llm-d control plane is not ready."),
-		backendArg("to list presets of"),
 		readOnly(),
-	), t.listPresets)
+	), o.listPresets)
 
-	s.AddTool(mcp.NewTool(ToolSearchModels,
+	addTool(s, mcp.NewTool(ToolSearchModels,
+		mcp.WithInputSchema[SearchModelsInput](),
+		mcp.WithOutputSchema[SearchModelsOutput](),
 		tooldescmcpgo.Describe("Search the model hub (kserve: Hugging Face Hub) by free text; each hit with gated and private flags and its presets.",
 			"Run check_fit before pulling."),
-		mcp.WithString(argQuery, mcp.Required(), mcp.Description("Search text")),
-		backendArg("whose hub to search"),
-		mcp.WithNumber(argLimit, mcp.Description(fmt.Sprintf("Maximum results (default %d, max %d)", backend.SearchLimitDefault, backend.SearchLimitMax))),
 		readOnly(),
-	), t.search)
+	), o.searchModels)
 
-	s.AddTool(mcp.NewTool(ToolCheckFit,
+	addTool(s, mcp.NewTool(ToolCheckFit,
+		mcp.WithInputSchema[CheckFitInput](),
+		mcp.WithOutputSchema[backend.FitResult](),
 		tooldescmcpgo.Describe("Check whether a model or serving preset fits a kserve node before pulling or loading: the verdict load_model reaches.",
 			"Sizes hub weights (OCI presets from the image), adds serving overhead and vLLM's KV cache at --max-model-len, "+
 				"and compares with the node's free budget less what served models reserve. "+
 				"fits covers the checks made: skippedChecks names those it could not make, reason any estimate. "+
 				"A GPU pool with no ready node is judged on its instance shapes (unverified without them). Says whether the model is cached there and needs a hub token. "+inventoryEffects),
-		mcp.WithString(argModel, mcp.Description("Hugging Face repository owner/name (required unless preset is given)")),
-		backendArg("to check on; required when several backends offer fit checks"),
-		mcp.WithString(argPreset, mcp.Description("Serving preset (overhead, model id)")),
-		mcp.WithString(argNode, mcp.Description("Node to check against; default: the best eligible node")),
-		mcp.WithString(argPlacement, mcp.Enum(backend.PlacementCopies, backend.PlacementSplit), mcp.Description("kserve: copies (default; each holds the whole model) or split across one fast link's nodes (each its share); the answer recommends one")),
-		mcp.WithArray(argNodes, mcp.WithStringItems(), mcp.Description("kserve: split, the nodes to split across (default: the first fast link hosting the model); copies, one copy on each, fitting when every copy does")),
 		inventoryOperation(),
-	), t.checkFit)
+	), o.checkFit)
 
-	s.AddTool(mcp.NewTool(ToolListNodes,
+	addTool(s, mcp.NewTool(ToolListNodes,
+		mcp.WithInputSchema[ListNodesInput](),
+		mcp.WithOutputSchema[ListNodesOutput](),
 		tooldescmcpgo.Describe("List the nodes a backend serves on, with memory budget, what loaded models reserve and the download cache each holds.",
 			"kserve: accelerator nodes only; eligible and eligibilityReason say whether a model can be served there, and load_model, pull_model and check_fit refuse an ineligible node with that reason. "+
 				"modelImageEligible says the same for a preset served from an OCI model image. "+
 				"ollama and lemonade: the proxied host, always eligible. lmstudio answers unsupported: LM Studio exposes no host hardware. "+inventoryEffects),
-		backendArg("to list nodes of"),
 		inventoryOperation(),
-	), t.listNodes)
+	), o.listNodes)
 
 	s.AddTool(mcp.NewTool(ToolUnloadModel,
 		tooldescmcpgo.Describe("Unload a model from memory, or on kserve stop serving it and unwire its ModelConfig; the download stays.",
@@ -361,7 +341,7 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 		mcp.WithOpenWorldHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(true),
 		mcp.WithIdempotentHintAnnotation(true),
-	), t.unload)
+	), o.unload)
 
 	s.AddTool(mcp.NewTool(ToolDeleteModel,
 		tooldescmcpgo.Describe("Delete a downloaded model and, by default, its kagent ModelConfig.",
@@ -375,7 +355,7 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 		mcp.WithOpenWorldHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(true),
 		mcp.WithIdempotentHintAnnotation(true),
-	), t.deleteModel)
+	), o.deleteModel)
 
 	s.AddTool(mcp.NewTool(ToolWireModel,
 		tooldescmcpgo.Describe("Create or refresh the kagent ModelConfig for a downloaded model so agents can use it.",
@@ -393,7 +373,7 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 		mcp.WithOpenWorldHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(true),
 		mcp.WithIdempotentHintAnnotation(true),
-	), t.wire)
+	), o.wire)
 
 	s.AddTool(mcp.NewTool(ToolUnwireModel,
 		tooldescmcpgo.Describe("Delete the kagent ModelConfig model-manager created for a model, and its placeholder Secret; the model stays.",
@@ -407,20 +387,22 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 		mcp.WithOpenWorldHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(true),
 		mcp.WithIdempotentHintAnnotation(true),
-	), t.unwire)
+	), o.unwire)
 
-	s.AddTool(mcp.NewTool(ToolListJobs,
+	addTool(s, mcp.NewTool(ToolListJobs,
+		mcp.WithInputSchema[ListJobsInput](),
+		mcp.WithOutputSchema[ListJobsOutput](),
 		tooldescmcpgo.Describe("List your pull and load tasks, newest first, with backend, phase and progress.",
 			"Tasks are bound to the validated user, client and actor. Kubernetes tasks require current access to their backing resource."),
-		backendArg("to list jobs of"),
 		readOnly(),
-	), t.listJobs)
+	), o.listJobs)
 
-	s.AddTool(mcp.NewTool(ToolGetJob,
+	addTool(s, mcp.NewTool(ToolGetJob,
+		mcp.WithInputSchema[GetJobInput](),
+		mcp.WithOutputSchema[jobs.Job](),
 		tooldescmcpgo.Describe("Get one of your tasks: backend, phase, progress, error, and the ModelConfig created on success.", "Other callers' task IDs return not_found; Kubernetes resource access is checked on every request."),
-		mcp.WithString(argJobID, mcp.Required(), mcp.Description("Job id from pull_model")),
 		readOnly(),
-	), t.getJob)
+	), o.getJob)
 
 	s.AddTool(mcp.NewTool(ToolCancelJob,
 		tooldescmcpgo.Describe("Cancel your pull or load task; a KServe download or serving resource continues independently.", "KServe cancellation stops this task's tracking and follow-up wiring. Stop shared Kubernetes work through its resource API with the required RBAC permissions; unload_model stops serving."),
@@ -430,7 +412,7 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 		mcp.WithOpenWorldHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(true),
 		mcp.WithIdempotentHintAnnotation(true),
-	), t.cancelJob)
+	), o.cancelJob)
 
 	s.AddTool(mcp.NewTool(ToolStopDownload,
 		tooldescmcpgo.Describe("Stop a running kserve download for everyone: delete its download Job as you.",
@@ -447,86 +429,12 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 		mcp.WithOpenWorldHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(true),
 		mcp.WithIdempotentHintAnnotation(false),
-	), t.stopDownload)
+	), o.stopDownload)
 
 	return s
 }
 
-type tools struct {
-	policy toolpolicy.Options
-	svc    *service.Service
-	build  buildinfo.Info
-	store  *registry.Store // nil: no Kubernetes access, registration tools refuse
-}
-
-// WithToolPolicy supplies resolved tool limits, audit identity and telemetry.
-func WithToolPolicy(options toolpolicy.Options) Option {
-	return func(target *tools) { target.policy = options }
-}
-
-func (t *tools) getInfo(_ context.Context, _ mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	info := Info{Version: t.build.Version, Commit: t.build.Commit, Built: t.build.Date, Tools: ToolNames(), Backends: t.svc.Names(), Wiring: t.svc.Wiring()}
-	if len(info.Backends) == 0 {
-		info.Backends = []backend.Name{}
-		info.BackendsReason = t.svc.NoBackendReason()
-	}
-	return jsonResult(info)
-}
-
-// withErrorsResult adds the per-backend failures of an aggregate read.
-func withErrorsResult(body map[string]any, errs service.Errors) (*mcp.CallToolResult, error) {
-	return jsonResult(withErrors(body, errs))
-}
-
-func (t *tools) getBackend(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	resp, err := t.svc.Backend(ctx, req.GetString(argBackend, ""))
-	if err != nil {
-		return errResult(ctx, err), nil
-	}
-	return jsonResult(resp)
-}
-
-func (t *tools) listBackends(ctx context.Context, _ mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	backends, invalid := t.svc.Backends(ctx)
-	out := backendsBody(t.svc, backends)
-	if len(invalid) > 0 {
-		for i := range invalid {
-			invalid[i].Error = "backend document is invalid"
-		}
-		out["invalid"] = invalid
-	}
-	return jsonResult(out)
-}
-
-func (t *tools) listModels(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	models, errs, err := t.svc.ListModels(ctx, req.GetString(argBackend, ""))
-	if err != nil {
-		return errResult(ctx, err), nil
-	}
-	return withErrorsResult(map[string]any{"models": models}, errs)
-}
-
-func (t *tools) getModel(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	name, err := requiredString(req, argModel)
-	if err != nil {
-		return errResult(ctx, err), nil
-	}
-	m, err := t.svc.GetModel(ctx, req.GetString(argBackend, ""), name)
-	if err != nil {
-		return errResult(ctx, err), nil
-	}
-	return jsonResult(m)
-}
-
-func (t *tools) listLoaded(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	loaded, errs, err := t.svc.ListLoaded(ctx, req.GetString(argBackend, ""))
-	if err != nil {
-		return errResult(ctx, err), nil
-	}
-	return withErrorsResult(map[string]any{keyLoaded: loaded}, errs)
-}
-
-func (t *tools) pull(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (o *operations) pull(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	name, err := requiredString(req, argModel)
 	if err != nil {
 		return errResult(ctx, err), nil
@@ -542,17 +450,17 @@ func (t *tools) pull(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToo
 	}
 	opts := service.PullOptions{Backend: req.GetString(argBackend, ""), Model: name, Wire: wire, Preset: req.GetString(argPreset, ""), Node: req.GetString(argNode, "")}
 	if req.GetBool(argDryRun, false) {
-		plan, err := t.svc.PlanPull(ctx, opts)
+		plan, err := o.svc.PlanPull(ctx, opts)
 		return planResult(ctx, plan, err)
 	}
-	job, created, err := t.svc.Pull(ctx, opts)
+	job, created, err := o.svc.Pull(ctx, opts)
 	if err != nil {
 		return errResult(ctx, err), nil
 	}
 	return jsonResult(map[string]any{keyJob: job, "created": created})
 }
 
-func (t *tools) load(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (o *operations) load(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	name := req.GetString(argModel, "")
 	preset := req.GetString(argPreset, "")
 	if name == "" && preset == "" {
@@ -564,56 +472,20 @@ func (t *tools) load(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToo
 	case err != nil:
 		return errResult(ctx, err), nil
 	case mode == ModeCommit:
-		plan, err := t.svc.CommitLoad(ctx, opts, commitTarget(req), req.GetBool(argDryRun, false))
+		plan, err := o.svc.CommitLoad(ctx, opts, commitTarget(req), req.GetBool(argDryRun, false))
 		return commitPlanResult(ctx, plan, err, req.GetBool(argDryRun, false))
 	case req.GetBool(argDryRun, false):
-		plan, err := t.svc.PlanLoad(ctx, opts)
+		plan, err := o.svc.PlanLoad(ctx, opts)
 		return planResult(ctx, plan, err)
 	}
-	m, err := t.svc.Load(ctx, opts)
+	m, err := o.svc.Load(ctx, opts)
 	if err != nil {
 		return errResult(ctx, err), nil
 	}
 	return jsonResult(m)
 }
 
-func (t *tools) listPresets(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	presets, errs, err := t.svc.Presets(ctx, req.GetString(argBackend, ""))
-	if err != nil {
-		return errResult(ctx, err), nil
-	}
-	return withErrorsResult(map[string]any{"presets": presets}, errs)
-}
-
-func (t *tools) search(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	query, err := requiredString(req, argQuery)
-	if err != nil {
-		return errResult(ctx, err), nil
-	}
-	hits, errs, err := t.svc.Search(ctx, req.GetString(argBackend, ""), query, req.GetInt(argLimit, 0))
-	if err != nil {
-		return errResult(ctx, err), nil
-	}
-	return withErrorsResult(map[string]any{"query": query, "results": hits}, errs)
-}
-
-func (t *tools) checkFit(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	res, err := t.svc.FitCheck(ctx, req.GetString(argBackend, ""), backend.FitRequest{Model: req.GetString(argModel, ""), Preset: req.GetString(argPreset, ""), Node: req.GetString(argNode, ""), Placement: req.GetString(argPlacement, ""), Nodes: req.GetStringSlice(argNodes, nil)})
-	if err != nil {
-		return errResult(ctx, err), nil
-	}
-	return jsonResult(res)
-}
-
-func (t *tools) listNodes(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	nodes, errs, err := t.svc.Nodes(ctx, req.GetString(argBackend, ""))
-	if err != nil {
-		return errResult(ctx, err), nil
-	}
-	return withErrorsResult(map[string]any{"nodes": nodes}, errs)
-}
-
-func (t *tools) unload(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (o *operations) unload(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	name, err := requiredString(req, argModel)
 	if err != nil {
 		return errResult(ctx, err), nil
@@ -623,13 +495,13 @@ func (t *tools) unload(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallT
 	case err != nil:
 		return errResult(ctx, err), nil
 	case mode == ModeCommit:
-		plan, err := t.svc.CommitUnload(ctx, req.GetString(argBackend, ""), name, commitTarget(req), req.GetBool(argDryRun, false))
+		plan, err := o.svc.CommitUnload(ctx, req.GetString(argBackend, ""), name, commitTarget(req), req.GetBool(argDryRun, false))
 		return commitPlanResult(ctx, plan, err, req.GetBool(argDryRun, false))
 	case req.GetBool(argDryRun, false):
-		plan, err := t.svc.PlanUnload(ctx, req.GetString(argBackend, ""), name)
+		plan, err := o.svc.PlanUnload(ctx, req.GetString(argBackend, ""), name)
 		return planResult(ctx, plan, err)
 	}
-	view, err := t.svc.Unload(ctx, req.GetString(argBackend, ""), name)
+	view, err := o.svc.Unload(ctx, req.GetString(argBackend, ""), name)
 	if err != nil {
 		return errResult(ctx, err), nil
 	}
@@ -652,7 +524,7 @@ func (t *tools) unload(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallT
 	return jsonResult(out)
 }
 
-func (t *tools) deleteModel(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (o *operations) deleteModel(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	name, err := requiredString(req, argModel)
 	if err != nil {
 		return errResult(ctx, err), nil
@@ -662,17 +534,17 @@ func (t *tools) deleteModel(ctx context.Context, req mcp.CallToolRequest) (*mcp.
 		return errResult(ctx, err), nil
 	}
 	if req.GetBool(argDryRun, false) {
-		plan, err := t.svc.PlanDelete(ctx, req.GetString(argBackend, ""), name, unwire)
+		plan, err := o.svc.PlanDelete(ctx, req.GetString(argBackend, ""), name, unwire)
 		return planResult(ctx, plan, err)
 	}
-	b, err := t.svc.Delete(ctx, req.GetString(argBackend, ""), name, unwire)
+	b, err := o.svc.Delete(ctx, req.GetString(argBackend, ""), name, unwire)
 	if err != nil {
 		return errResult(ctx, err), nil
 	}
 	return jsonResult(map[string]any{argBackend: b, argModel: name, "deleted": true, "unwired": unwire})
 }
 
-func (t *tools) wire(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (o *operations) wire(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	name, err := requiredString(req, argModel)
 	if err != nil {
 		return errResult(ctx, err), nil
@@ -687,27 +559,27 @@ func (t *tools) wire(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToo
 		return errResult(ctx, err), nil
 	}
 	if mode == ModeCommit {
-		view, err := t.svc.CommitWire(ctx, req.GetString(argBackend, ""), name, opts, commitTarget(req), req.GetBool(argDryRun, false))
+		view, err := o.svc.CommitWire(ctx, req.GetString(argBackend, ""), name, opts, commitTarget(req), req.GetBool(argDryRun, false))
 		if err != nil {
 			return errResult(ctx, err), nil
 		}
 		return jsonResult(commitView(view, req.GetBool(argDryRun, false)))
 	}
 	if req.GetBool(argDryRun, false) {
-		plan, err := t.svc.PlanWire(ctx, req.GetString(argBackend, ""), name, opts)
+		plan, err := o.svc.PlanWire(ctx, req.GetString(argBackend, ""), name, opts)
 		if err != nil {
 			return errResult(ctx, err), nil
 		}
 		return jsonResult(dryRunView(plan))
 	}
-	ref, err := t.svc.Wire(ctx, req.GetString(argBackend, ""), name, opts)
+	ref, err := o.svc.Wire(ctx, req.GetString(argBackend, ""), name, opts)
 	if err != nil {
 		return errResult(ctx, err), nil
 	}
 	return jsonResult(map[string]any{argBackend: ref.Backend, argModel: name, "modelConfig": ref})
 }
 
-func (t *tools) unwire(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (o *operations) unwire(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	name, err := requiredString(req, argModel)
 	if err != nil {
 		return errResult(ctx, err), nil
@@ -717,20 +589,20 @@ func (t *tools) unwire(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallT
 		return errResult(ctx, err), nil
 	}
 	if mode == ModeCommit {
-		view, err := t.svc.CommitUnwire(ctx, req.GetString(argBackend, ""), name, commitTarget(req), req.GetBool(argDryRun, false))
+		view, err := o.svc.CommitUnwire(ctx, req.GetString(argBackend, ""), name, commitTarget(req), req.GetBool(argDryRun, false))
 		if err != nil {
 			return errResult(ctx, err), nil
 		}
 		return jsonResult(commitView(view, req.GetBool(argDryRun, false)))
 	}
 	if req.GetBool(argDryRun, false) {
-		plan, err := t.svc.PlanUnwire(ctx, req.GetString(argBackend, ""), name)
+		plan, err := o.svc.PlanUnwire(ctx, req.GetString(argBackend, ""), name)
 		if err != nil {
 			return errResult(ctx, err), nil
 		}
 		return jsonResult(dryRunView(plan))
 	}
-	u, err := t.svc.Unwire(ctx, req.GetString(argBackend, ""), name)
+	u, err := o.svc.Unwire(ctx, req.GetString(argBackend, ""), name)
 	if err != nil {
 		return errResult(ctx, err), nil
 	}
@@ -748,51 +620,31 @@ func unwiredView(model string, u *service.Unwired) map[string]any {
 	return out
 }
 
-func (t *tools) listJobs(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	list, err := t.svc.Jobs(ctx, req.GetString(argBackend, ""))
-	if err != nil {
-		return errResult(ctx, err), nil
-	}
-	return jsonResult(map[string]any{"jobs": list})
-}
-
-func (t *tools) getJob(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	id, err := requiredString(req, argJobID)
-	if err != nil {
-		return errResult(ctx, err), nil
-	}
-	job, err := t.svc.Job(ctx, id)
-	if err != nil {
-		return errResult(ctx, err), nil
-	}
-	return jsonResult(job)
-}
-
-func (t *tools) cancelJob(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (o *operations) cancelJob(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	id, err := requiredString(req, argJobID)
 	if err != nil {
 		return errResult(ctx, err), nil
 	}
 	if req.GetBool(argDryRun, false) {
-		job, err := t.svc.PlanCancel(ctx, id)
+		job, err := o.svc.PlanCancel(ctx, id)
 		if err != nil {
 			return errResult(ctx, err), nil
 		}
 		return jsonResult(map[string]any{argDryRun: true, keyJob: job})
 	}
-	job, err := t.svc.CancelJob(ctx, id)
+	job, err := o.svc.CancelJob(ctx, id)
 	if err != nil {
 		return errResult(ctx, err), nil
 	}
 	return jsonResult(job)
 }
 
-func (t *tools) stopDownload(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (o *operations) stopDownload(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	model, err := requiredString(req, argModel)
 	if err != nil {
 		return errResult(ctx, err), nil
 	}
-	b, stopped, err := t.svc.StopDownload(ctx, req.GetString(argBackend, ""), backend.StopDownloadRequest{
+	b, stopped, err := o.svc.StopDownload(ctx, req.GetString(argBackend, ""), backend.StopDownloadRequest{
 		Ref:    model,
 		Preset: req.GetString(argPreset, ""),
 		Node:   req.GetString(argNode, ""),
@@ -904,6 +756,21 @@ func requiredString(req mcp.CallToolRequest, name string) (string, error) {
 		return "", fmt.Errorf("%w: %w", backend.ErrInvalid, err)
 	}
 	return value, nil
+}
+
+// addTool registers an operation as a typed tool: mcp-go binds the arguments
+// to I, which its input schema validation has checked. A refusal answers
+// errResult, so the tool keeps its code and structured error content, and a
+// result is O as structured content with its compact JSON as the text copy:
+// the result size limit counts both.
+func addTool[I, O any](s *mcpserver.MCPServer, tool mcp.Tool, run func(context.Context, I) (*O, error)) {
+	s.AddTool(tool, mcp.NewTypedToolHandler(func(ctx context.Context, _ mcp.CallToolRequest, in I) (*mcp.CallToolResult, error) {
+		out, err := run(ctx, in)
+		if err != nil {
+			return errResult(ctx, err), nil
+		}
+		return mcp.NewToolResultStructuredOnly(out), nil
+	}))
 }
 
 func jsonResult(v any) (*mcp.CallToolResult, error) {

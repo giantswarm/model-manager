@@ -16,6 +16,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/giantswarm/model-manager/internal/backend"
+	"github.com/giantswarm/model-manager/internal/buildinfo"
 	"github.com/giantswarm/model-manager/internal/gitops"
 	"github.com/giantswarm/model-manager/internal/idtoken"
 	"github.com/giantswarm/model-manager/internal/jobs"
@@ -61,7 +62,7 @@ func TestTransportsAnswerTheSameCode(t *testing.T) {
 			require.Equal(t, test.code, detail.Code)
 
 			recorder := httptest.NewRecorder()
-			NewREST(nil, slog.New(slog.DiscardHandler)).writeError(recorder, request, test.err)
+			NewREST(nil, buildinfo.Info{}, slog.New(slog.DiscardHandler)).writeError(recorder, request, test.err)
 			require.Equal(t, test.status, recorder.Code)
 			var body errorBody
 			require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &body))
@@ -82,7 +83,7 @@ func TestServiceAccountRejectionIsABackendError(t *testing.T) {
 	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/models", nil)
 
 	recorder := httptest.NewRecorder()
-	NewREST(nil, slog.New(slog.DiscardHandler)).writeError(recorder, request, rejected)
+	NewREST(nil, buildinfo.Info{}, slog.New(slog.DiscardHandler)).writeError(recorder, request, rejected)
 	require.Equal(t, http.StatusBadGateway, recorder.Code)
 	var body errorBody
 	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &body))

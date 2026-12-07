@@ -28,10 +28,11 @@ func callTool(t *testing.T, srv interface {
 	HandleMessage(ctx context.Context, message json.RawMessage) mcp.JSONRPCMessage
 }, name string, args map[string]any) (string, bool) {
 	t.Helper()
-	req := map[string]any{
-		"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-		"params": map[string]any{"name": name, "arguments": args},
+	params := map[string]any{"name": name}
+	if args != nil {
+		params["arguments"] = args
 	}
+	req := map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params}
 	raw, err := json.Marshal(req)
 	require.NoError(t, err)
 	resp := srv.HandleMessage(context.Background(), raw)
@@ -223,7 +224,7 @@ func TestARefusedCommitNamesThePullRequestsItOpened(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			recorder := httptest.NewRecorder()
-			NewREST(nil, slog.New(slog.DiscardHandler)).writeError(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/models", nil), tc.err)
+			NewREST(nil, buildinfo.Info{}, slog.New(slog.DiscardHandler)).writeError(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/models", nil), tc.err)
 			require.Equal(t, tc.status, recorder.Code)
 			var body errorBody
 			require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &body))
@@ -255,7 +256,7 @@ func TestRESTErrorStatus(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			recorder := httptest.NewRecorder()
-			NewREST(nil, slog.New(slog.DiscardHandler)).writeError(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/models", nil), tc.err)
+			NewREST(nil, buildinfo.Info{}, slog.New(slog.DiscardHandler)).writeError(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/models", nil), tc.err)
 			require.Equal(t, tc.status, recorder.Code)
 			var body errorBody
 			require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &body))

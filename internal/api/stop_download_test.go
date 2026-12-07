@@ -46,7 +46,7 @@ func stoppingService(t *testing.T) (*stoppingBackend, *service.Service) {
 func TestStopDownloadREST(t *testing.T) {
 	sb, svc := stoppingService(t)
 	mux := http.NewServeMux()
-	NewREST(svc, nil).Register(mux)
+	NewREST(svc, buildinfo.Info{Version: "test"}, nil).Register(mux)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	f := &fixture{svc: svc, srv: srv}

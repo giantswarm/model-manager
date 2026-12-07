@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
+
+	"github.com/danielgtaylor/huma/v2"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
@@ -45,6 +48,20 @@ func classify(ctx context.Context, err error) (int, errorDetail) {
 func statusFor(err error) (int, string) {
 	if _, oversized := errors.AsType[*http.MaxBytesError](err); oversized {
 		return http.StatusRequestEntityTooLarge, "request_too_large"
+	}
+	if refused, ok := errors.AsType[*huma.ErrorModel](err); ok {
+		// huma answered before or after the operation, with the status it
+		// has written: a body over the bound, a body or parameter that is
+		// not JSON (400) or does not match its schema (422, an unknown
+		// member included), or a response it could not write.
+		switch {
+		case refused.Status == http.StatusRequestEntityTooLarge:
+			return refused.Status, "request_too_large"
+		case refused.Status >= 400 && refused.Status < 500:
+			return refused.Status, "invalid_request"
+		default:
+			return max(refused.Status, http.StatusInternalServerError), "backend_error"
+		}
 	}
 	switch {
 	case errors.Is(err, jobs.ErrIdentityRequired):
@@ -105,6 +122,9 @@ func isGrantRequired(err error) bool {
 }
 
 func publicErrorMessage(err error) string {
+	if refused, ok := errors.AsType[*huma.ErrorModel](err); ok && refused.Status < 500 {
+		return refusalMessage(refused)
+	}
 	if errors.Is(err, service.ErrAllBackendsFailed) {
 		return service.ErrAllBackendsFailed.Error()
 	}
@@ -117,3 +137,53 @@ func publicErrorMessage(err error) string {
 	}
 	return err.Error()
 }
+
+// refusalMessage is huma's refusal with the location and problem of each
+// error; openapi.Config has dropped the values the request carried.
+func refusalMessage(refused *huma.ErrorModel) string {
+	parts := make([]string, 0, len(refused.Errors))
+	for _, detail := range refused.Errors {
+		if detail == nil {
+			continue
+		}
+		if detail.Location == "" {
+			parts = append(parts, detail.Message)
+			continue
+		}
+		parts = append(parts, detail.Location+": "+detail.Message)
+	}
+	if len(parts) == 0 {
+		return refused.Detail
+	}
+	return refused.Detail + ": " + strings.Join(parts, "; ")
+}
+
+// problem is a REST error answer: RFC 9457 problem details whose error
+// member carries the code, message, apps and pull requests classify gives,
+// the same members as the MCP error.
+type problem struct {
+	Type   string `json:"type"`
+	Title  string `json:"title"`
+	Status int    `json:"status"`
+	Detail string `json:"detail,omitempty"`
+	// Errors locate what a refused request got wrong.
+	Errors []*huma.ErrorDetail `json:"errors,omitempty"`
+	Err    errorDetail         `json:"error"`
+}
+
+func newProblem(ctx context.Context, err error) *problem {
+	status, detail := classify(ctx, err)
+	p := &problem{Type: "about:blank", Title: http.StatusText(status), Status: status, Detail: detail.Message, Err: detail}
+	if refused, ok := errors.AsType[*huma.ErrorModel](err); ok && refused.Status < 500 {
+		p.Errors = refused.Errors
+	}
+	return p
+}
+
+func (p *problem) Error() string { return p.Detail }
+
+// GetStatus is the response status (huma.StatusError).
+func (p *problem) GetStatus() int { return p.Status }
+
+// ContentType is RFC 9457's media type (huma.ContentTypeFilter).
+func (p *problem) ContentType(string) string { return "application/problem+json" }

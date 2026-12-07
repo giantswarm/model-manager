@@ -155,41 +155,44 @@ Sizes hub weights (OCI presets from the image), adds serving overhead and vLLM's
 
 ```json
 {
+  "type": "object",
   "properties": {
-    "backend": {
-      "description": "Backend to check on; required when several backends offer fit checks, as list_backends names it; optional with one backend",
-      "type": "string"
-    },
     "model": {
-      "description": "Hugging Face repository owner/name (required unless preset is given)",
-      "type": "string"
+      "type": "string",
+      "description": "Hugging Face repository owner/name (required unless preset is given)"
+    },
+    "backend": {
+      "type": "string",
+      "description": "Backend to check on; required when several backends offer fit checks, as list_backends names it; optional with one backend"
+    },
+    "preset": {
+      "type": "string",
+      "description": "Serving preset (overhead, model id)"
     },
     "node": {
-      "description": "Node to check against; default: the best eligible node",
-      "type": "string"
-    },
-    "nodes": {
-      "description": "kserve: split, the nodes to split across (default: the first fast link hosting the model); copies, one copy on each, fitting when every copy does",
-      "items": {
-        "type": "string"
-      },
-      "type": "array"
+      "type": "string",
+      "description": "Node to check against; default: the best eligible node"
     },
     "placement": {
+      "type": "string",
       "description": "kserve: copies (default; each holds the whole model) or split across one fast link's nodes (each its share); the answer recommends one",
       "enum": [
         "copies",
         "split"
-      ],
-      "type": "string"
+      ]
     },
-    "preset": {
-      "description": "Serving preset (overhead, model id)",
-      "type": "string"
+    "nodes": {
+      "type": [
+        "null",
+        "array"
+      ],
+      "items": {
+        "type": "string"
+      },
+      "description": "kserve: split, the nodes to split across (default: the first fast link hosting the model); copies, one copy on each, fitting when every copy does"
     }
   },
-  "required": [],
-  "type": "object"
+  "additionalProperties": false
 }
 ```
 
@@ -246,14 +249,14 @@ Clients must honor the capability flags.
 
 ```json
 {
+  "type": "object",
   "properties": {
     "backend": {
-      "description": "Backend to describe, as list_backends names it; optional with one backend",
-      "type": "string"
+      "type": "string",
+      "description": "Backend to describe, as list_backends names it; optional with one backend"
     }
   },
-  "required": [],
-  "type": "object"
+  "additionalProperties": false
 }
 ```
 
@@ -265,9 +268,8 @@ Report this server's build, its tool names, the configured backends and, with ag
 
 ```json
 {
-  "properties": {},
-  "required": [],
-  "type": "object"
+  "type": "object",
+  "additionalProperties": false
 }
 ```
 
@@ -281,16 +283,17 @@ Other callers' task IDs return not_found; Kubernetes resource access is checked 
 
 ```json
 {
+  "type": "object",
   "properties": {
     "id": {
-      "description": "Job id from pull_model",
-      "type": "string"
+      "type": "string",
+      "description": "Job id from pull_model"
     }
   },
   "required": [
     "id"
   ],
-  "type": "object"
+  "additionalProperties": false
 }
 ```
 
@@ -304,20 +307,21 @@ KServe inventory may write Jobs and indexes.
 
 ```json
 {
+  "type": "object",
   "properties": {
-    "backend": {
-      "description": "Backend holding the model; else resolved across backends (conflict when several hold it), as list_backends names it; optional with one backend",
-      "type": "string"
-    },
     "model": {
-      "description": "Model reference, e.g. smollm2:135m or hf.co/org/repo:Q4_K_M",
-      "type": "string"
+      "type": "string",
+      "description": "Model reference, e.g. smollm2:135m or hf.co/org/repo:Q4_K_M"
+    },
+    "backend": {
+      "type": "string",
+      "description": "Backend holding the model; else resolved across backends (conflict when several hold it), as list_backends names it; optional with one backend"
     }
   },
   "required": [
     "model"
   ],
-  "type": "object"
+  "additionalProperties": false
 }
 ```
 
@@ -331,9 +335,8 @@ Call it first: most tools take an optional backend. An empty list comes with bac
 
 ```json
 {
-  "properties": {},
-  "required": [],
-  "type": "object"
+  "type": "object",
+  "additionalProperties": false
 }
 ```
 
@@ -347,14 +350,14 @@ Tasks are bound to the validated user, client and actor. Kubernetes tasks requir
 
 ```json
 {
+  "type": "object",
   "properties": {
     "backend": {
-      "description": "Backend to list jobs of, as list_backends names it; optional with one backend",
-      "type": "string"
+      "type": "string",
+      "description": "Backend to list jobs of, as list_backends names it; optional with one backend"
     }
   },
-  "required": [],
-  "type": "object"
+  "additionalProperties": false
 }
 ```
 
@@ -368,14 +371,14 @@ On kserve, a managed served model without a ModelConfig is wired as you (wiring.
 
 ```json
 {
+  "type": "object",
   "properties": {
     "backend": {
-      "description": "Backend to list, as list_backends names it; optional with one backend",
-      "type": "string"
+      "type": "string",
+      "description": "Backend to list, as list_backends names it; optional with one backend"
     }
   },
-  "required": [],
-  "type": "object"
+  "additionalProperties": false
 }
 ```
 
@@ -389,14 +392,14 @@ Without backend every backend is listed; one that fails to answer is reported un
 
 ```json
 {
+  "type": "object",
   "properties": {
     "backend": {
-      "description": "Backend to list, as list_backends names it; optional with one backend",
-      "type": "string"
+      "type": "string",
+      "description": "Backend to list, as list_backends names it; optional with one backend"
     }
   },
-  "required": [],
-  "type": "object"
+  "additionalProperties": false
 }
 ```
 
@@ -410,14 +413,14 @@ kserve: accelerator nodes only; eligible and eligibilityReason say whether a mod
 
 ```json
 {
+  "type": "object",
   "properties": {
     "backend": {
-      "description": "Backend to list nodes of, as list_backends names it; optional with one backend",
-      "type": "string"
+      "type": "string",
+      "description": "Backend to list nodes of, as list_backends names it; optional with one backend"
     }
   },
-  "required": [],
-  "type": "object"
+  "additionalProperties": false
 }
 ```
 
@@ -431,14 +434,14 @@ A preset states no API interfaces; list_loaded_models reads them from the runnin
 
 ```json
 {
+  "type": "object",
   "properties": {
     "backend": {
-      "description": "Backend to list presets of, as list_backends names it; optional with one backend",
-      "type": "string"
+      "type": "string",
+      "description": "Backend to list presets of, as list_backends names it; optional with one backend"
     }
   },
-  "required": [],
-  "type": "object"
+  "additionalProperties": false
 }
 ```
 
@@ -616,24 +619,25 @@ Run check_fit before pulling.
 
 ```json
 {
+  "type": "object",
   "properties": {
+    "query": {
+      "type": "string",
+      "description": "Search text"
+    },
     "backend": {
-      "description": "Backend whose hub to search, as list_backends names it; optional with one backend",
-      "type": "string"
+      "type": "string",
+      "description": "Backend whose hub to search, as list_backends names it; optional with one backend"
     },
     "limit": {
-      "description": "Maximum results (default 20, max 50)",
-      "type": "number"
-    },
-    "query": {
-      "description": "Search text",
-      "type": "string"
+      "type": "integer",
+      "description": "Maximum results (default 20, max 50)"
     }
   },
   "required": [
     "query"
   ],
-  "type": "object"
+  "additionalProperties": false
 }
 ```
 
