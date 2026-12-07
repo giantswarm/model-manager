@@ -9,17 +9,18 @@ renames each `Next` to its version.
 
 ## 2.0.0 - Shared chart values
 
-The chart uses helm-mcp-lib v0.4.1. Regenerate installation values before upgrading;
+The chart uses helm-mcp-lib v0.5.0. Regenerate installation values before upgrading;
 unknown and removed keys fail schema validation. agent-platform supplies the new
 layout and network rules for its managed releases.
 
 | Removed value | Replacement |
 |---|---|
 | `oauth.baseURL` | `oauth.authorizationServer.issuer` |
-| `oauth.provider` | `oauth.authorizationServer.upstream.type` |
-| `oauth.dex`, `oauth.google` | `oauth.authorizationServer.upstream`, including client and CA Secret references |
-| `oauth.existingSecret` | `oauth.authorizationServer.upstream.client.secretKeyRef` |
-| `oauth.trustedAudiences` | `oauth.resourceServer.trustedIssuers[].audiences`; the derived entry uses the login client and `global.identity.kubernetes.audiences` |
+| `oauth.authorizationServer.upstream`, the 1.x layout name | `oauth.authorizationServer.openIDProvider`, with the same keys |
+| `oauth.provider` | `oauth.authorizationServer.openIDProvider.type` |
+| `oauth.dex`, `oauth.google` | `oauth.authorizationServer.openIDProvider`, including client and CA Secret references |
+| `oauth.existingSecret` | `oauth.authorizationServer.openIDProvider.client.secretKeyRef` |
+| `oauth.trustedAudiences` | `oauth.resourceServer.trustedIssuers[].audiences`; the derived entry uses the client ID at the OpenID Provider and `global.identity.kubernetes.audiences` |
 | `oauth.sso` | `oauth.resourceServer.trustedIssuers`, including `allowPrivateIPJWKSHosts` |
 | `oauth.allowPublicClientRegistration` | `oauth.authorizationServer.dynamicClientRegistration`; client ID metadata documents remain enabled |
 | `oauth.downstream` | Kubernetes requests use the caller's credentials whenever `oauth.enabled` |

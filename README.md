@@ -1131,7 +1131,7 @@ traces: HTTP server spans, an `mcp.<method>` span per MCP request and a
 variables the chart renders from `observability.otel.*`).
 
 Shared values, probes, resources and network policies follow
-[helm-mcp-lib](https://github.com/giantswarm/helm-mcp-lib/tree/v0.4.1/docs).
+[helm-mcp-lib](https://github.com/giantswarm/helm-mcp-lib/tree/v0.5.0/docs).
 
 Upgrading: see [UPGRADE.md](UPGRADE.md) for what each release asks of an operator.
 

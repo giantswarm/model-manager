@@ -78,9 +78,9 @@ token is the subject token), an audience, and a client secret (existingSecret or
 {{- fail "github.tokenExchange.tokenEndpoint is set and github.enabled is false: set github.enabled to offer commit mode with the token exchange" -}}
 {{- end -}}
 {{- $oauth := include "helm-mcp-lib.oauth.values" . | fromJson -}}
-{{- $provider := $oauth.authorizationServer.upstream.type | default (dig "identity" "type" "" (.Values.global | default dict)) | default "dex" -}}
-{{- if not (and $oauth.enabled (eq $provider "dex")) -}}
-{{- fail "github.tokenExchange exchanges the person's Dex ID token: set oauth.enabled with the dex provider (oauth.authorizationServer.upstream.type)" -}}
+{{- $openIDProviderType := $oauth.authorizationServer.openIDProvider.type | default (dig "identity" "type" "" (.Values.global | default dict)) | default "dex" -}}
+{{- if not (and $oauth.enabled (eq $openIDProviderType "dex")) -}}
+{{- fail "github.tokenExchange exchanges the person's Dex ID token: set oauth.enabled with the dex provider (oauth.authorizationServer.openIDProvider.type)" -}}
 {{- end -}}
 {{- if not $tokenExchange.audience -}}
 {{- fail "github.tokenExchange.audience is required with github.tokenExchange.tokenEndpoint" -}}
