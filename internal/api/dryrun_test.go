@@ -82,9 +82,11 @@ func TestCommitModeRefusals(t *testing.T) {
 	assert.Contains(t, text, "unsupported: ")
 	assert.Contains(t, text, "github.enabled")
 
+	// The input schema refuses it before the tool runs (SEP-1303), naming
+	// the argument.
 	text, isErr = callTool(t, srv, ToolWireModel, map[string]any{"model": "qwen3:0.6b", "mode": "live"})
 	require.True(t, isErr)
-	assert.Contains(t, text, "invalid_request")
+	assert.Contains(t, text, "/mode")
 
 	text, _ = callTool(t, srv, ToolGetBackend, nil)
 	assert.Contains(t, text, `"commit": false`)

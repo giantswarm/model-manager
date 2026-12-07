@@ -37,7 +37,7 @@ func TestRESTAndMCPJobAuthorization(t *testing.T) {
 			driver.pullBlock = make(chan struct{})
 			svc := service.New([]backend.Backend{driver}, manager, nil, nil, service.Config{}, nil)
 			mux := http.NewServeMux()
-			NewREST(svc, nil).Register(mux)
+			NewREST(svc, buildinfo.Info{Version: "test"}, nil).Register(mux)
 			mux.Handle("/mcp", mcpserver.NewStreamableHTTPServer(NewMCPServer(svc, buildinfo.Info{Version: "test"}), mcpserver.WithStateLess(true)))
 			host := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 				user := &providers.UserInfo{Issuer: "https://issuer.example.test", ID: request.Header.Get("X-Test-Subject"), ClientID: "client", Email: request.Header.Get("X-Test-Email")}

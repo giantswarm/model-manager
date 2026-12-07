@@ -270,7 +270,7 @@ func newServingFixtureOf(t *testing.T, wrap func(*fakeServing) backend.Backend) 
 	fw := newFakeWirer()
 	svc := service.New([]backend.Backend{wrap(fb)}, jobs.NewManager(jobs.WithAnonymousAccess(true)), fw, &service.WiringInfo{Namespace: "kagent", APIVersion: wiring.DefaultAPIVersion}, service.Config{AutoWire: true, DefaultKeepAlive: "5m", ReconcileInterval: 5 * time.Millisecond}, nil)
 	mux := http.NewServeMux()
-	NewREST(svc, nil).Register(mux)
+	NewREST(svc, buildinfo.Info{Version: "test"}, nil).Register(mux)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return &servingFixture{backend: fb, wirer: fw, svc: svc, srv: srv}
@@ -318,10 +318,14 @@ func TestServingBackendCapabilitiesAndReads(t *testing.T) {
 	assert.Equal(t, "org/tiny", results[0].(map[string]any)["id"])
 	assert.Equal(t, "limit/7", results[1].(map[string]any)["id"], "limit is passed through")
 	status, body = f.do(t, http.MethodGet, Prefix+"/search", nil)
+	assert.Equal(t, http.StatusUnprocessableEntity, status)
+	assert.Equal(t, "invalid_request", body["error"].(map[string]any)["code"])
+	status, body = f.do(t, http.MethodGet, Prefix+"/search?q=x&limit=abc", nil)
+	assert.Equal(t, http.StatusUnprocessableEntity, status)
+	assert.Equal(t, "invalid_request", body["error"].(map[string]any)["code"])
+	status, body = f.do(t, http.MethodGet, Prefix+"/search?q=x&limit=-1", nil)
 	assert.Equal(t, http.StatusBadRequest, status)
 	assert.Equal(t, "invalid_request", body["error"].(map[string]any)["code"])
-	status, _ = f.do(t, http.MethodGet, Prefix+"/search?q=x&limit=abc", nil)
-	assert.Equal(t, http.StatusBadRequest, status)
 
 	status, body = f.do(t, http.MethodPost, Prefix+"/models/fit-check", map[string]any{"model": "org/tiny", "preset": "tiny"})
 	require.Equal(t, http.StatusOK, status)
@@ -502,7 +506,7 @@ func TestServingLoadWiresInTheCallAndUnloadUnwires(t *testing.T) {
 	assert.Equal(t, "OpenAI", result["provider"])
 	assert.Equal(t, 1, f.wirer.count(), "the job refreshed the ModelConfig the load wired; it did not create a second one")
 
-	status, body = f.do(t, http.MethodGet, Prefix+"/models/org/tiny", nil)
+	status, body = f.do(t, http.MethodGet, Prefix+"/models/org%2Ftiny", nil)
 	require.Equal(t, http.StatusOK, status)
 	assert.Equal(t, "Ready", body["running"].(map[string]any)["status"])
 	assert.Equal(t, "org-tiny", body["modelConfig"].(map[string]any)["name"])
@@ -523,7 +527,7 @@ func TestServingLoadWiresInTheCallAndUnloadUnwires(t *testing.T) {
 	status, _ = f.do(t, http.MethodPost, Prefix+"/models/unload", map[string]any{"model": "org/tiny"})
 	require.Equal(t, http.StatusOK, status)
 	assert.Zero(t, f.wirer.count(), "unload unwires on a serve-lifecycle backend")
-	status, body = f.do(t, http.MethodGet, Prefix+"/models/org/tiny", nil)
+	status, body = f.do(t, http.MethodGet, Prefix+"/models/org%2Ftiny", nil)
 	require.Equal(t, http.StatusOK, status)
 	assert.Equal(t, false, body["loaded"])
 	assert.Nil(t, body["modelConfig"])
@@ -539,7 +543,7 @@ func TestServingDeleteOfAServedModelKeepsItsModelConfig(t *testing.T) {
 	_, ok := f.wirer.get(backend.NameKServe, "org/tiny")
 	require.True(t, ok, "the load wired the model")
 
-	status, body = f.do(t, http.MethodDelete, Prefix+"/models/org/tiny", nil)
+	status, body = f.do(t, http.MethodDelete, Prefix+"/models/org%2Ftiny", nil)
 	require.Equal(t, http.StatusConflict, status, body)
 	assert.Contains(t, body["error"].(map[string]any)["message"], "unload it first")
 	_, ok = f.wirer.get(backend.NameKServe, "org/tiny")
@@ -552,7 +556,7 @@ func TestServingDeleteOfAServedModelKeepsItsModelConfig(t *testing.T) {
 
 	status, _ = f.do(t, http.MethodPost, Prefix+"/models/unload", map[string]any{"model": "org/tiny"})
 	require.Equal(t, http.StatusOK, status)
-	status, body = f.do(t, http.MethodDelete, Prefix+"/models/org/tiny", nil)
+	status, body = f.do(t, http.MethodDelete, Prefix+"/models/org%2Ftiny", nil)
 	require.Equal(t, http.StatusOK, status, body)
 	assert.Equal(t, true, body["deleted"])
 }
@@ -674,7 +678,7 @@ func TestServingRestartDuringColdStartLeavesAWiredModel(t *testing.T) {
 	// backend's objects, the ModelConfigs) with an empty job table.
 	restarted := service.New([]backend.Backend{f.backend}, jobs.NewManager(jobs.WithAnonymousAccess(true)), f.wirer, &service.WiringInfo{Namespace: "kagent"}, service.Config{AutoWire: true, CallerOnly: true}, nil)
 	mux := http.NewServeMux()
-	NewREST(restarted, nil).Register(mux)
+	NewREST(restarted, buildinfo.Info{Version: "test"}, nil).Register(mux)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	after := &fixture{srv: srv}
@@ -711,7 +715,7 @@ func TestServingRestartDuringColdStartLeavesAWiredModel(t *testing.T) {
 			f.waitJob(t, jm["id"].(string))
 		}
 	}
-	status, body = after.do(t, http.MethodGet, Prefix+"/models/org/tiny", nil)
+	status, body = after.do(t, http.MethodGet, Prefix+"/models/org%2Ftiny", nil)
 	require.Equal(t, http.StatusOK, status)
 	assert.Equal(t, "Ready", body["running"].(map[string]any)["status"])
 	assert.Equal(t, "org-tiny", body["modelConfig"].(map[string]any)["name"])
@@ -854,7 +858,7 @@ func TestServingDedupesPortalWiredModelConfigs(t *testing.T) {
 	assert.Zero(t, f.wirer.count(), "no duplicate ModelConfig was created")
 
 	// The model view shows the portal's ModelConfig through the endpoint join.
-	status, body = f.do(t, http.MethodGet, Prefix+"/models/org/tiny", nil)
+	status, body = f.do(t, http.MethodGet, Prefix+"/models/org%2Ftiny", nil)
 	require.Equal(t, http.StatusOK, status)
 	mc := body["modelConfig"].(map[string]any)
 	assert.Equal(t, "org-tiny", mc["name"])
@@ -920,7 +924,7 @@ func TestServingUnloadAnswersWithinDeadlineWithASlowInventory(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, status, body)
 	// The reads that need the inventory still wait for it: the deadline is
 	// theirs to spend.
-	_, err = client.Get(f.srv.URL + Prefix + "/models/org/tiny")
+	_, err = client.Get(f.srv.URL + Prefix + "/models/org%2Ftiny")
 	assert.Error(t, err, "an inventory read waits for the scan")
 }
 
