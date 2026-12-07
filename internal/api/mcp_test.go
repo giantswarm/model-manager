@@ -190,7 +190,7 @@ func TestNewMCPServer_AdvertisesTheGiantSwarmIcon(t *testing.T) {
 }
 
 func TestErrResultNamesTheMissingGrant(t *testing.T) {
-	res := errResult(fmt.Errorf("wire: %w", &gitops.ErrGrantRequired{App: "github", Reason: "grant it"}))
+	res := errResult(t.Context(), fmt.Errorf("wire: %w", &gitops.ErrGrantRequired{App: "github", Reason: "grant it"}))
 	require.True(t, res.IsError)
 	require.Len(t, res.Content, 2)
 	require.Equal(t, "grant_required: grant it", res.Content[0].(mcp.TextContent).Text)
@@ -223,14 +223,14 @@ func TestARefusedCommitNamesThePullRequestsItOpened(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			recorder := httptest.NewRecorder()
-			NewREST(nil, slog.New(slog.DiscardHandler)).writeError(recorder, tc.err)
+			NewREST(nil, slog.New(slog.DiscardHandler)).writeError(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/models", nil), tc.err)
 			require.Equal(t, tc.status, recorder.Code)
 			var body errorBody
 			require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &body))
 			require.Equal(t, tc.code, body.Error.Code)
 			require.Equal(t, []string{url}, body.Error.PullRequests)
 
-			res := errResult(tc.err)
+			res := errResult(t.Context(), tc.err)
 			require.True(t, res.IsError)
 			require.True(t, strings.HasPrefix(res.Content[0].(mcp.TextContent).Text, tc.code+": "))
 			structured, ok := res.StructuredContent.(map[string]any)
@@ -250,12 +250,12 @@ func TestRESTErrorStatus(t *testing.T) {
 	}{
 		"missing grant":    {err: fmt.Errorf("wire: %w", &gitops.ErrGrantRequired{App: "github", Reason: "grant it"}), status: http.StatusForbidden, code: "grant_required", apps: []string{"github"}},
 		"delegated caller": {err: fmt.Errorf("%w: not an agent", backend.ErrForbidden), status: http.StatusForbidden, code: "forbidden"},
-		"pinned token":     {err: fmt.Errorf("%w: connect", gitops.ErrAuthRequired), status: http.StatusUnauthorized, code: "auth_required"},
+		"pinned token":     {err: fmt.Errorf("%w: connect", gitops.ErrAuthRequired), status: http.StatusForbidden, code: "auth_required"},
 		"no client bound":  {err: jobs.ErrIdentityRequired, status: http.StatusForbidden, code: "forbidden"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			recorder := httptest.NewRecorder()
-			NewREST(nil, slog.New(slog.DiscardHandler)).writeError(recorder, tc.err)
+			NewREST(nil, slog.New(slog.DiscardHandler)).writeError(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/models", nil), tc.err)
 			require.Equal(t, tc.status, recorder.Code)
 			var body errorBody
 			require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &body))

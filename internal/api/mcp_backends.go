@@ -184,31 +184,31 @@ func gpuPoolFrom(taint, selector string) (*backend.GPUPool, error) {
 	return pool, nil
 }
 
-func (t *tools) noStore() *mcp.CallToolResult {
-	return errResult(fmt.Errorf("%w: backend registration needs Kubernetes access (run in-cluster or with a kubeconfig, and set --namespace)", backend.ErrUnsupported))
+func (t *tools) noStore(ctx context.Context) *mcp.CallToolResult {
+	return errResult(ctx, fmt.Errorf("%w: backend registration needs Kubernetes access (run in-cluster or with a kubeconfig, and set --namespace)", backend.ErrUnsupported))
 }
 
 func (t *tools) addBackend(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	if err := mode(req); err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	doc, err := t.documentFrom(req)
 	if err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	if src, has := t.svc.Has(doc.Name()); has && src == backend.SourceStatic {
-		return errResult(fmt.Errorf("%w: backend %s is configured statically by the chart values (--backends); remove it there to register it at runtime", backend.ErrConflict, doc.Name())), nil
+		return errResult(ctx, fmt.Errorf("%w: backend %s is configured statically by the chart values (--backends); remove it there to register it at runtime", backend.ErrConflict, doc.Name())), nil
 	}
 	if t.store == nil {
-		return t.noStore(), nil
+		return t.noStore(ctx), nil
 	}
 	rendered, err := doc.Render()
 	if err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	cm, err := doc.ConfigMap(t.store.Namespace())
 	if err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	out := map[string]any{
 		"dryRun":    req.GetBool(argDryRun, false),
@@ -220,7 +220,7 @@ func (t *tools) addBackend(ctx context.Context, req mcp.CallToolRequest) (*mcp.C
 	}
 	created, err := t.store.Apply(ctx, doc)
 	if err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	out["created"] = created
 	registered := registry.WaitFor(ctx, t.svc, doc.Name(), true, registrationWait)
@@ -244,20 +244,20 @@ func (t *tools) addBackend(ctx context.Context, req mcp.CallToolRequest) (*mcp.C
 
 func (t *tools) removeBackend(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	if err := mode(req); err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	name := backend.Name(strings.TrimSpace(req.GetString(argName, "")))
 	if name == "" {
 		name = backend.Name(strings.TrimSpace(req.GetString(argKind, "")))
 	}
 	if name == "" {
-		return errResult(fmt.Errorf("%w: name is required", backend.ErrInvalid)), nil
+		return errResult(ctx, fmt.Errorf("%w: name is required", backend.ErrInvalid)), nil
 	}
 	if src, has := t.svc.Has(name); has && src == backend.SourceStatic {
-		return errResult(fmt.Errorf("%w: backend %s is configured statically by the chart values (--backends) and cannot be removed here", backend.ErrConflict, name)), nil
+		return errResult(ctx, fmt.Errorf("%w: backend %s is configured statically by the chart values (--backends) and cannot be removed here", backend.ErrConflict, name)), nil
 	}
 	if t.store == nil {
-		return t.noStore(), nil
+		return t.noStore(ctx), nil
 	}
 	dryRun := req.GetBool(argDryRun, false)
 	out := map[string]any{
@@ -265,13 +265,13 @@ func (t *tools) removeBackend(ctx context.Context, req mcp.CallToolRequest) (*mc
 		"configMap": map[string]any{"namespace": t.store.Namespace(), "name": backend.DocumentName(name)},
 	}
 	if _, err := t.store.Get(ctx, name); err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	// A ModelConfig no model-manager deletes would outlive the backend and
 	// point at nothing: the removal is refused before anything goes.
 	plan, err := t.svc.PlanBackendRemoval(ctx, name)
 	if err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	if dryRun {
 		out["modelConfigs"] = plan.Unwires
@@ -282,20 +282,20 @@ func (t *tools) removeBackend(ctx context.Context, req mcp.CallToolRequest) (*mc
 		return jsonResult(out)
 	}
 	if err := plan.Err(name); err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	unwired, err := t.svc.UnwireBackend(ctx, name)
 	if err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	out["unwired"] = unwired
 	found, err := t.store.Remove(ctx, name)
 	if err != nil {
-		return errResult(err), nil
+		return errResult(ctx, err), nil
 	}
 	out["removed"] = found
 	if !found {
-		return errResult(fmt.Errorf("%w: no %s backend document in %s", backend.ErrNotFound, name, t.store.Namespace())), nil
+		return errResult(ctx, fmt.Errorf("%w: no %s backend document in %s", backend.ErrNotFound, name, t.store.Namespace())), nil
 	}
 	out["deregistered"] = registry.WaitFor(ctx, t.svc, name, false, registrationWait)
 	return jsonResult(out)
