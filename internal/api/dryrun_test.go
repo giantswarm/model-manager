@@ -30,9 +30,10 @@ func TestWireAndUnwireDryRunWriteNothing(t *testing.T) {
 
 	text, isErr := callTool(t, srv, ToolWireModel, map[string]any{"model": "qwen3:0.6b", "dryRun": true})
 	require.False(t, isErr, text)
-	var plan map[string]any
-	require.NoError(t, json.Unmarshal([]byte(text), &plan))
-	assert.Equal(t, true, plan["dryRun"])
+	var answer map[string]any
+	require.NoError(t, json.Unmarshal([]byte(text), &answer))
+	assert.Equal(t, true, answer["dryRun"])
+	plan := answer["plan"].(map[string]any)
 	assert.Equal(t, "qwen3-0-6b", plan["modelConfig"])
 	manifests, _ := plan["manifests"].([]any)
 	require.Len(t, manifests, 1)
@@ -41,18 +42,20 @@ func TestWireAndUnwireDryRunWriteNothing(t *testing.T) {
 
 	text, isErr = callTool(t, srv, ToolUnwireModel, map[string]any{"model": "qwen3:0.6b", "dryRun": true})
 	require.False(t, isErr, text)
-	require.NoError(t, json.Unmarshal([]byte(text), &plan))
+	require.NoError(t, json.Unmarshal([]byte(text), &answer))
+	plan = answer["plan"].(map[string]any)
 	assert.Empty(t, plan["manifests"], "nothing wired, nothing to remove")
 
 	text, isErr = callTool(t, srv, ToolWireModel, map[string]any{"model": "qwen3:0.6b"})
 	require.False(t, isErr, text)
 	text, isErr = callTool(t, srv, ToolUnwireModel, map[string]any{"model": "qwen3:0.6b", "dryRun": true})
 	require.False(t, isErr, text)
-	require.NoError(t, json.Unmarshal([]byte(text), &plan))
+	require.NoError(t, json.Unmarshal([]byte(text), &answer))
+	plan = answer["plan"].(map[string]any)
 	assert.Len(t, plan["manifests"], 1)
 	assert.Equal(t, "qwen3-0-6b", plan["modelConfig"], "the dry run names the ModelConfig it would remove")
 	assert.Equal(t, "kagent", plan["namespace"])
-	assert.Equal(t, "apply", plan["mode"])
+	assert.Equal(t, "apply", answer["mode"])
 	assert.Equal(t, 1, fw.count(), "the unwire dry run removed nothing")
 
 	text, isErr = callTool(t, srv, ToolUnwireModel, map[string]any{"model": "qwen3:0.6b"})

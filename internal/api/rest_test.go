@@ -369,6 +369,17 @@ func (f *fixture) doWith(t *testing.T, client *http.Client, method, path string,
 	return resp.StatusCode, out
 }
 
+// load posts a load and answers, on success, the loaded model (the answer's
+// result); a refusal is answered whole.
+func (f *fixture) load(t *testing.T, body any) (int, map[string]any) {
+	t.Helper()
+	status, out := f.do(t, http.MethodPost, Prefix+"/models/load", body)
+	if status == http.StatusOK && out["result"] != nil {
+		return status, out["result"].(map[string]any)
+	}
+	return status, out
+}
+
 func (f *fixture) waitJob(t *testing.T, id string) map[string]any {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -556,7 +567,7 @@ func TestCancelJob(t *testing.T) {
 
 func TestLoadUnloadDelete(t *testing.T) {
 	f := newFixture(t, true)
-	status, body := f.do(t, http.MethodPost, Prefix+"/models/load", map[string]any{"model": "qwen3:0.6b", "keepAlive": "10m"})
+	status, body := f.load(t, map[string]any{"model": "qwen3:0.6b", "keepAlive": "10m"})
 	require.Equal(t, http.StatusOK, status, body)
 	assert.Equal(t, true, body["loaded"])
 	running := body["running"].(map[string]any)
@@ -576,7 +587,7 @@ func TestLoadUnloadDelete(t *testing.T) {
 	_, body = f.do(t, http.MethodGet, Prefix+"/loaded", nil)
 	assert.Empty(t, body["loaded"])
 
-	status, _ = f.do(t, http.MethodPost, Prefix+"/models/load", map[string]any{"model": "missing:1b"})
+	status, _ = f.load(t, map[string]any{"model": "missing:1b"})
 	assert.Equal(t, http.StatusNotFound, status)
 
 	status, body = f.do(t, http.MethodDelete, Prefix+"/models/qwen3:0.6b", nil)
@@ -708,7 +719,7 @@ func TestUnsupportedCapability(t *testing.T) {
 	f := newFixture(t, false)
 	f.backend.caps.Load = false
 	f.backend.caps.LoadedModels = false
-	status, body := f.do(t, http.MethodPost, Prefix+"/models/load", map[string]any{"model": "qwen3:0.6b"})
+	status, body := f.load(t, map[string]any{"model": "qwen3:0.6b"})
 	assert.Equal(t, http.StatusNotImplemented, status)
 	assert.Equal(t, "unsupported", body["error"].(map[string]any)["code"])
 	status, _ = f.do(t, http.MethodGet, Prefix+"/loaded", nil)

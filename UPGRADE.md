@@ -7,6 +7,39 @@ A section is headed with the version that ships it (`## 1.26.0 - <title>`).
 A pull request that adds notes heads them `## Next - <title>`; the release
 renames each `Next` to its version.
 
+## Next - REST writes from the tools' types
+
+The write routes and tools now share one input and one output type per
+operation. Both transports take the same members and answer the same body.
+
+Every write answer carries `dryRun`, and `mode` where the operation takes
+one. Plans move under `plan`:
+
+| Answer | Before | Now |
+|---|---|---|
+| A dry run (any write) | the plan's members at the top level | `{"dryRun": true, ..., "plan": {...}}` |
+| Mode commit (load, unload, wire, unwire) | the plan's members, `commit` and `next` at the top level | `plan`, `commit` and `next` beside `dryRun` and `mode` |
+| `load_model`, `POST /api/v1/models/load` | the loaded model at the top level | the loaded model under `result` |
+| `unwire_model` with nothing wired | `"modelConfig": null` | no `modelConfig`; `removed` is false |
+| `stop_download` applied | no `dryRun` | `"dryRun": false` |
+
+Apply answers keep their members otherwise. `cancel_job` still answers the
+job, now with `dryRun`. `unload_model` over MCP now names `modelConfigLeft`,
+as REST did.
+
+REST clients, such as the portal backend, must also change:
+
+- The write routes take `dryRun` and `mode` (and `repository`, `branch`,
+  `path` for mode commit) like the tools. Before, REST ignored them and always
+  applied.
+- `DELETE /api/v1/models/{name}` takes the model reference as one URL-encoded
+  path segment, like `GET`. `dryRun` and `mode` are query parameters there and
+  on `DELETE /api/v1/jobs/{id}`.
+- Each write body accepts only its tool's arguments. Any other member, or a
+  missing required one such as `model`, is refused with 422 `invalid_request`.
+- New routes: `POST /api/v1/backends` (`add_backend`) and
+  `DELETE /api/v1/backends/{name}` (`remove_backend`).
+
 ## Next - REST reads from the tools' types
 
 The REST read routes now take the same inputs and answer the same bodies as

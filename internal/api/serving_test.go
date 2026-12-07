@@ -276,6 +276,11 @@ func newServingFixtureOf(t *testing.T, wrap func(*fakeServing) backend.Backend) 
 	return &servingFixture{backend: fb, wirer: fw, svc: svc, srv: srv}
 }
 
+func (f *servingFixture) load(t *testing.T, body any) (int, map[string]any) {
+	t.Helper()
+	return (&fixture{srv: f.srv}).load(t, body)
+}
+
 func (f *servingFixture) do(t *testing.T, method, path string, body any) (int, map[string]any) {
 	t.Helper()
 	fx := &fixture{srv: f.srv}
@@ -362,7 +367,7 @@ func TestServingBackendCapabilitiesAndReads(t *testing.T) {
 // model's running entry; a preset states no interfaces.
 func TestServingReportsTheInterfacesOfAReadyModel(t *testing.T) {
 	f := newServingFixture(t)
-	status, body := f.do(t, http.MethodPost, Prefix+"/models/load", map[string]any{"model": "org/tiny"})
+	status, body := f.load(t, map[string]any{"model": "org/tiny"})
 	require.Equal(t, http.StatusOK, status, body)
 	status, body = f.do(t, http.MethodGet, Prefix+"/loaded", nil)
 	require.Equal(t, http.StatusOK, status)
@@ -466,7 +471,7 @@ func TestServingLoadWiresInTheCallAndUnloadUnwires(t *testing.T) {
 	f := newServingFixture(t)
 
 	// The backend needs a preset; the service passes the model's own.
-	status, body := f.do(t, http.MethodPost, Prefix+"/models/load", map[string]any{"model": "org/tiny"})
+	status, body := f.load(t, map[string]any{"model": "org/tiny"})
 	require.Equal(t, http.StatusOK, status, body)
 	assert.Equal(t, true, body["loaded"])
 	running := body["running"].(map[string]any)
@@ -520,7 +525,7 @@ func TestServingLoadWiresInTheCallAndUnloadUnwires(t *testing.T) {
 	assert.Nil(t, entry["wiring"])
 
 	// Loading a preset by name alone works too.
-	status, body = f.do(t, http.MethodPost, Prefix+"/models/load", map[string]any{"preset": "tiny"})
+	status, body = f.load(t, map[string]any{"preset": "tiny"})
 	require.Equal(t, http.StatusOK, status, body)
 
 	// Unload deletes the endpoint and the ModelConfig with it.
@@ -538,7 +543,7 @@ func TestServingLoadWiresInTheCallAndUnloadUnwires(t *testing.T) {
 // same refusal.
 func TestServingDeleteOfAServedModelKeepsItsModelConfig(t *testing.T) {
 	f := newServingFixture(t)
-	status, body := f.do(t, http.MethodPost, Prefix+"/models/load", map[string]any{"model": "org/tiny"})
+	status, body := f.load(t, map[string]any{"model": "org/tiny"})
 	require.Equal(t, http.StatusOK, status, body)
 	_, ok := f.wirer.get(backend.NameKServe, "org/tiny")
 	require.True(t, ok, "the load wired the model")
@@ -570,7 +575,7 @@ func TestServingUnloadEndsTheLoadJobBeforeUnwiring(t *testing.T) {
 	readRace, hold := f.backend.readRace, f.backend.hold
 	f.backend.mu.Unlock()
 
-	status, body := f.do(t, http.MethodPost, Prefix+"/models/load", map[string]any{"model": "org/tiny"})
+	status, body := f.load(t, map[string]any{"model": "org/tiny"})
 	require.Equal(t, http.StatusOK, status, body)
 	status, list := f.do(t, http.MethodGet, Prefix+"/jobs", nil)
 	require.Equal(t, http.StatusOK, status)
@@ -597,7 +602,7 @@ func TestServingLoadWiresARoutedModelWithPassthroughBeforeReady(t *testing.T) {
 	f.backend.gateway = "https://models.example.com"
 	f.backend.mu.Unlock()
 
-	status, body := f.do(t, http.MethodPost, Prefix+"/models/load", map[string]any{"model": "org/tiny"})
+	status, body := f.load(t, map[string]any{"model": "org/tiny"})
 	require.Equal(t, http.StatusOK, status, body)
 	assert.Equal(t, "Pending", body["running"].(map[string]any)["status"], "not ready yet")
 	wiringOut := body["wiring"].(map[string]any)
@@ -669,7 +674,7 @@ func TestServingReadWiresAManagedServedModelWithoutModelConfig(t *testing.T) {
 // read, so an agent created on it answers once the model serves.
 func TestServingRestartDuringColdStartLeavesAWiredModel(t *testing.T) {
 	f := newServingFixture(t)
-	status, body := f.do(t, http.MethodPost, Prefix+"/models/load", map[string]any{"model": "org/tiny"})
+	status, body := f.load(t, map[string]any{"model": "org/tiny"})
 	require.Equal(t, http.StatusOK, status, body)
 	_, ok := f.wirer.get(backend.NameKServe, "org/tiny")
 	require.True(t, ok, "wired by the load")
@@ -778,17 +783,17 @@ func TestServingMCPTools(t *testing.T) {
 	require.Empty(t, fb.presets[0].Backend)
 	require.Nil(t, fb.presets[0].Target)
 
-	out, isErr = callTool(t, srv, ToolSearchModels, map[string]any{argQuery: "tiny", argLimit: 3})
+	out, isErr = callTool(t, srv, ToolSearchModels, map[string]any{"query": "tiny", "limit": 3})
 	require.False(t, isErr, out)
 	assert.Contains(t, out, `"org/tiny"`)
 	assert.Contains(t, out, `"limit/3"`)
 	out, isErr = callTool(t, srv, ToolSearchModels, map[string]any{})
 	assert.True(t, isErr, out)
 
-	out, isErr = callTool(t, srv, ToolCheckFit, map[string]any{argModel: "org/huge"})
+	out, isErr = callTool(t, srv, ToolCheckFit, map[string]any{"model": "org/huge"})
 	require.False(t, isErr, out)
 	assert.Contains(t, out, `"fits":false`)
-	out, isErr = callTool(t, srv, ToolCheckFit, map[string]any{argPreset: "tiny"})
+	out, isErr = callTool(t, srv, ToolCheckFit, map[string]any{"preset": "tiny"})
 	require.False(t, isErr, out)
 	assert.Contains(t, out, `"fits":true`)
 
@@ -796,27 +801,27 @@ func TestServingMCPTools(t *testing.T) {
 	require.False(t, isErr, out)
 	assert.Contains(t, out, `"name":"n1"`)
 
-	out, isErr = callTool(t, srv, ToolLoadModel, map[string]any{argPreset: "tiny"})
+	out, isErr = callTool(t, srv, ToolLoadModel, map[string]any{"preset": "tiny"})
 	require.False(t, isErr, out)
-	assert.Contains(t, out, `"loaded": true`)
-	assert.Contains(t, out, `"wired": true`, "the ModelConfig is created in the load call")
-	assert.Contains(t, out, `"reason": "wired on load"`)
+	assert.Contains(t, out, `"loaded":true`)
+	assert.Contains(t, out, `"wired":true`, "the ModelConfig is created in the load call")
+	assert.Contains(t, out, `"reason":"wired on load"`)
 	out, isErr = callTool(t, srv, ToolLoadModel, map[string]any{})
 	assert.True(t, isErr, out)
 	assert.Contains(t, out, "invalid_request")
 
-	out, isErr = callTool(t, srv, ToolUnloadModel, map[string]any{argModel: "org/tiny"})
+	out, isErr = callTool(t, srv, ToolUnloadModel, map[string]any{"model": "org/tiny"})
 	require.False(t, isErr, out)
-	assert.Contains(t, out, `"status": "Terminating"`)
-	assert.Contains(t, out, `"refreshing": true`, "the answer says the inventory is rescanned in the background")
+	assert.Contains(t, out, `"status":"Terminating"`)
+	assert.Contains(t, out, `"refreshing":true`, "the answer says the inventory is rescanned in the background")
 	assert.Contains(t, out, "the cache inventory is rescanned in the background")
-	out, isErr = callTool(t, srv, ToolUnloadModel, map[string]any{argModel: "org/tiny"})
+	out, isErr = callTool(t, srv, ToolUnloadModel, map[string]any{"model": "org/tiny"})
 	assert.True(t, isErr, out)
 	assert.Contains(t, out, "not_found", "nothing serves it any more")
 
-	out, isErr = callTool(t, srv, ToolPullModel, map[string]any{argModel: "org/huge"})
+	out, isErr = callTool(t, srv, ToolPullModel, map[string]any{"model": "org/huge"})
 	require.False(t, isErr, out, "the job is accepted; the fit refusal fails the job")
-	out, isErr = callTool(t, srv, ToolPullModel, map[string]any{argModel: "org/x", argWire: true})
+	out, isErr = callTool(t, srv, ToolPullModel, map[string]any{"model": "org/x", "wire": true})
 	assert.True(t, isErr, out)
 	assert.Contains(t, out, "wired when loaded")
 
@@ -838,7 +843,7 @@ func TestServingDedupesPortalWiredModelConfigs(t *testing.T) {
 	f.wirer.foreign = append(f.wirer.foreign, portal)
 	f.wirer.mu.Unlock()
 
-	status, body := f.do(t, http.MethodPost, Prefix+"/models/load", map[string]any{"model": "org/tiny"})
+	status, body := f.load(t, map[string]any{"model": "org/tiny"})
 	require.Equal(t, http.StatusOK, status, body)
 	f.backend.setReady("org/tiny")
 	var loadJob map[string]any
@@ -878,7 +883,7 @@ func TestServingDedupesPortalWiredModelConfigs(t *testing.T) {
 	f.wirer.mu.Lock()
 	f.wirer.foreign = nil
 	f.wirer.mu.Unlock()
-	status, _ = f.do(t, http.MethodPost, Prefix+"/models/load", map[string]any{"model": "org/tiny"})
+	status, _ = f.load(t, map[string]any{"model": "org/tiny"})
 	require.Equal(t, http.StatusOK, status)
 	require.Eventually(t, func() bool {
 		r, ok := f.wirer.get(backend.NameKServe, "org/tiny")
@@ -894,7 +899,7 @@ func TestServingDedupesPortalWiredModelConfigs(t *testing.T) {
 // background (giantswarm/model-manager#119).
 func TestServingUnloadAnswersWithinDeadlineWithASlowInventory(t *testing.T) {
 	f := newServingFixture(t)
-	status, body := f.do(t, http.MethodPost, Prefix+"/models/load", map[string]any{"model": "org/tiny"})
+	status, body := f.load(t, map[string]any{"model": "org/tiny"})
 	require.Equal(t, http.StatusOK, status, body)
 	_, ok := f.wirer.get(backend.NameKServe, "org/tiny")
 	require.True(t, ok, "wired on load")
@@ -965,7 +970,7 @@ func TestServingLoadOfAServedModelStartsNoLoadJob(t *testing.T) {
 		return out
 	}
 
-	status, body := f.do(t, http.MethodPost, Prefix+"/models/load", map[string]any{"model": "org/tiny"})
+	status, body := f.load(t, map[string]any{"model": "org/tiny"})
 	require.Equal(t, http.StatusOK, status, body)
 	assert.Nil(t, body["alreadyServing"], "a new serve is no already-serving answer")
 	jobs := loadJobs()
@@ -973,7 +978,7 @@ func TestServingLoadOfAServedModelStartsNoLoadJob(t *testing.T) {
 	f.backend.setReady("org/tiny")
 	f.waitJob(t, jobs[0]["id"].(string))
 
-	status, body = f.do(t, http.MethodPost, Prefix+"/models/load", map[string]any{"model": "org/tiny"})
+	status, body = f.load(t, map[string]any{"model": "org/tiny"})
 	require.Equal(t, http.StatusOK, status, body)
 	assert.Equal(t, true, body["alreadyServing"])
 	assert.Equal(t, []any{"n1"}, body["servingNodes"])
@@ -987,30 +992,30 @@ func TestServingLoadTracingSwitch(t *testing.T) {
 	f.backend.setReady("org/tiny")
 	tracing := func(body map[string]any) any { return body["running"].(map[string]any)["tracing"] }
 
-	status, body := f.do(t, http.MethodPost, Prefix+"/models/load", map[string]any{"model": "org/tiny"})
+	status, body := f.load(t, map[string]any{"model": "org/tiny"})
 	require.Equal(t, http.StatusOK, status, body)
 	assert.False(t, f.backend.loadTracing["org/tiny"], "off by default")
 	assert.Nil(t, tracing(body), "absent while off")
-	status, body = f.do(t, http.MethodPost, Prefix+"/models/load", map[string]any{"model": "org/tiny", "tracing": true})
+	status, body = f.load(t, map[string]any{"model": "org/tiny", "tracing": true})
 	require.Equal(t, http.StatusOK, status, body)
 	assert.True(t, f.backend.loadTracing["org/tiny"], "REST: the switch reaches the backend")
 	assert.Equal(t, true, tracing(body), "the served model reports it")
 
 	srv := NewMCPServer(f.svc, buildinfo.Info{Version: "test"})
-	out, isErr := callTool(t, srv, ToolLoadModel, map[string]any{argPreset: "tiny"})
+	out, isErr := callTool(t, srv, ToolLoadModel, map[string]any{"preset": "tiny"})
 	require.False(t, isErr, out)
 	assert.False(t, f.backend.loadTracing["org/tiny"], "MCP: off by default")
-	out, isErr = callTool(t, srv, ToolLoadModel, map[string]any{argPreset: "tiny", argTracing: true})
+	out, isErr = callTool(t, srv, ToolLoadModel, map[string]any{"preset": "tiny", "tracing": true})
 	require.False(t, isErr, out)
 	assert.True(t, f.backend.loadTracing["org/tiny"], "MCP: the switch reaches the backend")
-	assert.Contains(t, out, `"tracing": true`)
+	assert.Contains(t, out, `"tracing":true`)
 }
 
 // unload of a model whose ModelConfig another model-manager instance created:
 // the serving object goes, the ModelConfig stays, and the answer names it.
 func TestServingUnloadLeavesAModelConfigItDidNotCreate(t *testing.T) {
 	f := newServingFixture(t)
-	status, body := f.do(t, http.MethodPost, Prefix+"/models/load", map[string]any{"model": "org/tiny"})
+	status, body := f.load(t, map[string]any{"model": "org/tiny"})
 	require.Equal(t, http.StatusOK, status, body)
 	ref, ok := f.wirer.get(backend.NameKServe, "org/tiny")
 	require.True(t, ok, "wired on load")

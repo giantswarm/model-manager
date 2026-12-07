@@ -120,6 +120,16 @@ func (c *Committer) WithGitHubUser(app string, user GitHubUser) *Committer {
 // Result is the pull request a commit opened — or, dry run, would open —
 // in the repository that owns the target: cluster-manager's commit answer.
 type Result struct {
+	PartResult
+	// Also are the request's further parts, each in its own location — a
+	// remote target's ModelConfig on model-manager's own cluster; a part in
+	// another repository has its own pull request.
+	Also []PartResult `json:"also,omitempty"`
+}
+
+// PartResult is one part of a commit at its location. A part has no further
+// parts, which keeps the type non-recursive for schema generators.
+type PartResult struct {
 	Repository string `json:"repository"`
 	Base       string `json:"base"`
 	Directory  string `json:"directory"`
@@ -144,10 +154,6 @@ type Result struct {
 	// Cluster is the remote cluster the files land on, empty for
 	// model-manager's own.
 	Cluster string `json:"cluster,omitempty"`
-	// Also are the request's further parts, each in its own location — a
-	// remote target's ModelConfig on model-manager's own cluster; a part in
-	// another repository has its own pull request.
-	Also []Result `json:"also,omitempty"`
 }
 
 // File is one file of a commit. Content is shown on a dry run, never for a
@@ -247,7 +253,7 @@ func (l location) directory() layout.Directory {
 type planned struct {
 	loc  location
 	plan *layout.Plan
-	res  *Result
+	res  *PartResult
 }
 
 // Commit plans the request at the head of each repository's base branch and
@@ -332,7 +338,6 @@ func (c *Committer) Commit(ctx context.Context, req Request) (*Result, error) {
 			changes = append(changes, p.plan.Change())
 		}
 	}
-	out := plans[0].res
 	if !req.DryRun && len(changes) > 0 {
 		title := fmt.Sprintf("feat(model-manager): %s %s", req.Verb, req.Subject)
 		prs, err := forge.Open(ctx, remote, forge.Request{Branch: branch, Title: title, Body: body(req, gh.Login, plans)}, changes)
@@ -351,6 +356,7 @@ func (c *Committer) Commit(ctx context.Context, req Request) (*Result, error) {
 			}
 		}
 	}
+	out := &Result{PartResult: *plans[0].res}
 	for _, p := range plans[1:] {
 		out.Also = append(out.Also, *p.res)
 	}
@@ -401,8 +407,8 @@ func (c *Committer) unreachable(loc location, part Part) error {
 
 // result is a part's answer at its location, before its files; refusal, on a
 // dry run, why the commit would be refused there.
-func (c *Committer) result(loc location, part Part, branch, login string, refusal error) *Result {
-	res := &Result{
+func (c *Committer) result(loc location, part Part, branch, login string, refusal error) *PartResult {
+	res := &PartResult{
 		Repository: loc.Repository.String(), Base: loc.Branch, Directory: loc.directory().Path(),
 		Kustomization: loc.kustomization, Prune: loc.prune, Branch: branch, Author: login,
 	}

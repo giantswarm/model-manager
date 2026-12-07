@@ -68,6 +68,11 @@ func newMultiFixture(t *testing.T, backends ...backend.Backend) *multiFixture {
 	return &multiFixture{ollama: ollama, lemonade: lemonade, wirer: fw, svc: svc, srv: srv}
 }
 
+func (f *multiFixture) load(t *testing.T, body any) (int, map[string]any) {
+	t.Helper()
+	return (&fixture{srv: f.srv}).load(t, body)
+}
+
 func (f *multiFixture) do(t *testing.T, method, path string, body any) (int, map[string]any) {
 	t.Helper()
 	fx := &fixture{srv: f.srv}
@@ -139,7 +144,7 @@ func TestMultiBackendAggregateReads(t *testing.T) {
 	assert.Equal(t, "invalid_request", body["error"].(map[string]any)["code"])
 
 	// Loaded models aggregate the same way, each entry naming its backend.
-	status, _ = f.do(t, http.MethodPost, Prefix+"/models/load", map[string]any{"model": "qwen3-it-4b-FLM", "keepAlive": "-1"})
+	status, _ = f.load(t, map[string]any{"model": "qwen3-it-4b-FLM", "keepAlive": "-1"})
 	require.Equal(t, http.StatusOK, status)
 	status, body = f.do(t, http.MethodGet, Prefix+"/loaded", nil)
 	require.Equal(t, http.StatusOK, status)
@@ -193,7 +198,7 @@ func TestMultiBackendResolution(t *testing.T) {
 	status, body := f.do(t, http.MethodGet, Prefix+"/models/qwen3-it-4b-FLM", nil)
 	require.Equal(t, http.StatusOK, status, body)
 	assert.Equal(t, "lemonade", body["backend"])
-	status, body = f.do(t, http.MethodPost, Prefix+"/models/load", map[string]any{"model": "qwen3:0.6b"})
+	status, body = f.load(t, map[string]any{"model": "qwen3:0.6b"})
 	require.Equal(t, http.StatusOK, status, body)
 	assert.Equal(t, "ollama", body["backend"])
 	assert.Equal(t, "ollama", body["running"].(map[string]any)["backend"])
@@ -251,7 +256,7 @@ func TestMultiBackendResolution(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, status)
 	assert.Contains(t, body["error"].(map[string]any)["message"], "none of the backends (ollama, lemonade)")
 	// An unknown backend on a mutation is invalid, whatever the model.
-	status, _ = f.do(t, http.MethodPost, Prefix+"/models/load", map[string]any{"model": "qwen3:0.6b", "backend": "kserve"})
+	status, _ = f.load(t, map[string]any{"model": "qwen3:0.6b", "backend": "kserve"})
 	assert.Equal(t, http.StatusBadRequest, status)
 }
 
@@ -332,8 +337,11 @@ func TestUnwireRemovesAnUnclaimedLeftoverNothingReferences(t *testing.T) {
 	ref := leftover()
 	text, isErr := callTool(t, NewMCPServer(f.svc, buildinfo.Info{Version: "test"}), ToolUnwireModel, map[string]any{"model": "qwen3-8-27b-l40s", "dryRun": true})
 	require.False(t, isErr, text)
-	var plan map[string]any
-	require.NoError(t, json.Unmarshal([]byte(text), &plan))
+	var answer struct {
+		Plan map[string]any `json:"plan"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(text), &answer))
+	plan := answer.Plan
 	assert.Equal(t, ref.Name, plan["modelConfig"], "the dry run names it")
 	assert.Len(t, plan["manifests"], 1)
 	assert.Equal(t, 1, f.wirer.count(), "a dry run removes nothing")
@@ -451,29 +459,29 @@ func TestMultiBackendMCPTools(t *testing.T) {
 	assert.Contains(t, out, `"backend":"ollama"`)
 	assert.Contains(t, out, `"backend":"lemonade"`)
 
-	out, isErr = callTool(t, srv, ToolGetBackend, map[string]any{argBackend: "lemonade"})
+	out, isErr = callTool(t, srv, ToolGetBackend, map[string]any{"backend": "lemonade"})
 	require.False(t, isErr, out)
 	assert.True(t, strings.Contains(out, `"backend":"lemonade"`), out)
 
-	out, isErr = callTool(t, srv, ToolGetModel, map[string]any{argModel: "shared:1b"})
+	out, isErr = callTool(t, srv, ToolGetModel, map[string]any{"model": "shared:1b"})
 	assert.True(t, isErr)
 	assert.Contains(t, out, "conflict")
-	out, isErr = callTool(t, srv, ToolGetModel, map[string]any{argModel: "shared:1b", argBackend: "lemonade"})
+	out, isErr = callTool(t, srv, ToolGetModel, map[string]any{"model": "shared:1b", "backend": "lemonade"})
 	require.False(t, isErr, out)
 	assert.Contains(t, out, `"backend":"lemonade"`)
 
-	out, isErr = callTool(t, srv, ToolPullModel, map[string]any{argModel: "new:1b", argBackend: "lemonade"})
+	out, isErr = callTool(t, srv, ToolPullModel, map[string]any{"model": "new:1b", "backend": "lemonade"})
 	require.False(t, isErr, out)
-	assert.Contains(t, out, `"backend": "lemonade"`)
+	assert.Contains(t, out, `"backend":"lemonade"`)
 
-	out, isErr = callTool(t, srv, ToolListModels, map[string]any{argBackend: "ollama"})
+	out, isErr = callTool(t, srv, ToolListModels, map[string]any{"backend": "ollama"})
 	require.False(t, isErr, out)
 	assert.NotContains(t, out, "qwen3-it-4b-FLM")
-	out, isErr = callTool(t, srv, ToolListModels, map[string]any{argBackend: "nope"})
+	out, isErr = callTool(t, srv, ToolListModels, map[string]any{"backend": "nope"})
 	assert.True(t, isErr)
 	assert.Contains(t, out, "invalid_request")
 
-	out, isErr = callTool(t, srv, ToolDeleteModel, map[string]any{argModel: "qwen3-it-4b-FLM"})
+	out, isErr = callTool(t, srv, ToolDeleteModel, map[string]any{"model": "qwen3-it-4b-FLM"})
 	require.False(t, isErr, out)
-	assert.Contains(t, out, `"backend": "lemonade"`)
+	assert.Contains(t, out, `"backend":"lemonade"`)
 }

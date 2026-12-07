@@ -434,7 +434,7 @@ func TestRemoveBackendNamesWhereAModelConfigFluxAppliesIsRemoved(t *testing.T) {
 			require.False(t, isErr, text)
 			labelModelConfig(t, client, "owner")
 
-			text, isErr = callTool(t, srv, ToolRemoveBackend, map[string]any{argKind: "ollama", argDryRun: true})
+			text, isErr = callTool(t, srv, ToolRemoveBackend, map[string]any{"kind": "ollama", "dryRun": true})
 			require.False(t, isErr, text)
 			var dry struct {
 				ModelConfigs []string                      `json:"modelConfigs"`
@@ -623,11 +623,18 @@ func TestUnloadModelCommitsNothingWhereForgedLabelsLead(t *testing.T) {
 			if tc.target != nil {
 				require.False(t, isErr, text)
 				var plan struct {
-					Commit gitops.Result `json:"commit"`
+					Mode   string          `json:"mode"`
+					Plan   *service.OpPlan `json:"plan"`
+					Commit gitops.Result   `json:"commit"`
+					Next   string          `json:"next"`
 				}
 				require.NoError(t, json.Unmarshal([]byte(text), &plan))
+				assert.Equal(t, ModeCommit, plan.Mode)
+				require.NotNil(t, plan.Plan, "the plan beside the pull request")
+				assert.Nil(t, plan.Plan.Commit, "the pull request is answered once, beside the plan")
 				assert.Equal(t, elsewhereRepo.String(), plan.Commit.Repository)
 				assert.Equal(t, "other/model-manager", plan.Commit.Directory)
+				assert.Equal(t, "review and merge "+plan.Commit.PullRequest+"; Flux applies it after the merge", plan.Next)
 				require.Len(t, fake.PullRequests(), 1)
 				assert.Equal(t, elsewhereRepo, fake.PullRequests()[0].Repository, "the pull request goes to the target the caller names")
 				return

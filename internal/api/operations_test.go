@@ -26,6 +26,8 @@ var operationInputs = []any{
 	GetInfoInput{}, GetBackendInput{}, ListBackendsInput{}, ListModelsInput{}, GetModelInput{},
 	ListLoadedModelsInput{}, ListPresetsInput{}, SearchModelsInput{}, CheckFitInput{}, ListNodesInput{},
 	ListJobsInput{}, GetJobInput{},
+	PullModelInput{}, LoadModelInput{}, UnloadModelInput{}, DeleteModelInput{}, WireModelInput{}, UnwireModelInput{},
+	CancelJobInput{}, StopDownloadInput{}, AddBackendInput{}, RemoveBackendInput{},
 }
 
 // huma and mcp-go read different tags for a field's description and enum:
@@ -33,8 +35,10 @@ var operationInputs = []any{
 func TestOperationTagsAgree(t *testing.T) {
 	for _, input := range operationInputs {
 		typ := reflect.TypeOf(input)
-		for i := range typ.NumField() {
-			field := typ.Field(i)
+		for _, field := range reflect.VisibleFields(typ) {
+			if field.Anonymous {
+				continue
+			}
 			name := typ.Name() + "." + field.Name
 			require.NotEmpty(t, field.Tag.Get("doc"), name)
 			require.Equal(t, field.Tag.Get("doc"), field.Tag.Get("jsonschema_description"), name)
@@ -188,4 +192,96 @@ func TestUnknownMembersAreRefusedOnBothTransports(t *testing.T) {
 	text, isErr := callTool(t, NewMCPServer(f.svc, buildinfo.Info{Version: "test"}), ToolCheckFit, map[string]any{"model": "org/tiny", "keepAlive": "5m"})
 	require.True(t, isErr)
 	require.Contains(t, text, "keepAlive")
+}
+
+// newTransports serves a fresh service holding one model over both
+// transports.
+func newTransports(t *testing.T) *transports {
+	t.Helper()
+	fb := newFakeBackend()
+	fb.models["hf.co/org/repo:Q4_K_M"] = backend.Model{Name: "hf.co/org/repo:Q4_K_M", SizeBytes: 1, Family: "qwen3"}
+	svc := service.New([]backend.Backend{fb}, jobs.NewManager(jobs.WithAnonymousAccess(true)), newFakeWirer(), &service.WiringInfo{Namespace: "kagent", APIVersion: wiring.DefaultAPIVersion}, service.Config{AutoWire: true}, nil)
+	build := buildinfo.Info{Version: "test"}
+	mux := http.NewServeMux()
+	NewREST(svc, build, nil).Register(mux)
+	rest := httptest.NewServer(mux)
+	t.Cleanup(rest.Close)
+	return &transports{rest: rest, mcp: NewMCPServer(svc, build)}
+}
+
+// Every write operation answers the same body on both transports, each
+// from the same starting state, and the same code when it fails. REST takes
+// dryRun and mode like the tools.
+func TestWriteOperationsAnswerAlikeOnBothTransports(t *testing.T) {
+	const model = "hf.co/org/repo:Q4_K_M"
+	const encoded = "/models/hf.co%2Forg%2Frepo:Q4_K_M"
+	for _, test := range []struct {
+		name   string
+		tool   string
+		args   map[string]any
+		method string
+		path   string
+		body   any
+		status int
+		code   string
+		// schemaRefusal: mcp-go refuses the arguments before the handler
+		// runs, with its own text and no invalid_request prefix.
+		schemaRefusal bool
+	}{
+		{name: "pull dry run", tool: ToolPullModel, args: map[string]any{"model": "new:1b", "dryRun": true}, method: http.MethodPost, path: "/models/pull", status: http.StatusOK},
+		{name: "pull commit", tool: ToolPullModel, args: map[string]any{"model": "new:1b", "mode": "commit"}, method: http.MethodPost, path: "/models/pull", status: http.StatusNotImplemented, code: "unsupported"},
+		{name: "pull without model", tool: ToolPullModel, args: map[string]any{}, method: http.MethodPost, path: "/models/pull", status: http.StatusUnprocessableEntity, code: "invalid_request", schemaRefusal: true},
+		{name: "load", tool: ToolLoadModel, args: map[string]any{"model": model}, method: http.MethodPost, path: "/models/load", status: http.StatusOK},
+		{name: "load dry run", tool: ToolLoadModel, args: map[string]any{"model": model, "dryRun": true}, method: http.MethodPost, path: "/models/load", status: http.StatusOK},
+		{name: "load commit without GitHub", tool: ToolLoadModel, args: map[string]any{"model": model, "mode": "commit"}, method: http.MethodPost, path: "/models/load", status: http.StatusNotImplemented, code: "unsupported"},
+		{name: "load neither model nor preset", tool: ToolLoadModel, args: map[string]any{}, method: http.MethodPost, path: "/models/load", status: http.StatusBadRequest, code: "invalid_request"},
+		{name: "unload", tool: ToolUnloadModel, args: map[string]any{"model": model}, method: http.MethodPost, path: "/models/unload", status: http.StatusOK},
+		{name: "unload dry run", tool: ToolUnloadModel, args: map[string]any{"model": model, "dryRun": true}, method: http.MethodPost, path: "/models/unload", status: http.StatusOK},
+		{name: "delete", tool: ToolDeleteModel, args: map[string]any{"model": model}, method: http.MethodDelete, path: encoded, status: http.StatusOK},
+		{name: "delete keeping the ModelConfig", tool: ToolDeleteModel, args: map[string]any{"model": model, "unwire": false}, method: http.MethodDelete, path: encoded + "?unwire=false", status: http.StatusOK},
+		{name: "delete dry run", tool: ToolDeleteModel, args: map[string]any{"model": model, "dryRun": true}, method: http.MethodDelete, path: encoded + "?dryRun=true", status: http.StatusOK},
+		{name: "delete commit", tool: ToolDeleteModel, args: map[string]any{"model": model, "mode": "commit"}, method: http.MethodDelete, path: encoded + "?mode=commit", status: http.StatusNotImplemented, code: "unsupported"},
+		{name: "delete missing", tool: ToolDeleteModel, args: map[string]any{"model": "missing:1b"}, method: http.MethodDelete, path: "/models/missing:1b", status: http.StatusNotFound, code: "not_found"},
+		{name: "wire", tool: ToolWireModel, args: map[string]any{"model": model}, method: http.MethodPost, path: "/models/wire", status: http.StatusOK},
+		{name: "wire dry run", tool: ToolWireModel, args: map[string]any{"model": model, "dryRun": true}, method: http.MethodPost, path: "/models/wire", status: http.StatusOK},
+		{name: "unwire", tool: ToolUnwireModel, args: map[string]any{"model": model}, method: http.MethodPost, path: "/models/unwire", status: http.StatusOK},
+		{name: "unwire dry run", tool: ToolUnwireModel, args: map[string]any{"model": model, "dryRun": true}, method: http.MethodPost, path: "/models/unwire", status: http.StatusOK},
+		{name: "cancel missing job", tool: ToolCancelJob, args: map[string]any{"id": "nope"}, method: http.MethodDelete, path: "/jobs/nope", status: http.StatusNotFound, code: "not_found"},
+		{name: "stop download", tool: ToolStopDownload, args: map[string]any{"model": "org/tiny"}, method: http.MethodPost, path: "/models/stop-download", status: http.StatusNotImplemented, code: "unsupported"},
+		{name: "add backend without Kubernetes", tool: ToolAddBackend, args: map[string]any{"kind": "lmstudio", "endpoint": "http://lmstudio:1234"}, method: http.MethodPost, path: "/backends", status: http.StatusNotImplemented, code: "unsupported"},
+		{name: "add backend commit", tool: ToolAddBackend, args: map[string]any{"kind": "ollama", "mode": "commit"}, method: http.MethodPost, path: "/backends", status: http.StatusNotImplemented, code: "unsupported"},
+		{name: "remove backend without Kubernetes", tool: ToolRemoveBackend, args: map[string]any{"name": "other"}, method: http.MethodDelete, path: "/backends/other", status: http.StatusNotImplemented, code: "unsupported"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			body := test.body
+			if body == nil && test.method == http.MethodPost {
+				body = test.args
+			}
+			status, overREST := newTransports(t).restCall(t, test.method, Prefix+test.path, body)
+			require.Equal(t, test.status, status)
+			require.Equal(t, test.code, overREST.code)
+			overMCP := newTransports(t).mcpCall(t, test.tool, test.args)
+			if test.schemaRefusal {
+				require.NotEmpty(t, overMCP.code)
+				return
+			}
+			require.Equal(t, overREST, overMCP)
+		})
+	}
+}
+
+// A pull answers 202 over REST, the download running on, and the same job
+// on MCP; its dry run answers 200.
+func TestPullAnswersAcceptedOverREST(t *testing.T) {
+	tr := newTransports(t)
+	status, overREST := tr.restCall(t, http.MethodPost, Prefix+"/models/pull", map[string]any{"model": "new:1b"})
+	require.Equal(t, http.StatusAccepted, status)
+	answer := overREST.body.(map[string]any)
+	require.Equal(t, false, answer["dryRun"])
+	require.Equal(t, true, answer["created"])
+	require.Equal(t, "new:1b", answer["job"].(map[string]any)["model"])
+
+	overMCP := newTransports(t).mcpCall(t, ToolPullModel, map[string]any{"model": "new:1b"}).body.(map[string]any)
+	require.Equal(t, true, overMCP["created"])
+	require.Equal(t, "new:1b", overMCP["job"].(map[string]any)["model"])
 }

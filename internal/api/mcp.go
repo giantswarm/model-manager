@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -59,107 +58,6 @@ func ToolNames() []string {
 	}
 }
 
-const (
-	argBackend   = "backend"
-	argModel     = "model"
-	argWire      = "wire"
-	argKeepAlive = "keepAlive"
-	argUnwire    = "unwire"
-	// The API-key shape of a wired ModelConfig (wire_model).
-	argAPIKeyPassthrough = "apiKeyPassthrough" // #nosec G101 -- argument name, not a credential
-	argAPIKeySecret      = "apiKeySecret"      // #nosec G101 -- argument name, not a credential
-	argAPIKeySecretKey   = "apiKeySecretKey"   // #nosec G101 -- argument name, not a credential
-	argJobID             = "id"
-	argPreset            = "preset"
-	argNode              = "node"
-	argPlacement         = "placement"
-	argNodes             = "nodes"
-	argTracing           = "tracing"
-	argQuery             = "query"
-	argLimit             = "limit"
-	argUID               = "uid"
-)
-
-// The commit target of a write in mode commit where Flux provenance names none.
-const (
-	argRepository = "repository"
-	argBranch     = "branch"
-	argPath       = "path"
-)
-
-// commitArgs are the mode argument of a write that commits and its explicit
-// target.
-func commitArgs() mcp.ToolOption {
-	opts := []mcp.ToolOption{
-		mcp.WithString(argMode, mcp.Enum(ModeApply, ModeCommit), mcp.Description("apply (default): write live as you (gitops_owned where Flux applies it from git). commit: open a pull request as you in its GitOps repository")),
-		mcp.WithString(argRepository, mcp.Description("mode commit: owner/name where Flux provenance gives none; else it, branch and path must name the target found (remote kserve: serving object only)")),
-		mcp.WithString(argBranch, mcp.Description("mode commit: the base branch of repository")),
-		mcp.WithString(argPath, mcp.Description("mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under <path>/model-manager/")),
-	}
-	return func(t *mcp.Tool) {
-		for _, o := range opts {
-			o(t)
-		}
-	}
-}
-
-// Why pull_model and delete_model never commit.
-const (
-	noCommitPull   = "a download is no object of a GitOps repository; wire the model with wire_model mode commit"
-	noCommitDelete = "the weights are no object of a GitOps repository; remove a committed ModelConfig with unwire_model mode commit, then delete with unwire=false"
-)
-
-// keyLoaded is the answer key that carries loaded models (list) or whether
-// a model is loaded (unload), in the MCP and the REST answers alike.
-const keyLoaded = "loaded"
-
-// keyJob is the answer key for a job in MCP and REST responses.
-const keyJob = "job"
-
-// applyOnly is the mode argument of a write that never commits: commit
-// answers unsupported, its refusal (refuseCommit) naming what to do instead.
-func applyOnly() mcp.ToolOption {
-	return mcp.WithString(argMode, mcp.Enum(ModeApply, ModeCommit), mcp.Description("apply only: mode commit answers unsupported, naming what to do instead"))
-}
-
-// refuseCommit is applyOnly's refusal.
-func refuseCommit(req mcp.CallToolRequest, tool, why string) error {
-	mode, err := modeOf(req)
-	if err != nil {
-		return err
-	}
-	if mode == ModeCommit {
-		return fmt.Errorf("%w: mode commit on %s: %s", backend.ErrUnsupported, tool, why)
-	}
-	return nil
-}
-
-// commitTarget is the explicit target of a request.
-func commitTarget(req mcp.CallToolRequest) gitops.Target {
-	return gitops.Target{Repository: req.GetString(argRepository, ""), Branch: req.GetString(argBranch, ""), Path: req.GetString(argPath, "")}
-}
-
-// modeOf is the request's mode, refused when it is neither.
-func modeOf(req mcp.CallToolRequest) (string, error) {
-	switch mode := req.GetString(argMode, ModeApply); mode {
-	case ModeApply, ModeCommit:
-		return mode, nil
-	default:
-		return "", fmt.Errorf("%w: mode %q: apply or commit", backend.ErrInvalid, mode)
-	}
-}
-
-// dryRunArg is the dryRun argument of a write tool; returns says what the
-// dry run answers.
-func dryRunArg(returns string) mcp.ToolOption {
-	return mcp.WithBoolean(argDryRun, mcp.Description("Write nothing; return the plan: "+returns))
-}
-
-// backendArg is the optional backend argument every tool takes.
-func backendArg(what string) mcp.ToolOption {
-	return mcp.WithString(argBackend, mcp.Description("Backend "+what+", as list_backends names it; optional with one backend"))
-}
-
 // readOnly annotates a tool that changes nothing; mcp-go defaults every tool
 // to destructive and not idempotent.
 func readOnly() mcp.ToolOption {
@@ -186,7 +84,8 @@ func inventoryOperation() mcp.ToolOption {
 }
 
 // NewMCPServer builds an MCP server exposing the same operations as the REST
-// API as tools. Results are JSON text with the same shapes as the REST bodies.
+// API as tools. Results are the REST bodies as structured content, with their
+// compact JSON as the text copy.
 // build is what get_info and the MCP server identity report as the version.
 func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *mcpserver.MCPServer {
 	o := newOperations(svc, build, opts...)
@@ -251,45 +150,32 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 		inventoryOperation(),
 	), o.listLoadedModels)
 
-	s.AddTool(mcp.NewTool(ToolPullModel,
+	addTool(s, mcp.NewTool(ToolPullModel,
+		mcp.WithInputSchema[PullModelInput](),
+		mcp.WithOutputSchema[PullModelOutput](),
 		tooldescmcpgo.Describe("Download a model onto a backend: start a pull job and return at once; poll get_job for progress.",
 			"The reference is an Ollama tag or hf.co/… GGUF (ollama), a Lemonade catalog name such as Qwen3-0.6B-GGUF (lemonade), "+
 				"an LM Studio hub reference such as ibm/granite-4-micro (lmstudio), or a Hugging Face repository owner/name "+
 				"(kserve: a download Job into a node's cache after a fit check). "+
 				"On ollama, lemonade and lmstudio the model is wired into kagent on success unless wire=false; on kserve it is wired when served."),
-		mcp.WithString(argModel, mcp.Required(), mcp.Description("Model reference to pull")),
-		backendArg("to pull on; default: the first configured"),
-		mcp.WithBoolean(argWire, mcp.Description("Create a kagent ModelConfig when the pull completes (ollama, lemonade, lmstudio; default: the server's autoWire setting)")),
-		mcp.WithString(argPreset, mcp.Description("kserve: the serving preset the download is for, whose serving object mounts the cache; default: the one preset serving the model")),
-		mcp.WithString(argNode, mcp.Description("kserve: node whose cache receives the download; default: the cache node or the node with the largest budget")),
-		dryRunArg("whether the model is there, on kserve the fit verdict and target node, and the ModelConfig it would wire"),
-		applyOnly(),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(false),
 		mcp.WithIdempotentHintAnnotation(false),
-	), o.pull)
+	), o.pullModel)
 
-	s.AddTool(mcp.NewTool(ToolLoadModel,
+	addTool(s, mcp.NewTool(ToolLoadModel,
+		mcp.WithInputSchema[LoadModelInput](),
+		mcp.WithOutputSchema[LoadModelOutput](),
 		tooldescmcpgo.Describe("Load a model into memory, or on kserve serve it from a preset after a fit check; auto-wire writes its ModelConfig.",
 			"kserve: refused with unavailable, nothing created, without the llm-d control plane, and refused before anything is created where no node (or GPU pool size) can host the preset. "+
 				"With auto-wire on kserve the ModelConfig is written before the model is ready and a load job follows it to readiness. "+
 				"A preset served already answers alreadyServing and servingNodes; placement copies on more nodes adds copies there, another node is conflict. mode commit is kserve only."),
-		mcp.WithString(argModel, mcp.Description("Model reference (required unless preset is given)")),
-		backendArg("holding the model; without it the model is resolved across backends"),
-		mcp.WithString(argKeepAlive, mcp.Description("Keep the model loaded this long after the last request: ollama a duration (10m) or -1 forever; lemonade only -1 (pins it); lmstudio ignores it")),
-		mcp.WithString(argPreset, mcp.Description("kserve: serving preset to compose the LLMInferenceService from; default: the single preset serving the model")),
-		mcp.WithString(argNode, mcp.Description("kserve: pin the workload to this node")),
-		mcp.WithString(argPlacement, mcp.Enum(backend.PlacementCopies, backend.PlacementSplit), mcp.Description("kserve: copies (default: one per node in nodes, else on node or the fit check's pick) or split: one model across one fast link's nodes")),
-		mcp.WithArray(argNodes, mcp.WithStringItems(), mcp.Description("kserve: split, the nodes in rank order, the first serving the API (default: the first fast link hosting the model); copies, one copy on each")),
-		mcp.WithBoolean(argTracing, mcp.Description("kserve: export the served model's traces under the caller's trace (default false: costs throughput); switching on a served preset answers conflict")),
-		dryRunArg("the fit verdict, the serving object it would create or where it serves already, and the ModelConfig it would wire"),
-		commitArgs(),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(false),
 		mcp.WithIdempotentHintAnnotation(true),
-	), o.load)
+	), o.loadModel)
 
 	addTool(s, mcp.NewTool(ToolListPresets,
 		mcp.WithInputSchema[ListPresetsInput](),
@@ -329,65 +215,53 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 		inventoryOperation(),
 	), o.listNodes)
 
-	s.AddTool(mcp.NewTool(ToolUnloadModel,
+	addTool(s, mcp.NewTool(ToolUnloadModel,
+		mcp.WithInputSchema[UnloadModelInput](),
+		mcp.WithOutputSchema[UnloadModelOutput](),
 		tooldescmcpgo.Describe("Unload a model from memory, or on kserve stop serving it and unwire its ModelConfig; the download stays.",
 			"On kserve only a ModelConfig this model-manager created is unwired; any other is named in modelConfigLeft. "+
 				"next says what list_loaded_models shows meanwhile. mode commit is kserve only."),
-		mcp.WithString(argModel, mcp.Required(), mcp.Description("Model reference")),
-		backendArg("holding the model; without it the model is resolved across backends"),
-		dryRunArg("on kserve the serving objects it would delete and the ModelConfig to unwire, elsewhere whether it is loaded"),
-		commitArgs(),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(true),
 		mcp.WithIdempotentHintAnnotation(true),
-	), o.unload)
+	), o.unloadModel)
 
-	s.AddTool(mcp.NewTool(ToolDeleteModel,
+	addTool(s, mcp.NewTool(ToolDeleteModel,
+		mcp.WithInputSchema[DeleteModelInput](),
+		mcp.WithOutputSchema[DeleteModelOutput](),
 		tooldescmcpgo.Describe("Delete a downloaded model and, by default, its kagent ModelConfig.",
 			"lmstudio answers unsupported (LM Studio removes models only with `lms rm` on the host): check list_backends' delete capability, and use unwire_model there to drop only the ModelConfig."),
-		mcp.WithString(argModel, mcp.Required(), mcp.Description("Model reference")),
-		backendArg("holding the model; without it the model is resolved across backends"),
-		mcp.WithBoolean(argUnwire, mcp.Description("Also remove the ModelConfig (default true)")),
-		dryRunArg("whether the model is loaded and the ModelConfig the delete would unwire, or the backend's refusal"),
-		applyOnly(),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(true),
 		mcp.WithIdempotentHintAnnotation(true),
 	), o.deleteModel)
 
-	s.AddTool(mcp.NewTool(ToolWireModel,
+	addTool(s, mcp.NewTool(ToolWireModel,
+		mcp.WithInputSchema[WireModelInput](),
+		mcp.WithOutputSchema[WireModelOutput](),
 		tooldescmcpgo.Describe("Create or refresh the kagent ModelConfig for a downloaded model so agents can use it.",
 			"The backend decides how the ModelConfig authenticates (a kserve model on the models Gateway forwards the caller's token, a keyless in-cluster endpoint gets kagent's placeholder key) "+
 				"unless apiKeyPassthrough or apiKeySecret says otherwise; the two are mutually exclusive. "+
 				"A ModelConfig Flux applies from git is never written live: gitops_owned names the Flux object."),
-		mcp.WithString(argModel, mcp.Required(), mcp.Description("Model reference")),
-		backendArg("holding the model; without it the model is resolved across backends"),
-		mcp.WithBoolean(argAPIKeyPassthrough, mcp.Description("Forward the Bearer token of the agent's request as the API key, for an endpoint that admits the person's token (the models Gateway); no Secret")),
-		mcp.WithString(argAPIKeySecret, mcp.Description("Name of an existing Secret in the kagent namespace holding a static API key the endpoint checks; model-manager never creates or deletes it")),
-		mcp.WithString(argAPIKeySecretKey, mcp.Description("Key within apiKeySecret holding the API key (default OPENAI_API_KEY)")),
-		dryRunArg("the manifests, the Flux object applying the ModelConfig from git, another owner's ModelConfig wiring it"),
-		commitArgs(),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(true),
 		mcp.WithIdempotentHintAnnotation(true),
-	), o.wire)
+	), o.wireModel)
 
-	s.AddTool(mcp.NewTool(ToolUnwireModel,
+	addTool(s, mcp.NewTool(ToolUnwireModel,
+		mcp.WithInputSchema[UnwireModelInput](),
+		mcp.WithOutputSchema[UnwireModelOutput](),
 		tooldescmcpgo.Describe("Delete the kagent ModelConfig model-manager created for a model, and its placeholder Secret; the model stays.",
 			"Also removes a leftover without an instance label (written before model-manager recorded its creator) once no Agent, AgentTemplate or Harness references it; "+
 				"referenced, it answers conflict naming them. A ModelConfig Flux applies from git is never deleted live: gitops_owned names the Flux object."),
-		mcp.WithString(argModel, mcp.Required(), mcp.Description("Model reference")),
-		backendArg("the ModelConfig belongs to; else found among the wired ones (conflict when ambiguous)"),
-		dryRunArg("the ModelConfig and Secret it would delete and the Flux object applying the ModelConfig from git"),
-		commitArgs(),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(true),
 		mcp.WithIdempotentHintAnnotation(true),
-	), o.unwire)
+	), o.unwireModel)
 
 	addTool(s, mcp.NewTool(ToolListJobs,
 		mcp.WithInputSchema[ListJobsInput](),
@@ -404,27 +278,23 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 		readOnly(),
 	), o.getJob)
 
-	s.AddTool(mcp.NewTool(ToolCancelJob,
+	addTool(s, mcp.NewTool(ToolCancelJob,
+		mcp.WithInputSchema[CancelJobInput](),
+		mcp.WithOutputSchema[CancelJobOutput](),
 		tooldescmcpgo.Describe("Cancel your pull or load task; a KServe download or serving resource continues independently.", "KServe cancellation stops this task's tracking and follow-up wiring. Stop shared Kubernetes work through its resource API with the required RBAC permissions; unload_model stops serving."),
-		mcp.WithString(argJobID, mcp.Required(), mcp.Description("Job id")),
-		dryRunArg("the job it would cancel"),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(true),
 		mcp.WithIdempotentHintAnnotation(true),
 	), o.cancelJob)
 
-	s.AddTool(mcp.NewTool(ToolStopDownload,
+	addTool(s, mcp.NewTool(ToolStopDownload,
+		mcp.WithInputSchema[StopDownloadInput](),
+		mcp.WithOutputSchema[StopDownloadOutput](),
 		tooldescmcpgo.Describe("Stop a running kserve download for everyone: delete its download Job as you.",
 			"Every task observing the download fails with download stopped; cancel_job only detaches your own task. "+
 				"Your Kubernetes RBAC decides (delete on batch/jobs in the serving namespace); without downstream OAuth it answers unsupported. "+
 				"Partial files stay in the cache for the next pull_model."),
-		mcp.WithString(argModel, mcp.Required(), mcp.Description("Repository (owner/name[:revision]) or preset name, as pull_model took it")),
-		backendArg("running the download"),
-		mcp.WithString(argPreset, mcp.Description("Only the download for this preset")),
-		mcp.WithString(argNode, mcp.Description("Only the download to this node's cache; required when the model downloads to several")),
-		mcp.WithString(argUID, mcp.Description("Stop only the download Job with this uid (a job's object.uid)")),
-		dryRunArg("the download Job it would delete, with the cluster checking your delete permission"),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(true),
@@ -432,330 +302,6 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 	), o.stopDownload)
 
 	return s
-}
-
-func (o *operations) pull(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	name, err := requiredString(req, argModel)
-	if err != nil {
-		return errResult(ctx, err), nil
-	}
-	var wire *bool
-	if raw, ok := req.GetArguments()[argWire]; ok {
-		if b, ok := raw.(bool); ok {
-			wire = &b
-		}
-	}
-	if err := refuseCommit(req, "pull_model", noCommitPull); err != nil {
-		return errResult(ctx, err), nil
-	}
-	opts := service.PullOptions{Backend: req.GetString(argBackend, ""), Model: name, Wire: wire, Preset: req.GetString(argPreset, ""), Node: req.GetString(argNode, "")}
-	if req.GetBool(argDryRun, false) {
-		plan, err := o.svc.PlanPull(ctx, opts)
-		return planResult(ctx, plan, err)
-	}
-	job, created, err := o.svc.Pull(ctx, opts)
-	if err != nil {
-		return errResult(ctx, err), nil
-	}
-	return jsonResult(map[string]any{keyJob: job, "created": created})
-}
-
-func (o *operations) load(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	name := req.GetString(argModel, "")
-	preset := req.GetString(argPreset, "")
-	if name == "" && preset == "" {
-		return errResult(ctx, fmt.Errorf("%w: model or preset is required", backend.ErrInvalid)), nil
-	}
-	opts := service.LoadOptions{Backend: req.GetString(argBackend, ""), Model: name, KeepAlive: req.GetString(argKeepAlive, ""), Preset: preset, Node: req.GetString(argNode, ""), Placement: req.GetString(argPlacement, ""), Nodes: req.GetStringSlice(argNodes, nil), Tracing: req.GetBool(argTracing, false)}
-	mode, err := modeOf(req)
-	switch {
-	case err != nil:
-		return errResult(ctx, err), nil
-	case mode == ModeCommit:
-		plan, err := o.svc.CommitLoad(ctx, opts, commitTarget(req), req.GetBool(argDryRun, false))
-		return commitPlanResult(ctx, plan, err, req.GetBool(argDryRun, false))
-	case req.GetBool(argDryRun, false):
-		plan, err := o.svc.PlanLoad(ctx, opts)
-		return planResult(ctx, plan, err)
-	}
-	m, err := o.svc.Load(ctx, opts)
-	if err != nil {
-		return errResult(ctx, err), nil
-	}
-	return jsonResult(m)
-}
-
-func (o *operations) unload(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	name, err := requiredString(req, argModel)
-	if err != nil {
-		return errResult(ctx, err), nil
-	}
-	mode, err := modeOf(req)
-	switch {
-	case err != nil:
-		return errResult(ctx, err), nil
-	case mode == ModeCommit:
-		plan, err := o.svc.CommitUnload(ctx, req.GetString(argBackend, ""), name, commitTarget(req), req.GetBool(argDryRun, false))
-		return commitPlanResult(ctx, plan, err, req.GetBool(argDryRun, false))
-	case req.GetBool(argDryRun, false):
-		plan, err := o.svc.PlanUnload(ctx, req.GetString(argBackend, ""), name)
-		return planResult(ctx, plan, err)
-	}
-	view, err := o.svc.Unload(ctx, req.GetString(argBackend, ""), name)
-	if err != nil {
-		return errResult(ctx, err), nil
-	}
-	out := map[string]any{argBackend: view.Backend, argModel: name, keyLoaded: false}
-	if view.Backend.Kind() == backend.NameKServe {
-		// The serving object is deleted, not gone: the list shows it as
-		// Terminating until Kubernetes has removed it and its pod.
-		out["status"] = "Terminating"
-		next := "the serving object is being deleted; list_loaded_models shows it with status Terminating (phase terminating) until it is gone, then no longer"
-		if inv := view.Inventory; inv != nil {
-			out["inventory"] = inv
-			if inv.Refreshing {
-				next += "; the cache inventory is rescanned in the background — list_models answers from the new scan once it is done"
-			} else {
-				next += "; the cache inventory is not rescanned (" + inv.Reason + ") — list_models answers from the last scan"
-			}
-		}
-		out["next"] = next
-	}
-	return jsonResult(out)
-}
-
-func (o *operations) deleteModel(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	name, err := requiredString(req, argModel)
-	if err != nil {
-		return errResult(ctx, err), nil
-	}
-	unwire := req.GetBool(argUnwire, true)
-	if err := refuseCommit(req, "delete_model", noCommitDelete); err != nil {
-		return errResult(ctx, err), nil
-	}
-	if req.GetBool(argDryRun, false) {
-		plan, err := o.svc.PlanDelete(ctx, req.GetString(argBackend, ""), name, unwire)
-		return planResult(ctx, plan, err)
-	}
-	b, err := o.svc.Delete(ctx, req.GetString(argBackend, ""), name, unwire)
-	if err != nil {
-		return errResult(ctx, err), nil
-	}
-	return jsonResult(map[string]any{argBackend: b, argModel: name, "deleted": true, "unwired": unwire})
-}
-
-func (o *operations) wire(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	name, err := requiredString(req, argModel)
-	if err != nil {
-		return errResult(ctx, err), nil
-	}
-	opts := backend.WireOptions{
-		APIKeyPassthrough: req.GetBool(argAPIKeyPassthrough, false),
-		APIKeySecret:      req.GetString(argAPIKeySecret, ""),
-		APIKeySecretKey:   req.GetString(argAPIKeySecretKey, ""),
-	}
-	mode, err := modeOf(req)
-	if err != nil {
-		return errResult(ctx, err), nil
-	}
-	if mode == ModeCommit {
-		view, err := o.svc.CommitWire(ctx, req.GetString(argBackend, ""), name, opts, commitTarget(req), req.GetBool(argDryRun, false))
-		if err != nil {
-			return errResult(ctx, err), nil
-		}
-		return jsonResult(commitView(view, req.GetBool(argDryRun, false)))
-	}
-	if req.GetBool(argDryRun, false) {
-		plan, err := o.svc.PlanWire(ctx, req.GetString(argBackend, ""), name, opts)
-		if err != nil {
-			return errResult(ctx, err), nil
-		}
-		return jsonResult(dryRunView(plan))
-	}
-	ref, err := o.svc.Wire(ctx, req.GetString(argBackend, ""), name, opts)
-	if err != nil {
-		return errResult(ctx, err), nil
-	}
-	return jsonResult(map[string]any{argBackend: ref.Backend, argModel: name, "modelConfig": ref})
-}
-
-func (o *operations) unwire(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	name, err := requiredString(req, argModel)
-	if err != nil {
-		return errResult(ctx, err), nil
-	}
-	mode, err := modeOf(req)
-	if err != nil {
-		return errResult(ctx, err), nil
-	}
-	if mode == ModeCommit {
-		view, err := o.svc.CommitUnwire(ctx, req.GetString(argBackend, ""), name, commitTarget(req), req.GetBool(argDryRun, false))
-		if err != nil {
-			return errResult(ctx, err), nil
-		}
-		return jsonResult(commitView(view, req.GetBool(argDryRun, false)))
-	}
-	if req.GetBool(argDryRun, false) {
-		plan, err := o.svc.PlanUnwire(ctx, req.GetString(argBackend, ""), name)
-		if err != nil {
-			return errResult(ctx, err), nil
-		}
-		return jsonResult(dryRunView(plan))
-	}
-	u, err := o.svc.Unwire(ctx, req.GetString(argBackend, ""), name)
-	if err != nil {
-		return errResult(ctx, err), nil
-	}
-	return jsonResult(unwiredView(name, u))
-}
-
-// unwiredView is an applied unwire's answer: the mode that ran, the backend
-// the ModelConfig belonged to and the ModelConfig deleted (name and
-// namespace), null with removed false when nothing was wired.
-func unwiredView(model string, u *service.Unwired) map[string]any {
-	out := map[string]any{argModel: model, argMode: ModeApply, "modelConfig": u.ModelConfig, "removed": u.ModelConfig != nil}
-	if u.Backend != "" {
-		out[argBackend] = u.Backend
-	}
-	return out
-}
-
-func (o *operations) cancelJob(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	id, err := requiredString(req, argJobID)
-	if err != nil {
-		return errResult(ctx, err), nil
-	}
-	if req.GetBool(argDryRun, false) {
-		job, err := o.svc.PlanCancel(ctx, id)
-		if err != nil {
-			return errResult(ctx, err), nil
-		}
-		return jsonResult(map[string]any{argDryRun: true, keyJob: job})
-	}
-	job, err := o.svc.CancelJob(ctx, id)
-	if err != nil {
-		return errResult(ctx, err), nil
-	}
-	return jsonResult(job)
-}
-
-func (o *operations) stopDownload(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	model, err := requiredString(req, argModel)
-	if err != nil {
-		return errResult(ctx, err), nil
-	}
-	b, stopped, err := o.svc.StopDownload(ctx, req.GetString(argBackend, ""), backend.StopDownloadRequest{
-		Ref:    model,
-		Preset: req.GetString(argPreset, ""),
-		Node:   req.GetString(argNode, ""),
-		UID:    req.GetString(argUID, ""),
-		DryRun: req.GetBool(argDryRun, false),
-	})
-	if err != nil {
-		return errResult(ctx, err), nil
-	}
-	return jsonResult(stopDownloadView(b, stopped))
-}
-
-// stopDownloadView is stop_download's answer in MCP and REST.
-func stopDownloadView(b backend.Name, stopped *backend.StoppedDownload) map[string]any {
-	out := map[string]any{argBackend: b, "download": stopped, "stopped": !stopped.DryRun}
-	if stopped.DryRun {
-		out[argDryRun] = true
-		out["next"] = "the cluster admits your delete; re-run without dryRun to stop the download for every task observing it"
-	} else {
-		out["next"] = "the download Job is being deleted; tasks observing it fail with download stopped, and pull_model starts it again"
-	}
-	return out
-}
-
-// commitView is a write's answer in mode commit: the plan and the pull
-// request (commit), with next saying what follows.
-func commitView(view *service.CommitView, dryRun bool) map[string]any {
-	out := dryRunView(view.WirePlan)
-	out[argDryRun], out[argMode] = dryRun, ModeCommit
-	switch c := view.Commit; {
-	case c == nil && view.AlreadyWired != nil:
-		out["next"] = "the served model is wired already by " + view.AlreadyWired.Namespace + "/" + view.AlreadyWired.Name + ": nothing to commit"
-	case c == nil:
-		out["next"] = "nothing is wired: nothing to commit"
-	case c.PullRequest == "" && !dryRun:
-		out["commit"], out["next"] = c, c.Repository+" already carries the change: nothing to commit"
-	case dryRun:
-		out["commit"], out["next"] = c, "re-run without dryRun to open the pull request as "+c.Author+" in "+c.Repository
-	default:
-		out["commit"], out["next"] = c, "review and merge "+c.PullRequest+"; Flux applies it after the merge"
-	}
-	return out
-}
-
-// planResult is an operational write's dry-run answer.
-func planResult(ctx context.Context, plan *service.OpPlan, err error) (*mcp.CallToolResult, error) {
-	if err != nil {
-		return errResult(ctx, err), nil
-	}
-	return jsonResult(struct {
-		DryRun bool `json:"dryRun"`
-		*service.OpPlan
-	}{true, plan})
-}
-
-// commitPlanResult is a load or unload in mode commit: the plan, the pull
-// request (commit) and what follows (next).
-func commitPlanResult(ctx context.Context, plan *service.OpPlan, err error, dryRun bool) (*mcp.CallToolResult, error) {
-	if err != nil {
-		return errResult(ctx, err), nil
-	}
-	var next string
-	switch c := plan.Commit; {
-	case c == nil && plan.AlreadyServing:
-		next = "the preset serves already: nothing to commit"
-	case c == nil:
-		next = "nothing to commit"
-	case dryRun:
-		next = "re-run without dryRun to open the pull request as " + c.Author + " in " + c.Repository
-	case c.PullRequest == "":
-		next = c.Repository + " already carries the change: nothing to commit"
-	default:
-		next = "review and merge " + c.PullRequest + "; Flux applies it after the merge"
-	}
-	return jsonResult(struct {
-		DryRun bool   `json:"dryRun"`
-		Mode   string `json:"mode"`
-		*service.OpPlan
-		Next string `json:"next"`
-	}{dryRun, ModeCommit, plan, next})
-}
-
-// dryRunView is a write tool's dry-run answer: the plan, marked as one.
-func dryRunView(plan *service.WirePlan) map[string]any {
-	out := map[string]any{argDryRun: true, argMode: ModeApply, argBackend: plan.Backend, argModel: plan.Model, "manifests": plan.Manifests}
-	if plan.ModelConfig != "" {
-		out["modelConfig"] = plan.ModelConfig
-	}
-	if plan.Namespace != "" {
-		out["namespace"] = plan.Namespace
-	}
-	if plan.GitOps != nil {
-		out["gitops"] = plan.GitOps
-	}
-	if plan.Replaces != "" {
-		out["replaces"] = plan.Replaces
-	}
-	if plan.AlreadyWired != nil {
-		out["alreadyWired"] = plan.AlreadyWired
-	}
-	return out
-}
-
-// requiredString reads a required argument; a missing or mistyped one is the
-// caller's invalid request, not a backend failure.
-func requiredString(req mcp.CallToolRequest, name string) (string, error) {
-	value, err := req.RequireString(name)
-	if err != nil {
-		return "", fmt.Errorf("%w: %w", backend.ErrInvalid, err)
-	}
-	return value, nil
 }
 
 // addTool registers an operation as a typed tool: mcp-go binds the arguments
@@ -771,14 +317,6 @@ func addTool[I, O any](s *mcpserver.MCPServer, tool mcp.Tool, run func(context.C
 		}
 		return mcp.NewToolResultStructuredOnly(out), nil
 	}))
-}
-
-func jsonResult(v any) (*mcp.CallToolResult, error) {
-	data, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return mcp.NewToolResultError("encode result failed"), nil
-	}
-	return mcp.NewToolResultText(string(data)), nil
 }
 
 // statusGrantRequired is muster's provider App contract: a tool result whose
