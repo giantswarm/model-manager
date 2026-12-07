@@ -324,13 +324,13 @@ func TestServingBackendCapabilitiesAndReads(t *testing.T) {
 	assert.Equal(t, "limit/7", results[1].(map[string]any)["id"], "limit is passed through")
 	status, body = f.do(t, http.MethodGet, Prefix+"/search", nil)
 	assert.Equal(t, http.StatusUnprocessableEntity, status)
-	assert.Equal(t, "invalid_request", body["error"].(map[string]any)["code"])
+	assert.Equal(t, "invalid_request", body["code"])
 	status, body = f.do(t, http.MethodGet, Prefix+"/search?q=x&limit=abc", nil)
 	assert.Equal(t, http.StatusUnprocessableEntity, status)
-	assert.Equal(t, "invalid_request", body["error"].(map[string]any)["code"])
+	assert.Equal(t, "invalid_request", body["code"])
 	status, body = f.do(t, http.MethodGet, Prefix+"/search?q=x&limit=-1", nil)
 	assert.Equal(t, http.StatusBadRequest, status)
-	assert.Equal(t, "invalid_request", body["error"].(map[string]any)["code"])
+	assert.Equal(t, "invalid_request", body["code"])
 
 	status, body = f.do(t, http.MethodPost, Prefix+"/models/fit-check", map[string]any{"model": "org/tiny", "preset": "tiny"})
 	require.Equal(t, http.StatusOK, status)
@@ -400,11 +400,11 @@ func TestServingReadsAreUnsupportedOnOllama(t *testing.T) {
 	for _, path := range []string{Prefix + "/presets", Prefix + "/search?q=x", Prefix + "/nodes"} {
 		status, body := f.do(t, http.MethodGet, path, nil)
 		assert.Equal(t, http.StatusNotImplemented, status, path)
-		assert.Equal(t, "unsupported", body["error"].(map[string]any)["code"], path)
+		assert.Equal(t, "unsupported", body["code"], path)
 	}
 	status, body := f.do(t, http.MethodPost, Prefix+"/models/fit-check", map[string]any{"model": "x"})
 	assert.Equal(t, http.StatusNotImplemented, status)
-	assert.Equal(t, "unsupported", body["error"].(map[string]any)["code"])
+	assert.Equal(t, "unsupported", body["code"])
 }
 
 func TestServingPullRefusesWireAndUnfit(t *testing.T) {
@@ -412,7 +412,7 @@ func TestServingPullRefusesWireAndUnfit(t *testing.T) {
 	// wire=true makes no sense on a serve-lifecycle backend.
 	status, body := f.do(t, http.MethodPost, Prefix+"/models/pull", map[string]any{"model": "org/new", "wire": true})
 	assert.Equal(t, http.StatusBadRequest, status)
-	assert.Contains(t, body["error"].(map[string]any)["message"], "wired when loaded")
+	assert.Contains(t, body["detail"], "wired when loaded")
 
 	// Default: no wiring after the pull; preset/node reach the backend.
 	status, body = f.do(t, http.MethodPost, Prefix+"/models/pull", map[string]any{"model": "org/new", "preset": "tiny", "node": "n1"})
@@ -550,7 +550,7 @@ func TestServingDeleteOfAServedModelKeepsItsModelConfig(t *testing.T) {
 
 	status, body = f.do(t, http.MethodDelete, Prefix+"/models/org%2Ftiny", nil)
 	require.Equal(t, http.StatusConflict, status, body)
-	assert.Contains(t, body["error"].(map[string]any)["message"], "unload it first")
+	assert.Contains(t, body["detail"], "unload it first")
 	_, ok = f.wirer.get(backend.NameKServe, "org/tiny")
 	assert.True(t, ok, "the refused delete left the ModelConfig")
 

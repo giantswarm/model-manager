@@ -67,3 +67,10 @@ func TestToolEffectsIncludeInventoryWrites(t *testing.T) {
 		}
 	}
 }
+
+// TestToolConventions holds tool and argument names, paging arguments,
+// annotations and output schemas to the MCP specification and mcp-toolkit's
+// tool conventions.
+func TestToolConventions(t *testing.T) {
+	require.NoError(t, tooldescmcpgo.CheckServerConventions(docsServer(), tooldesc.Conventions{}))
+}

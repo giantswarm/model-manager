@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"strings"
 
 	"github.com/giantswarm/model-manager/internal/backend"
@@ -89,13 +88,8 @@ type PullModelOutput struct {
 	Plan    *service.OpPlan `json:"plan,omitempty"`
 }
 
-// status is the REST status: 202, the download runs on, unless a dry run.
-func (o *PullModelOutput) status() int {
-	if o.DryRun {
-		return http.StatusOK
-	}
-	return http.StatusAccepted
-}
+// accepted: an applied pull answers 202 over REST, the download running on.
+func (o *PullModelOutput) accepted() bool { return !o.DryRun }
 
 func (o *operations) pullModel(ctx context.Context, in PullModelInput) (*PullModelOutput, error) {
 	if err := refuseCommit(in.Mode, ToolPullModel, noCommitPull); err != nil {
@@ -130,15 +124,18 @@ type LoadModelInput struct {
 	CommitTarget
 }
 
-// LoadModelOutput is load_model's answer: the loaded model (result), or on a
-// dry run or in mode commit the plan.
+// LoadModelOutput is load_model's answer: the backend and the model reference
+// (as given, else the preset's model), and the loaded model (result) or, on a
+// dry run or in mode commit, the plan.
 type LoadModelOutput struct {
-	DryRun bool               `json:"dryRun"`
-	Mode   string             `json:"mode"`
-	Result *service.ModelView `json:"result,omitempty"`
-	Plan   *service.OpPlan    `json:"plan,omitempty"`
-	Commit *gitops.Result     `json:"commit,omitempty"`
-	Next   string             `json:"next,omitempty"`
+	DryRun  bool               `json:"dryRun"`
+	Mode    string             `json:"mode"`
+	Backend backend.Name       `json:"backend"`
+	Model   string             `json:"model"`
+	Result  *service.ModelView `json:"result,omitempty"`
+	Plan    *service.OpPlan    `json:"plan,omitempty"`
+	Commit  *gitops.Result     `json:"commit,omitempty"`
+	Next    string             `json:"next,omitempty"`
 }
 
 func (o *operations) loadModel(ctx context.Context, in LoadModelInput) (*LoadModelOutput, error) {
@@ -153,19 +150,23 @@ func (o *operations) loadModel(ctx context.Context, in LoadModelInput) (*LoadMod
 		if err != nil {
 			return nil, err
 		}
+		out.Backend, out.Model = plan.Backend, plan.Model
 		out.Plan, out.Commit, out.Next = splitCommit(plan, in.DryRun, "the preset serves already: nothing to commit")
 	case in.DryRun:
 		plan, err := o.svc.PlanLoad(ctx, opts)
 		if err != nil {
 			return nil, err
 		}
-		out.Plan = plan
+		out.Backend, out.Model, out.Plan = plan.Backend, plan.Model, plan
 	default:
 		m, err := o.svc.Load(ctx, opts)
 		if err != nil {
 			return nil, err
 		}
-		out.Result = m
+		out.Backend, out.Model, out.Result = m.Backend, m.Name, m
+	}
+	if in.Model != "" {
+		out.Model = in.Model
 	}
 	return out, nil
 }

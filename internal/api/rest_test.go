@@ -465,7 +465,7 @@ func TestOpenAPIServed(t *testing.T) {
 		} `json:"components"`
 	}
 	require.NoError(t, yaml.Unmarshal(body, &doc), "served openapi.yaml is not valid YAML")
-	assert.Contains(t, doc.Components.Schemas["Backend"].Required, "loading", "loading is required on Backend")
+	assert.Contains(t, doc.Components.Schemas["BackendResponse"].Required, "loading", "loading is required on a backend")
 	assert.Contains(t, doc.Components.Schemas["Loading"].Properties, "keepAliveScope")
 	assert.Contains(t, doc.Components.Schemas, "NodeInfo")
 }
@@ -540,7 +540,7 @@ func TestPullFailureAndValidation(t *testing.T) {
 
 	status, body = f.do(t, http.MethodPost, Prefix+"/models/pull", map[string]any{"model": ""})
 	assert.Equal(t, http.StatusBadRequest, status)
-	assert.Equal(t, "invalid_request", body["error"].(map[string]any)["code"])
+	assert.Equal(t, "invalid_request", body["code"])
 
 	req, _ := http.NewRequest(http.MethodPost, f.srv.URL+Prefix+"/models/pull", strings.NewReader("{not json"))
 	resp, err := http.DefaultClient.Do(req)
@@ -687,7 +687,7 @@ func TestWireUnwireAndDisabled(t *testing.T) {
 	assert.Equal(t, true, body["modelConfig"].(map[string]any)["apiKeyPassthrough"], "the caller's shape reaches the ModelConfig on any backend")
 	status, body = f.do(t, http.MethodPost, Prefix+"/models/wire", map[string]any{"model": "qwen3:0.6b", "apiKeyPassthrough": true, "apiKeySecret": "my-key"})
 	assert.Equal(t, http.StatusBadRequest, status, body)
-	assert.Contains(t, body["error"].(map[string]any)["message"], "mutually exclusive")
+	assert.Contains(t, body["detail"], "mutually exclusive")
 	status, body = f.do(t, http.MethodPost, Prefix+"/models/wire", map[string]any{"model": "qwen3:0.6b", "apiKeySecret": "my-key"})
 	require.Equal(t, http.StatusOK, status, body)
 	assert.Equal(t, "my-key", body["modelConfig"].(map[string]any)["apiKeySecret"], "a static key of the caller's")
@@ -707,7 +707,7 @@ func TestWireUnwireAndDisabled(t *testing.T) {
 	nf := newFixture(t, false)
 	status, body = nf.do(t, http.MethodPost, Prefix+"/models/wire", map[string]any{"model": "qwen3:0.6b"})
 	assert.Equal(t, http.StatusNotImplemented, status)
-	assert.Equal(t, "unsupported", body["error"].(map[string]any)["code"])
+	assert.Equal(t, "unsupported", body["code"])
 	status, _ = nf.do(t, http.MethodPost, Prefix+"/models/pull", map[string]any{"model": "x:1", "wire": true})
 	assert.Equal(t, http.StatusNotImplemented, status, "explicit wire=true without Kubernetes access is refused")
 	status, body = nf.do(t, http.MethodPost, Prefix+"/models/pull", map[string]any{"model": "x:1"})
@@ -721,7 +721,7 @@ func TestUnsupportedCapability(t *testing.T) {
 	f.backend.caps.LoadedModels = false
 	status, body := f.load(t, map[string]any{"model": "qwen3:0.6b"})
 	assert.Equal(t, http.StatusNotImplemented, status)
-	assert.Equal(t, "unsupported", body["error"].(map[string]any)["code"])
+	assert.Equal(t, "unsupported", body["code"])
 	status, _ = f.do(t, http.MethodGet, Prefix+"/loaded", nil)
 	assert.Equal(t, http.StatusNotImplemented, status)
 }

@@ -1,1328 +1,2831 @@
-openapi: 3.1.0
-info:
-  title: model-manager API
-  version: 1.0.0
-  description: |
-    Backend-agnostic model management for the Giant Swarm Agent Platform.
-
-    One API implemented by serving backends (`ollama` for laptop/agentlab
-    installs, `kserve` for GPU installs, `lemonade` for hosts running Lemonade
-    Server — FastFlowLM on AMD Ryzen AI NPUs, llama.cpp on GPU and CPU —
-    and `lmstudio` for hosts running LM Studio, which serves no delete). One
-    model-manager runs one or several of them at once (`--backends`, chart
-    value `backends`). Clients MUST call `GET /api/v1/backends` first and
-    render only what each backend's capability flags allow: a false flag
-    means the matching operation answers `501 unsupported` on that backend.
-    `GET /api/v1/backend` stays for clients of one backend: it describes the
-    default backend (the first configured) and names the others in
-    `backends`.
-
-    Every model, loaded entry, job, node, preset, fit result and ModelConfig
-    reference carries `backend`. Reads take an optional `?backend=` filter and
-    otherwise aggregate every backend — a backend that fails to answer is
-    reported in the response's `errors` while the others' items are returned
-    (`502` only when every backend failed). Mutations take an optional
-    `backend` in the body (or query, on `DELETE /api/v1/models/{name}`); a
-    request without it is resolved to the one backend holding the reference —
-    a reference that exists on several backends answers `409 conflict` (name
-    the backend), one on none `404`. A pull without `backend` goes to the
-    default backend. An unknown or unconfigured backend name answers `400
-    invalid_request`, listing the configured ones.
-
-    Model references are backend-native strings and may contain `/` and `:`
-    (e.g. `smollm2:135m`, `hf.co/org/repo:Q4_K_M`). Path parameters therefore
-    capture the remainder of the path; mutating operations take the reference
-    in a JSON body instead.
-
-    The same operations are available as MCP tools (streamable HTTP at `/mcp`,
-    tool names in `x-mcp-tool` below; through muster they appear as
-    `x_<server>_<tool>`).
-
-    The `kserve` backend adds, behind its capability flags: serving presets
-    (`GET /api/v1/presets`), hub search (`GET /api/v1/search`), a fit check
-    (`POST /api/v1/models/fit-check`) and the per-node budget / cache view
-    (`GET /api/v1/nodes`). On kserve, pull and load accept `preset` and `node`,
-    a refused fit answers `412 does_not_fit`, and a `load` job follows a served
-    model to readiness before wiring it into kagent.
-servers:
-  - url: /
-tags:
-  - name: backend
-  - name: models
-  - name: jobs
-  - name: wiring
-  - name: serving
-    description: kserve capabilities (presets, search, fit check, nodes)
-  - name: health
-paths:
-  /healthz:
-    get:
-      tags: [health]
-      summary: Liveness
-      operationId: healthz
-      responses:
-        "200":
-          description: alive
-          content:
-            text/plain:
-              schema: { type: string, example: ok }
-  /readyz:
-    get:
-      tags: [health]
-      summary: Readiness (the API is serving)
-      description: |
-        Does not depend on the serving backend: with the host Ollama or Lemonade Server down the
-        API stays reachable and `GET /api/v1/backend` reports `healthy: false`.
-      operationId: readyz
-      responses:
-        "200":
-          description: serving
-  /backendz:
-    get:
-      tags: [health]
-      summary: Backend reachability probe (503 when a serving backend does not answer)
-      description: 200 only when every configured backend answers; the 503 body names the ones that do not.
-      operationId: backendz
-      responses:
-        "200":
-          description: every backend answers
-        "503":
-          description: a backend is unreachable
-  /api/v1/backends:
-    get:
-      tags: [backend]
-      summary: Every configured backend, in order, each with its own health, capability flags, endpoints and load semantics
-      description: |
-        The first entry is the default backend. Clients build one group of
-        models per backend from these descriptors and the `backend` field on
-        every model; the capability flags of the model's own backend decide
-        which controls render for it.
-      operationId: listBackends
-      x-mcp-tool: list_backends
-      responses:
-        "200":
-          description: backend descriptors
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [backends]
-                properties:
-                  backends:
-                    type: array
-                    items: { $ref: "#/components/schemas/Backend" }
-                  backendsReason:
-                    type: string
-                    description: "why `backends` is empty — the `no_backend` wording: no backend is registered on this instance, the namespace it watches for backend documents and how to register one. Absent while a backend is configured, so a client tells an installation without a backend from a read that missed one; a ModelConfig labelled with a backend that is not listed is left over from one that went"
-  /api/v1/backend:
-    get:
-      tags: [backend]
-      summary: One backend — the named one, else the default — plus the names of every configured backend
-      description: |
-        `endpoint` is the backend as model-manager dials it; `agentEndpoint`
-        the backend as agent pods dial it (what ModelConfigs point at), when
-        the backend has one. Render controls per capability flag. `loading`
-        says how the backend brings models into memory and lets them go —
-        use it to word a not-loaded model ("loads on first request" versus
-        "not serving"), never the backend name. `backends` names every
-        configured backend; a client that sees more than one switches to
-        `GET /api/v1/backends`.
-      operationId: getBackend
-      x-mcp-tool: get_backend
-      parameters:
-        - $ref: "#/components/parameters/BackendQuery"
-      responses:
-        "200":
-          description: backend descriptor
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Backend" }
-        "400": { $ref: "#/components/responses/InvalidRequest" }
-  /api/v1/openapi.yaml:
-    get:
-      tags: [backend]
-      summary: This document
-      operationId: getOpenAPI
-      responses:
-        "200":
-          description: OpenAPI document
-          content:
-            application/yaml:
-              schema: { type: string }
-  /api/v1/models:
-    get:
-      tags: [models]
-      summary: Downloaded models (inventory) of one or every backend, enriched with loaded state and ModelConfig
-      operationId: listModels
-      x-mcp-tool: list_models
-      parameters:
-        - $ref: "#/components/parameters/BackendQuery"
-      responses:
-        "200":
-          description: inventory; `errors` names the backends that could not be read (their models are missing)
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [models]
-                properties:
-                  models:
-                    type: array
-                    items: { $ref: "#/components/schemas/Model" }
-                  errors: { $ref: "#/components/schemas/BackendErrors" }
-        "400": { $ref: "#/components/responses/InvalidRequest" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "502": { $ref: "#/components/responses/BackendError" }
-  /api/v1/models/{name}:
-    parameters:
-      - $ref: "#/components/parameters/ModelName"
-      - $ref: "#/components/parameters/BackendQuery"
-    get:
-      tags: [models]
-      summary: One downloaded model
-      operationId: getModel
-      x-mcp-tool: get_model
-      responses:
-        "200":
-          description: model
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Model" }
-        "400": { $ref: "#/components/responses/InvalidRequest" }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "409": { $ref: "#/components/responses/Ambiguous" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "502": { $ref: "#/components/responses/BackendError" }
-    delete:
-      tags: [models]
-      summary: Delete a downloaded model (and by default its ModelConfig)
-      operationId: deleteModel
-      x-mcp-tool: delete_model
-      parameters:
-        - name: unwire
-          in: query
-          description: Also remove the ModelConfig. Default true.
-          schema: { type: boolean, default: true }
-      responses:
-        "200":
-          description: deleted
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  backend: { type: string, description: the backend the model was deleted from }
-                  model: { type: string }
-                  deleted: { type: boolean }
-                  unwired: { type: boolean }
-        "400": { $ref: "#/components/responses/InvalidRequest" }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "409": { $ref: "#/components/responses/Ambiguous" }
-        "501": { $ref: "#/components/responses/Unsupported" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "502": { $ref: "#/components/responses/BackendError" }
-  /api/v1/loaded:
-    get:
-      tags: [models]
-      summary: Models currently loaded / serving, on one or every backend that lists them
-      operationId: listLoaded
-      x-mcp-tool: list_loaded_models
-      parameters:
-        - $ref: "#/components/parameters/BackendQuery"
-      responses:
-        "200":
-          description: loaded models; `errors` names the backends that could not be read
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [loaded]
-                properties:
-                  loaded:
-                    type: array
-                    items: { $ref: "#/components/schemas/LoadedModel" }
-                  errors: { $ref: "#/components/schemas/BackendErrors" }
-        "400": { $ref: "#/components/responses/InvalidRequest" }
-        "501": { $ref: "#/components/responses/Unsupported" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "502": { $ref: "#/components/responses/BackendError" }
-  /api/v1/models/pull:
-    post:
-      tags: [models, jobs]
-      summary: Start importing a model; returns a job immediately
-      description: |
-        Starts a background import and returns `202` with a private job. A pending
-        import with the same user, client, actor, scopes, ID token, backend instance
-        and operation settings is returned with `created: false` after checking
-        current resource access. Poll `GET /api/v1/jobs/{id}` for progress. On
-        success the model is wired into kagent (job `result` carries the
-        ModelConfig reference) unless `wire` is false or the server's autoWire
-        is off. On kserve the job echoes `preset` and `node`: the values the
-        request named right away, and the node model-manager picked itself
-        once the fit check ran. The pull runs on `backend`, else on the
-        default backend (the first configured): a pull names a model that
-        does not exist yet, so nothing else can pick the backend.
-      operationId: pullModel
-      x-mcp-tool: pull_model
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [model]
-              properties:
-                backend: { $ref: "#/components/schemas/BackendName" }
-                model:
-                  type: string
-                  description: "Model reference (ollama registry tag or hf.co/... GGUF ref; lemonade catalog model name such as Qwen3-0.6B-GGUF — `lemonade list`; lmstudio hub reference such as ibm/granite-4-micro — `lms ls`; kserve Hugging Face repository owner/name[:revision])"
-                  example: smollm2:135m
-                wire:
-                  type: boolean
-                  description: Create a ModelConfig on completion (ollama, lemonade, lmstudio; default = server autoWire; kserve refuses true — models are wired when served)
-                preset:
-                  type: string
-                  description: kserve — the serving preset the download is for; its LLMInferenceService mounts the resulting cache directory. Default = the single preset serving the model.
-                node:
-                  type: string
-                  description: "kserve — node whose cache receives the download; must be eligible (GET /api/v1/nodes), else the job fails with does_not_fit and the eligibility reason. Default = the cache node, else the eligible node with the largest budget."
-      responses:
-        "202":
-          description: job accepted (or joined)
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [job, created]
-                properties:
-                  job: { $ref: "#/components/schemas/Job" }
-                  created: { type: boolean }
-        "413": { $ref: "#/components/responses/RequestTooLarge" }
-        "400": { $ref: "#/components/responses/InvalidRequest" }
-        "501": { $ref: "#/components/responses/Unsupported" }
-  /api/v1/models/load:
-    post:
-      tags: [models]
-      summary: Load a model into memory / start serving it
-      description: |
-        ollama: a keep-alive load that pre-warms the model — Ollama re-arms
-        the eviction timer on every later request with that request's own
-        keep-alive (or the server's `OLLAMA_KEEP_ALIVE` when it sends none),
-        so the `keepAlive` given here holds only until the next inference
-        request (`loading.keepAliveScope: request`). The response is the
-        loaded model with `running.expiresAt`, the deadline Ollama reports
-        right after the load. kserve: fit-checks the model, composes an
-        `LLMInferenceService` from the preset (the only way to serve on kserve)
-        and creates it — refused with `503 unavailable` and nothing created
-        where the llm-d control plane is not installed (the API not served, or
-        the CRDs without the controller); a create the llmisvc admission
-        webhook cannot take yet (no ready endpoint right after the serving
-        slice is installed) is retried for up to two minutes within the call's
-        deadline, then refused with `503 unavailable` naming the webhook and
-        nothing created; the response has `loaded=true` with
-        `running.status` `Pending` until the workload is ready, and a `load` job (see
-        `GET /api/v1/jobs`) follows readiness and wires the model into kagent.
-        Loading an already-served preset again is a no-op. lemonade: `POST
-        /api/v1/load` on the Lemonade Server, which starts the model's
-        backend process (FastFlowLM on the NPU, llama.cpp, ...) and answers
-        once it is ready — no keep-alive: the model stays until unloaded or
-        until another model of its type needs the slot; `keepAlive: "-1"`
-        pins it against that displacement, other values are ignored. The
-        response is the loaded model with `running.device` and
-        `running.pinned`. lmstudio: `POST /api/v1/models/load`, which reads
-        the weights and answers with the resident instance; the load persists
-        until unloaded (LM Studio exempts an explicit load from its idle TTL
-        and from Auto-Evict) and `keepAlive` has nothing to map onto, since
-        the endpoint takes no TTL. Loading an already-resident model is a
-        no-op: LM Studio loads an instance, not a model, so a repeat would
-        pin a second copy.
-      operationId: loadModel
-      x-mcp-tool: load_model
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                backend: { $ref: "#/components/schemas/BackendName" }
-                model: { type: string, description: model reference; required unless preset is given }
-                keepAlive:
-                  type: string
-                  description: |
-                    ollama keep-alive after this load (duration such as 10m; -1 = forever).
-                    Default = model-manager's `--default-keep-alive`, reported as
-                    `loading.keepAliveDefault`. Later inference requests replace it
-                    with their own keep-alive. lemonade: only `-1` has a meaning —
-                    it pins the model against slot eviction; every other value is
-                    ignored (no idle timer). lmstudio: ignored entirely — its
-                    load endpoint accepts no TTL, and an explicitly loaded
-                    model has no idle timer to set.
-                preset:
-                  type: string
-                  description: kserve — serving preset to compose the LLMInferenceService from. Default = the single preset serving the model.
-                node:
-                  type: string
-                  description: "kserve — pin the workload to this node; must be eligible (GET /api/v1/nodes), else 412 does_not_fit with the eligibility reason and no LLMInferenceService is created."
-                tracing:
-                  type: boolean
-                  default: false
-                  description: "kserve — export the served model's traces: composes `spec.tracing: {}` on the LLMInferenceService, which KServe completes from its tracing preset (the platform's OTLP endpoint and tenant), so the model's spans appear under the caller's trace. Off by default: detailed vLLM traces cost throughput. Reported as `running.tracing`. A preset already served with the other setting answers 409 conflict: stop it first, switching tracing restarts the model."
-      responses:
-        "200":
-          description: the loaded model — `loaded=true`, `running` as the backend reports it right after the load (ollama with `expiresAt`; lemonade with `device` and `pinned`; kserve with `status` Pending)
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Model" }
-        "413": { $ref: "#/components/responses/RequestTooLarge" }
-        "400": { $ref: "#/components/responses/InvalidRequest" }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "409":
-          description: an LLMInferenceService of that name exists for another model or is not managed by model-manager; or the reference exists on several backends and none was named
-          content:
-            application/problem+json:
-              schema: { $ref: "#/components/schemas/Error" }
-        "412": { $ref: "#/components/responses/DoesNotFit" }
-        "501": { $ref: "#/components/responses/Unsupported" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "502": { $ref: "#/components/responses/BackendError" }
-  /api/v1/models/stop-download:
-    post:
-      tags: [models]
-      summary: Stop a running shared download for every task observing it (kserve)
-      description: |
-        Deletes the download Job the request names with the caller's own Kubernetes credentials,
-        so the cluster's RBAC decides (`delete` on `batch/jobs` in the serving namespace). The Job
-        is shared: every task observing it fails with `download stopped`, while `DELETE
-        /api/v1/jobs/{id}` only detaches the caller's own task. `model` is a repository
-        (`owner/name[:revision]`) or a preset name; `node` and `preset` narrow the match, and a
-        reference matching several running downloads answers `400` naming them. `uid` stops the
-        Job only when it is still the one with that uid; the delete carries it as a precondition.
-        `dryRun` asks the cluster to admit the delete without performing it. Without downstream
-        OAuth the call would run with the ServiceAccount's permissions and answers `501`. Partial
-        files stay in the cache for the next pull.
-      operationId: stopDownload
-      x-mcp-tool: stop_download
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/ModelRequest" }
-      responses:
-        "200":
-          description: the download Job is being deleted, or on a dry run would be
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  backend: { type: string }
-                  stopped: { type: boolean, description: false on a dry run }
-                  dryRun: { type: boolean }
-                  next: { type: string }
-                  download:
-                    type: object
-                    properties:
-                      model: { type: string }
-                      node: { type: string }
-                      preset: { type: string }
-                      dryRun: { type: boolean }
-                      object:
-                        type: object
-                        description: the download Job's identity
-                        properties:
-                          group: { type: string }
-                          version: { type: string }
-                          resource: { type: string }
-                          namespace: { type: string }
-                          name: { type: string }
-                          uid: { type: string }
-        "413": { $ref: "#/components/responses/RequestTooLarge" }
-        "400": { $ref: "#/components/responses/InvalidRequest" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "409":
-          description: the running download Job has another uid, or was replaced while stopping it
-          content:
-            application/problem+json:
-              schema: { $ref: "#/components/schemas/Error" }
-        "501": { $ref: "#/components/responses/Unsupported" }
-        "502": { $ref: "#/components/responses/BackendError" }
-  /api/v1/models/fit-check:
-    post:
-      tags: [serving]
-      summary: Check whether a model fits a node before downloading or serving it (kserve)
-      description: |
-        Resolves the weight size from the Hugging Face Hub
-        (`model.safetensors.index.json`, else the file tree, else the preset's
-        `weightsGiB`), adds the serving overhead (the preset's `overheadGiB`,
-        default 30 GiB) and compares the sum with the memory budget of the
-        target node (GPU memory from the node labels when present, else
-        allocatable memory; the node annotation
-        `model-manager.giantswarm.io/memory-budget-gib` overrides it —
-        `budgetSource` says which applied). `fits=false` is a 200 with the
-        explanation in `reason`; pull and load refuse such models with
-        `412 does_not_fit`. A `node` that is not a serving target
-        (`eligible: false` on `GET /api/v1/nodes`, or a CPU-only node that is
-        not listed there) answers `fits=false` with the eligibility reason
-        and no `node`; pull and load refuse it the same way, before any Job
-        or LLMInferenceService is created. Without a `node` only eligible nodes
-        are considered. The hub lookups are bounded (`--kserve-hf-timeout`,
-        default 4 s): when the hub does not answer, a preset's `weightsGiB`
-        sizes the model (`weightsSource: preset`) and `reason` says the hub did
-        not answer within the timeout; a model no preset serves answers an
-        error saying the same.
-      operationId: fitCheck
-      x-mcp-tool: check_fit
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                backend: { $ref: "#/components/schemas/BackendName", description: "the backend to check on; required only when several configured backends offer fit checks (else 409)" }
-                model: { type: string, description: Hugging Face repository owner/name; required unless preset is given }
-                preset: { type: string }
-                node: { type: string, description: "node to check against — must be eligible (GET /api/v1/nodes); default = of the eligible nodes that host the model, the smallest (the least budget), the one with the most free budget among equals; when none hosts it, the one with the most free budget, whose verdict names why" }
-      responses:
-        "200":
-          description: fit result
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/FitResult" }
-        "413": { $ref: "#/components/responses/RequestTooLarge" }
-        "400": { $ref: "#/components/responses/InvalidRequest" }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "409": { $ref: "#/components/responses/Ambiguous" }
-        "501": { $ref: "#/components/responses/Unsupported" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "502": { $ref: "#/components/responses/BackendError" }
-  /api/v1/presets:
-    get:
-      tags: [serving]
-      summary: Curated serving presets (kserve), of one or every backend that offers them
-      description: |
-        The published `ServingPreset` ConfigMaps of the platform
-        (`agent-platform.giantswarm.io/serving-preset=true`), resolved to what a
-        client needs to pick one: model, runtime, GPUs, weights + overhead
-        requirements, arguments.
-      operationId: listPresets
-      x-mcp-tool: list_presets
-      parameters:
-        - $ref: "#/components/parameters/BackendQuery"
-      responses:
-        "200":
-          description: presets
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [presets]
-                properties:
-                  presets:
-                    type: array
-                    items: { $ref: "#/components/schemas/Preset" }
-                  errors: { $ref: "#/components/schemas/BackendErrors" }
-        "400": { $ref: "#/components/responses/InvalidRequest" }
-        "501": { $ref: "#/components/responses/Unsupported" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "502": { $ref: "#/components/responses/BackendError" }
-  /api/v1/search:
-    get:
-      tags: [serving]
-      summary: Search the model hub (kserve — Hugging Face Hub) of one or every backend that has one
-      operationId: searchModels
-      x-mcp-tool: search_models
-      parameters:
-        - $ref: "#/components/parameters/BackendQuery"
-        - name: q
-          in: query
-          required: true
-          schema: { type: string }
-        - name: limit
-          in: query
-          schema: { type: integer, default: 20, maximum: 50 }
-      responses:
-        "200":
-          description: search results, most downloaded first
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [results]
-                properties:
-                  query: { type: string }
-                  results:
-                    type: array
-                    items: { $ref: "#/components/schemas/SearchResult" }
-                  errors: { $ref: "#/components/schemas/BackendErrors" }
-        "400": { $ref: "#/components/responses/InvalidRequest" }
-        "501": { $ref: "#/components/responses/Unsupported" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "502": { $ref: "#/components/responses/BackendError" }
-  /api/v1/nodes:
-    get:
-      tags: [serving]
-      summary: Node memory budgets, reservations and download caches
-      description: |
-        kserve: the accelerator nodes only — nodes that advertise the
-        configured GPU resource (`gpuResourceName` of the discovery ConfigMap,
-        default `nvidia.com/gpu`; capacity or allocatable > 0) or carry a
-        gpu-feature-discovery label (`nvidia.com/gpu.present`, `.count`,
-        `.product`); CPU-only nodes are not serving capacity and are left
-        out. Each node comes with its memory budget for fit checks
-        (`budgetSource`: `gpu-labels` from the NVIDIA feature-discovery labels,
-        `allocatable` memory, or `annotation` when the node carries
-        `model-manager.giantswarm.io/memory-budget-gib: "<GiB>"` — the
-        per-node override for unified-memory nodes), what running models
-        reserve, the download cache the node holds, and `eligible`: whether a
-        model can be served there right now — the node is ready, inside the
-        serving `nodeSelector` of the discovery ConfigMap, and can mount the
-        cache claim whenever predictors mount it (cache enabled with
-        `cache.redirectPolicy` on) and the claim is pinned to nodes (a static
-        local PersistentVolume). `eligibilityReason` explains a false value,
-        e.g. `outside the serving node selector
-        (kubernetes.io/hostname=spark-8723); cache claim hf-cache is pinned to
-        spark-8723` or `not ready`; pull, load and fit-check refuse such a
-        node with that reason. `message` reports an ignored, unparsable
-        annotation.
-
-        ollama: one node, the proxied host (`name` = the host agents dial,
-        e.g. `172.21.0.1`). Ollama's API has no capacity endpoint, so
-        `budgetBytes` (= `allocatableMemoryBytes`) is `MemTotal` of
-        `/proc/meminfo` as the model-manager pod sees it (`budgetSource:
-        host-meminfo`; the machine's RAM when pod and Ollama share a kernel,
-        the VM's under Docker Desktop or another VM-backed runtime) unless the
-        operator set the chart value `ollama.memoryBudgetGiB`
-        (`--ollama-memory-budget-gib`): then `budgetBytes` is that figure with
-        `budgetSource: override` while `allocatableMemoryBytes` stays the
-        pod's `MemTotal` — the counterpart of the kserve node annotation; a
-        value that is not a positive number of GiB is ignored and named in
-        `message`. `reservedBytes` is the sum of `size` over Ollama's `/api/ps`,
-        `accelerated` says whether any loaded model has memory on an
-        accelerator (`size_vram` > 0). `gpuCount` is 0 — accelerators are not
-        observable through Ollama's API; the per-model share is
-        `running.vramBytes` on `/models` and `/loaded` — and there is no
-        `cache`. `message` explains the figures.
-
-        lemonade: one node, the proxied host (`name` = the host agents dial),
-        described by Lemonade's own `GET /api/v1/system-info`: `budgetBytes`
-        (= `allocatableMemoryBytes`) is the host memory Lemonade reports
-        (`budgetSource: system-info`), `gpuCount` and `gpuProduct` are the
-        accelerators Lemonade found available — the NPU (named) and the GPUs
-        — `reservedBytes` is the sum of the catalog sizes of the loaded models
-        (Lemonade reports no per-model memory), and `cache` is Lemonade's
-        model store (`mountPath`, the downloaded models and their sizes,
-        `inventory: models`). Always eligible.
-      operationId: listNodes
-      x-mcp-tool: list_nodes
-      parameters:
-        - $ref: "#/components/parameters/BackendQuery"
-      responses:
-        "200":
-          description: nodes of one or every backend that reports them; `errors` names the backends that could not be read
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [nodes]
-                properties:
-                  nodes:
-                    type: array
-                    items: { $ref: "#/components/schemas/NodeInfo" }
-                  errors: { $ref: "#/components/schemas/BackendErrors" }
-        "400": { $ref: "#/components/responses/InvalidRequest" }
-        "501": { $ref: "#/components/responses/Unsupported" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "502": { $ref: "#/components/responses/BackendError" }
-  /api/v1/models/unload:
-    post:
-      tags: [models]
-      summary: Unload a model from memory / stop serving it
-      operationId: unloadModel
-      x-mcp-tool: unload_model
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/ModelRequest" }
-      responses:
-        "200":
-          description: unloaded
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  backend: { type: string, description: the backend the model was unloaded from }
-                  model: { type: string }
-                  loaded: { type: boolean, const: false }
-        "413": { $ref: "#/components/responses/RequestTooLarge" }
-        "400": { $ref: "#/components/responses/InvalidRequest" }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "409": { $ref: "#/components/responses/Ambiguous" }
-        "501": { $ref: "#/components/responses/Unsupported" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "502": { $ref: "#/components/responses/BackendError" }
-  /api/v1/models/wire:
-    post:
-      tags: [wiring]
-      summary: Create or refresh the kagent ModelConfig for a downloaded model
-      description: |
-        The backend decides how the ModelConfig authenticates against the endpoint: a kserve
-        model routed on the models Gateway forwards the caller's own Bearer token
-        (`apiKeyPassthrough: true`, no Secret — the Gateway admits a person's token and nothing
-        else), a keyless in-cluster endpoint behind kagent's OpenAI provider gets the placeholder
-        `OPENAI_API_KEY` Secret model-manager creates. `apiKeyPassthrough` or `apiKeySecret` in
-        the request overrides the backend's decision for any backend; the two together are
-        refused (`400`), as the ModelConfig itself refuses them.
-      operationId: wireModel
-      x-mcp-tool: wire_model
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/ModelRequest" }
-      responses:
-        "200":
-          description: wired
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  backend: { type: string, description: the backend the model was wired on }
-                  model: { type: string }
-                  modelConfig: { $ref: "#/components/schemas/ModelConfigRef" }
-        "413": { $ref: "#/components/responses/RequestTooLarge" }
-        "400": { $ref: "#/components/responses/InvalidRequest" }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "409":
-          description: a ModelConfig with the derived name exists but is not managed by model-manager; or the reference exists on several backends and none was named
-          content:
-            application/problem+json:
-              schema: { $ref: "#/components/schemas/Error" }
-        "501": { $ref: "#/components/responses/Unsupported" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "502": { $ref: "#/components/responses/BackendError" }
-  /api/v1/models/unwire:
-    post:
-      tags: [wiring]
-      summary: Delete the ModelConfig model-manager created for a model (never one created by someone else)
-      description: |
-        Without `backend` the managed ModelConfigs are consulted first — the
-        model may be gone from its backend: one backend wiring the reference
-        is unambiguous, several answer `409`, none falls back to resolving the
-        reference across backends (absent everywhere counts as success).
-      operationId: unwireModel
-      x-mcp-tool: unwire_model
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/ModelRequest" }
-      responses:
-        "200":
-          description: unwired (absent counts as success)
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  backend: { type: string, description: the backend whose ModelConfig was removed; absent when nothing was found }
-                  model: { type: string }
-                  modelConfig: { type: "null" }
-        "413": { $ref: "#/components/responses/RequestTooLarge" }
-        "400": { $ref: "#/components/responses/InvalidRequest" }
-        "409": { $ref: "#/components/responses/Ambiguous" }
-        "501": { $ref: "#/components/responses/Unsupported" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "502": { $ref: "#/components/responses/BackendError" }
-  /api/v1/jobs:
-    get:
-      tags: [jobs]
-      summary: List user-owned jobs with current backend access, newest first
-      operationId: listJobs
-      x-mcp-tool: list_jobs
-      parameters:
-        - $ref: "#/components/parameters/BackendQuery"
-      responses:
-        "200":
-          description: jobs
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [jobs]
-                properties:
-                  jobs:
-                    type: array
-                    items: { $ref: "#/components/schemas/Job" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "502": { $ref: "#/components/responses/BackendError" }
-  /api/v1/jobs/{id}:
-    parameters:
-      - name: id
-        in: path
-        required: true
-        schema: { type: string }
-    get:
-      tags: [jobs]
-      summary: One user-owned job with progress and current backend access
-      operationId: getJob
-      x-mcp-tool: get_job
-      responses:
-        "200":
-          description: job
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Job" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "502": { $ref: "#/components/responses/BackendError" }
-        "404": { $ref: "#/components/responses/NotFound" }
-    delete:
-      tags: [jobs]
-      summary: Cancel a user-owned task without deleting shared Kubernetes work
-      operationId: cancelJob
-      x-mcp-tool: cancel_job
-      responses:
-        "200":
-          description: job after cancellation request
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Job" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "502": { $ref: "#/components/responses/BackendError" }
-        "404": { $ref: "#/components/responses/NotFound" }
 components:
-  parameters:
-    ModelName:
-      name: name
-      in: path
-      required: true
-      description: Model reference; may contain `/` and `:` (the remainder of the path is the name).
-      schema: { type: string }
-      example: smollm2:135m
-    BackendQuery:
-      name: backend
-      in: query
-      required: false
-      description: "Restrict the operation to one configured backend (`GET /api/v1/backends` lists them). Reads without it aggregate every backend; a reference without it is resolved to the one backend holding it. An unknown or unconfigured name answers 400."
-      schema: { $ref: "#/components/schemas/BackendName" }
   responses:
     Unauthorized:
-      description: "no valid bearer (mcp-oauth), or the cluster rejected the caller's own token (code `invalid_token`, with --downstream-oauth) — sign in again; the WWW-Authenticate challenge names the protected resource metadata"
       content:
+        application/json:
+          schema:
+            description: mcp-oauth's OAuth error (RFC 6749 Section 5.2 members)
+            properties:
+              error:
+                type: string
+              error_description:
+                type: string
+            type: object
         application/problem+json:
-          schema: { $ref: "#/components/schemas/Error" }
-    RequestTooLarge:
-      description: request body exceeds 1 MiB
-      content:
-        application/problem+json:
-          schema: { $ref: "#/components/schemas/Error" }
-    Ambiguous:
-      description: the reference exists on several backends and the request named none — repeat it with `backend`
-      content:
-        application/problem+json:
-          schema: { $ref: "#/components/schemas/Error" }
-    NotFound:
-      description: model or job not found
-      content:
-        application/problem+json:
-          schema: { $ref: "#/components/schemas/Error" }
-    InvalidRequest:
-      description: malformed request
-      content:
-        application/problem+json:
-          schema: { $ref: "#/components/schemas/Error" }
-    Unsupported:
-      description: the backend/deployment does not offer this operation (capability flag is false)
-      content:
-        application/problem+json:
-          schema: { $ref: "#/components/schemas/Error" }
-    Forbidden:
-      description: the cluster refused the caller — model-manager acts as the caller, so their own Kubernetes RBAC decides — or the token names no single OAuth client or actor; or a commit has no usable GitHub authorization (`auth_required`, `grant_required` with `apps`), which a new bearer for model-manager does not fix; not retryable as is
-      content:
-        application/problem+json:
-          schema: { $ref: "#/components/schemas/Error" }
-    BackendError:
-      description: the serving backend failed or is unreachable
-      content:
-        application/problem+json:
-          schema: { $ref: "#/components/schemas/Error" }
-    DoesNotFit:
-      description: "the fit check refused the model (kserve) — the numbers do not fit, or the named node is not a serving target (eligible=false on GET /api/v1/nodes); the message says which"
-      content:
-        application/problem+json:
-          schema: { $ref: "#/components/schemas/Error" }
+          schema:
+            $ref: "#/components/schemas/Problem"
+      description: "The bearer is missing or refused: sign in again"
+      headers:
+        WWW-Authenticate:
+          description: The Bearer challenge, with resource_metadata (RFC 9728 Section 5.1) and, for a refused token, error="invalid_token"
+          schema:
+            type: string
   schemas:
-    Error:
-      type: object
-      required: [type, title, status, error]
+    AddBackendInput:
+      additionalProperties: false
       properties:
-        type: { type: string, example: "about:blank" }
-        title: { type: string }
-        status: { type: integer, minimum: 400, maximum: 599 }
-        detail: { type: string }
+        agentEndpoint:
+          description: "Host backend base URL as reached by agent pods (default: endpoint)"
+          type: string
+        apiServer:
+          description: "kserve: the target apiserver URL (required unless cluster is local)"
+          type: string
+        caBundle:
+          description: "kserve: the target apiserver's CA bundle, PEM (required unless cluster is local)"
+          type: string
+        cluster:
+          description: "kserve: target cluster name; local (default) is the cluster model-manager runs on"
+          type: string
+        credentialsKey:
+          description: Key in that Secret (default token)
+          type: string
+        credentialsSecret:
+          description: "kserve: Secret in the serving namespace holding the Hugging Face token (optional)"
+          type: string
+        discoveryName:
+          description: "kserve: name of the discovery ConfigMap (default agent-platform-model-serving)"
+          type: string
+        discoveryNamespace:
+          description: "kserve: namespace of the model-serving discovery ConfigMap (default: the serving namespace)"
+          type: string
+        dryRun:
+          description: Render the document and the ConfigMap without writing (default false)
+          type: boolean
+        endpoint:
+          description: Host backend base URL as reached by model-manager (ollama, lmstudio, lemonade)
+          type: string
+        gpuPoolNodeSelector:
+          description: "kserve: the GPU pool's node labels, key=value[,key=value] (giantswarm.io/machine-pool=<cluster>-<pool>); replaces the discovery's gpuPool.nodeSelector"
+          type: string
+        gpuPoolTaint:
+          description: "kserve: the GPU pool's taint, key[=value][:effect] (nvidia.com/gpu:NoSchedule); replaces the discovery ConfigMap's gpuPool.taint"
+          type: string
+        kind:
+          description: "Backend kind: ollama|lmstudio|lemonade|kserve"
+          type: string
+        mode:
+          description: "apply (default): write the ConfigMap as you. commit is not available yet"
+          enum:
+            - apply
+            - commit
+          type: string
+        name:
+          description: "Backend name (default: the kind); kserve also takes kserve-<cluster>, one backend per serving cluster"
+          type: string
+        organization:
+          description: "kserve: target organization, naming Secret org-<organization>/<cluster>-kubeconfig (none: no commit target; Flux-labelled objects not unloaded live)"
+          type: string
+        servingNamespace:
+          description: "kserve: the serving namespace on the target (required)"
+          type: string
+        source:
+          description: "Who registers it: person (default) or cluster-manager"
+          type: string
+      required:
+        - kind
+      type: object
+    AddBackendOutput:
+      additionalProperties: false
+      properties:
+        backend:
+          $ref: "#/components/schemas/BackendResponse"
+        configMap:
+          $ref: "#/components/schemas/ConfigMapRef"
+        created:
+          type: boolean
+        document:
+          type: string
+        dryRun:
+          type: boolean
         error:
-          type: object
-          required: [code, message]
-          properties:
-            code:
-              type: string
-              enum: [not_found, invalid_request, request_too_large, no_backend, unsupported, conflict, gitops_owned, invalid_token, auth_required, grant_required, repository_unavailable, forbidden, does_not_fit, unavailable, backend_error]
-            message: { type: string }
-            apps: { type: array, items: { type: string } }
-            pullRequests:
-              type: array
-              items: { type: string, format: uri }
-              description: "the pull requests a commit opened in the repositories before the one it was refused in, which stay open; only when there are any"
-    BackendName:
-      type: string
-      enum: [ollama, kserve, lemonade, lmstudio]
-      description: a configured backend's driver name
-    BackendErrors:
+          type: string
+        registered:
+          type: boolean
+      required:
+        - dryRun
+        - document
+        - configMap
+        - created
+        - registered
       type: object
-      description: "per-backend failures of an aggregate read, keyed by backend name: the named backends could not be read (host server down, API unavailable) and their items are missing; absent when every backend answered"
-      additionalProperties: { type: string }
-      example: { lemonade: "dial tcp 172.21.0.1:13305: connection refused" }
-    ModelRequest:
-      type: object
-      required: [model]
+    BackendResponse:
+      additionalProperties: false
       properties:
-        backend: { $ref: "#/components/schemas/BackendName" }
-        model: { type: string }
-        apiKeyPassthrough: { type: boolean, description: "wire only: the ModelConfig forwards the Bearer token of the agent's incoming request to the endpoint as the API key; no Secret is referenced or created. Mutually exclusive with apiKeySecret." }
-        apiKeySecret: { type: string, description: "wire only: an existing Secret in the kagent namespace holding a static API key the endpoint checks; model-manager never creates or deletes it" }
-        apiKeySecretKey: { type: string, description: "wire only: the key within apiKeySecret (default OPENAI_API_KEY)" }
-        preset: { type: string, description: "kserve: the serving preset (pull, load, fit-check); stop-download: only the download for this preset" }
-        node: { type: string, description: "kserve: the node (pull, load, fit-check); stop-download: only the download to this node's cache" }
-        uid: { type: string, description: "stop-download only: stop the download Job only while it has this uid" }
-        dryRun: { type: boolean, description: "stop-download only: the cluster admits the delete without performing it" }
-    Capabilities:
+        agentEndpoint:
+          type: string
+        backend:
+          type: string
+        backends:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        capabilities:
+          $ref: "#/components/schemas/Capabilities"
+        endpoint:
+          type: string
+        gpuPool:
+          $ref: "#/components/schemas/GPUPool"
+        healthy:
+          type: boolean
+        loading:
+          $ref: "#/components/schemas/Loading"
+        message:
+          type: string
+        source:
+          type: string
+        target:
+          $ref: "#/components/schemas/Target"
+        version:
+          type: string
+        wiring:
+          $ref: "#/components/schemas/WiringInfo"
+      required:
+        - source
+        - capabilities
+        - backend
+        - healthy
+        - loading
       type: object
-      description: Explicit data — render per flag, never per backend name.
-      required: [pull, pullProgress, delete, load, unload, loadedModels, wire, presets, fitCheck, nodeInventory, search]
+    BlockingModelConfig:
+      additionalProperties: false
       properties:
-        pull: { type: boolean, description: import a model by reference }
-        pullProgress: { type: boolean, description: pull jobs report bytes completed/total }
-        delete: { type: boolean, description: "remove a downloaded model; false on lmstudio, which removes models only through its `lms rm` CLI on the host — the call then answers 501 unsupported" }
-        load: { type: boolean, description: load into memory / start serving }
-        unload: { type: boolean, description: evict / stop serving }
-        loadedModels: { type: boolean, description: list loaded models with memory use }
-        wire: { type: boolean, description: create kagent ModelConfigs (needs Kubernetes access) }
-        presets: { type: boolean, description: curated serving presets (kserve) }
-        fitCheck: { type: boolean, description: node-memory fit check (kserve) }
-        nodeInventory: { type: boolean, description: "GET /nodes reports nodes with memory budgets and reservations (kserve: the accelerator nodes with their download cache and eligibility; ollama: the proxied host from /proc/meminfo and /api/ps; lemonade: the proxied host from Lemonade's system-info; false on lmstudio, which reports no host hardware)" }
-        search: { type: boolean, description: model hub search (kserve) }
-    Backend:
+        model:
+          type: string
+        name:
+          type: string
+        namespace:
+          type: string
+        reason:
+          type: string
+      required:
+        - model
+        - namespace
+        - name
+        - reason
       type: object
-      required: [backend, healthy, capabilities, loading]
+    CancelJobOutput:
+      additionalProperties: false
       properties:
         backend:
           type: string
-          enum: [ollama, kserve, lemonade, lmstudio]
-        backends:
-          type: array
-          items: { $ref: "#/components/schemas/BackendName" }
-          description: "every configured backend in order, the first being the default backend — only on the descriptor GET /api/v1/backend answers; a client that sees more than one name reads GET /api/v1/backends"
-          example: [ollama, lemonade]
-        source:
+        bytesCompleted:
+          format: int64
+          type: integer
+        bytesTotal:
+          format: int64
+          type: integer
+        createdAt:
+          format: date-time
           type: string
-          enum: [static, person, cluster-manager]
-          description: "where the backend came from: static (--backends / chart values), or a backend document registered at runtime by a person or by cluster-manager (docs/backends.md)"
-        target:
-          type: object
-          description: "kserve on a target cluster (a registered document's `kserve.target`): cluster and organization only, never the apiserver; absent for the local cluster and for host backends. Also stamped on the backend's models, nodes and presets"
-          properties:
-            cluster: { type: string }
-            organization: { type: string }
-        gpuPool:
-          type: object
-          description: "kserve: the GPU node pool scheduling in effect — the pool taint tolerated and the pool label selected on the composed predictors, the download Jobs and the inventory scan pods (the discovery ConfigMap's `spec.gpuPool`, a registered document's `kserve.gpuPool` replacing it; docs/backends.md). Absent when none is configured"
-          properties:
-            taint:
-              type: object
-              required: [key]
-              properties:
-                key: { type: string, example: nvidia.com/gpu }
-                value: { type: string, description: "empty: every value is tolerated (Exists)" }
-                effect: { type: string, enum: [NoSchedule, PreferNoSchedule, NoExecute], description: "empty: every effect" }
-            nodeSelector:
-              type: object
-              additionalProperties: { type: string }
-              example: { giantswarm.io/machine-pool: gpu01-gpu-l4 }
-        version: { type: string, description: backend server version }
-        endpoint: { type: string, description: backend endpoint as reached by model-manager }
-        agentEndpoint:
-          type: string
-          description: |
-            Backend endpoint as reached by agent pods — the host written into
-            ModelConfigs (ollama: `--ollama-agent-host`, defaulting to
-            `endpoint`; lemonade: `--lemonade-agent-host` plus `/api/v1`, the
-            OpenAI-compatible base URL; lmstudio: `--lmstudio-agent-host` plus
-            `/v1`, likewise OpenAI-compatible). Clients that match ModelConfigs to models by hostname
-            compare against this, not `endpoint`. kserve: the models Gateway's
-            origin (`https://models.<cluster>.<domain>` for a workload-cluster
-            target) every served model is routed under; absent without the
-            Gateway, when every served model has its own Service in
-            `running.endpoint` / `modelConfig.endpoint`.
-          example: http://172.21.0.1:11434
-        healthy: { type: boolean }
-        message: { type: string }
-        capabilities: { $ref: "#/components/schemas/Capabilities" }
-        loading: { $ref: "#/components/schemas/Loading" }
-        wiring:
-          type: object
-          description: present when wire=true
-          properties:
-            namespace: { type: string }
-            apiVersion: { type: string, example: api.kagent.dev/v1alpha3, description: "the group/version the ModelConfigs are written in — the one the cluster serves: api.kagent.dev from kagent 1.3 on, kagent.dev before it" }
-            autoWire: { type: boolean }
-    Loading:
-      type: object
-      description: |
-        How the backend brings models into memory and lets them go. A client
-        explains a not-loaded model from these flags — "loads on first
-        request" when `onDemand`, "not serving, agents fail" when not — and
-        never from the backend name. ollama: `onDemand` and `idleEviction`
-        true, `keepAliveScope: request`. kserve: both false, no keep-alive
-        fields. lemonade: `onDemand` true, `idleEviction` false, no keep-alive
-        fields — a loaded model stays until unloaded or until another model of
-        its type needs the slot (Lemonade's `max_loaded_models`, one per type
-        by default); that is displacement, not idle eviction. lmstudio:
-        `onDemand` true, `idleEviction` false, no keep-alive fields — a load
-        through this API is explicit, which LM Studio exempts from its idle
-        TTL and from Auto-Evict, so the model stays until unloaded. Mind the
-        asymmetry there: a model LM Studio JIT-loaded instead (what an agent
-        turn does to a not-loaded model) does get its default idle TTL, so
-        `idleEviction` describes the backend's own loads, not every way a
-        model can reach memory. Older model-managers omit the block: treat
-        that as unknown.
-      required: [onDemand, idleEviction]
-      properties:
-        onDemand:
+        dryRun:
           type: boolean
-          description: the backend loads a model on the first inference request naming it (ollama, lemonade, lmstudio — the latter only while its just-in-time loading is on); false means it must be loaded / served explicitly before agents can use it (kserve)
-        idleEviction:
-          type: boolean
-          description: the backend evicts idle models on its own (ollama keep-alive); false means a loaded model stays until unloaded (kserve; lemonade — until unloaded or displaced by another model of its type; lmstudio — an explicitly loaded model is exempt from LM Studio's idle TTL, though a JIT-loaded one is not)
-        keepAliveDefault:
+        error:
           type: string
-          description: |
-            model-manager's default keep-alive for `POST /api/v1/models/load`
-            when the request carries none (the configured
-            `--default-keep-alive`). NOT the host's own default for inference
-            traffic (Ollama's `OLLAMA_KEEP_ALIVE`, 5m unless set) — that is not
-            observable through the API, and it is what agent requests re-arm.
-            Absent when the backend has no keep-alive.
-          example: 5m
-        keepAliveScope:
+        finishedAt:
+          format: date-time
           type: string
-          enum: [request, server]
-          description: |
-            `request` — every inference request re-arms the eviction timer with
-            its own keep-alive, or the server default when it sends none, so a
-            Load only pre-warms (ollama). `server` — a fixed server-side timer
-            requests do not change. Absent when the backend has no keep-alive.
-    Model:
-      type: object
-      required: [name, sizeBytes, loaded]
-      properties:
-        name: { type: string, example: smollm2:135m }
-        backend: { $ref: "#/components/schemas/BackendName" }
-        digest: { type: string }
-        sizeBytes: { type: integer, format: int64 }
-        modifiedAt: { type: string, format: date-time }
-        format: { type: string, example: gguf }
-        family: { type: string, example: llama }
-        parameterSize: { type: string, example: 134.52M }
-        quantization: { type: string, example: Q8_0 }
-        contextLength: { type: integer, format: int64, description: "the model's own context length, what its weights allow; the window agents run it at is modelConfig.contextLength" }
-        runtime: { type: string, example: flm, description: "what the backend runs the model with, on backends that have several (lemonade: the recipe — flm is FastFlowLM on the NPU, llamacpp, ryzenai-llm, ...); absent on ollama and kserve (one runtime)" }
-        capabilities:
-          type: array
-          description: "model features (completion, tools, vision, embedding, thinking); lemonade maps its labels onto these (chat → completion, tool-calling → tools, reasoning → thinking, embeddings → embedding) and passes the others through (transcription, image, tts, coding, ...); lmstudio maps its capability object (trained_for_tool_use → tools, vision → vision, reasoning → thinking) and reports embedding models as embedding"
-          items: { type: string }
-        node: { type: string, description: node holding the cache entry (kserve) }
-        downloaded:
-          type: boolean
-          description: kserve — false for a model known only from a preset or a running LLMInferenceService whose weights are not cached yet; absent means the backend lists downloads only
-        path: { type: string, description: "kserve — cache directory (the LLMInferenceService name the storage-initializer uses). Directories whose top level holds no model (no config.json, no weights file — Hugging Face client internals such as hf-home or xet) are not listed. The name is the repository known to have filled the directory (pre-warm marker, else the cache index recorded while an InferenceService served from it), else the preset or InferenceService of the same name, else the directory name." }
-        preset: { type: string, description: "kserve — the serving preset whose model this is: the preset of the same name, else the one the LLMInferenceService that filled the directory was composed from, else the single preset serving the repository" }
-        loaded: { type: boolean }
-        running: { $ref: "#/components/schemas/LoadedModel" }
-        modelConfig: { $ref: "#/components/schemas/ModelConfigRef" }
-    LoadedModel:
-      type: object
-      required: [name, sizeBytes]
-      properties:
-        name: { type: string }
-        backend: { $ref: "#/components/schemas/BackendName" }
-        digest: { type: string }
-        sizeBytes: { type: integer, format: int64, description: "memory footprint (kserve — the preset's weights; lemonade — the catalog size, Lemonade reports no per-model memory; lmstudio — the model's size on disk, LM Studio reports no per-instance memory either)" }
-        vramBytes: { type: integer, format: int64 }
-        contextLength: { type: integer, format: int64 }
-        expiresAt: { type: string, format: date-time, description: when the backend will evict the model (absent = forever/unknown) }
-        endpoint: { type: string, description: "inference URL (kserve — the model's address: its route on the models Gateway or its in-cluster Service; the platform's LLM endpoint when `publicName` is set). `interfaces[].path` is relative to it." }
-        node: { type: string }
-        pool: { type: string, description: "kserve: the GPU pool the predictor is pinned to (its giantswarm.io/machine-pool selector), when it is pinned to one" }
-        status:
+        id:
           type: string
-          description: "ollama, lemonade and lmstudio `loaded` (lemonade reports its own state, e.g. `loading`, until the model's backend process answers; lmstudio lists an instance only once it is resident); kserve LLMInferenceService readiness `Ready`, `NotReady`, `Pending` or `Terminating`"
-          example: loaded
-        message: { type: string, description: kserve — why the model is not ready }
-        resource: { type: string, description: kserve — LLMInferenceService name (also the cache directory and the kagent ModelConfig name) }
-        kind: { type: string, enum: [LLMInferenceService], description: kserve — the serving object's kind behind `resource` }
-        preset: { type: string, description: kserve — preset the LLMInferenceService was created from }
-        gpus: { type: integer, format: int64, description: kserve — accelerators the workload requests }
-        managedBy: { type: string, description: kserve — app.kubernetes.io/managed-by of the LLMInferenceService (model-manager, backstage, ...); unload works for model-manager's and for preset-labelled ones }
-        tracing: { type: boolean, description: "kserve — the served model exports traces (the LLMInferenceService carries spec.tracing); absent when it does not" }
-        device: { type: string, example: npu, description: "lemonade — where the model runs as Lemonade reports it: npu, gpu, cpu, or several such as `gpu npu`" }
-        pinned: { type: boolean, description: lemonade — exempt from slot eviction (loaded with keepAlive -1) }
-        runtime: { $ref: "#/components/schemas/Runtime" }
-        interfaces:
-          type: array
-          description: |
-            kserve — the API interfaces the model's running server registered, read from its
-            `GET /openapi.json` once each time the model turns Ready (vLLM registers a family of
-            routes only when the model's task includes it: a generate model answers `Completions`,
-            `Responses`, `Messages` and `AnthropicTokenCount`, a pooling model `Embeddings`).
-            Absent before the model is Ready; `[]` with `interfacesReason` when the server publishes
-            no route list (a runtime started with `--disable-fastapi-docs`), names chat completions and
-            embeddings side by side (a server that registers every route whatever the model serves,
-            vLLM before 0.16) or could not be read. A preset states no interfaces.
-          items: { $ref: "#/components/schemas/Interface" }
-        interfacesReason: { type: string, description: "kserve — why `interfaces` is empty on a Ready model" }
-        publicName:
+        model:
           type: string
-          example: qwen3-5-4b
-          description: |
-            kserve, on an installation with the platform's LLM endpoint (its LLM endpoint document) —
-            the model's name on the endpoint, what a client sends as `model` there: the preset's name.
-            The model is on the endpoint as two `AgentgatewayModel`s — `<preset>-workload`, Internal,
-            provider Custom on the workload Service with its `interfaces` as formats, matched on the
-            Hugging Face id vLLM serves; and `<preset>`, the public virtual model targeting it, which
-            rewrites the request's `model` — while its serving object exists, from the first Ready with
-            interfaces on;
-            `endpoint` is then the endpoint's URL (its public one when the installation publishes it),
-            and the model's ModelConfig reaches it at the in-cluster listener.
-        publicNameReason: { type: string, description: "kserve, on an installation with the LLM endpoint — why a served model is not on it (not Ready yet, no interfaces reported, not created from a preset, the object could not be written)" }
-        runtimeImage: { type: string, description: "kserve — the image the serving object's main container runs: its own, else the well-known template's" }
-        chartVersion: { type: string, description: "kserve — the chart version of the preset the load created the object from (its `model-manager.giantswarm.io/preset-chart-version` annotation); absent on an object model-manager did not create or whose preset named none" }
-    Runtime:
-      type: object
-      description: kserve — the runtime serving a Ready model, as its server reports it
-      required: [name]
-      properties:
-        name: { type: string, example: vllm, description: the runtime the llm-d template starts }
-        version: { type: string, example: 0.23.0, description: "the server's `GET /version` as it answers (a source build reports `0.1.dev<n>+g<commit>`); absent when it did not answer. Nothing is judged by it." }
-    Interface:
-      type: object
-      required: [type, path]
-      properties:
-        type:
-          type: string
-          enum: [Completions, Responses, Messages, AnthropicTokenCount, Embeddings]
-          description: |
-            agentgateway's format name (an `AgentgatewayModel`'s `custom.formats`): `Completions` is
-            OpenAI chat completions (`/v1/chat/completions`, the legacy `/v1/completions` with it),
-            `Responses` the OpenAI Responses API, `Messages` Anthropic Messages,
-            `AnthropicTokenCount` Anthropic's `count_tokens`, `Embeddings` OpenAI embeddings
-        path: { type: string, example: /v1/chat/completions, description: the registered route, relative to `endpoint` }
-    ModelConfigRef:
-      type: object
-      description: |
-        kagent ModelConfig of a model. ollama, lemonade and lmstudio: named after the model
-        reference (`smollm2:135m` → `smollm2-135m`, `qwen3-it-4b-FLM` →
-        `qwen3-it-4b-flm`). kserve: named after the
-        LLMInferenceService (`qwen3-8-27b`), the same rule the portal's serve flow
-        applies; a ModelConfig someone else created for the same predictor
-        (same host, same served model name) counts as the model's wiring and is
-        reported with `managed: false` — model-manager never duplicates or
-        deletes it.
-      required: [name, namespace, ready, managed]
-      properties:
-        name: { type: string, example: smollm2-135m }
-        backend: { $ref: "#/components/schemas/BackendName", description: "the backend the ModelConfig belongs to (label model-manager.giantswarm.io/backend); with the model reference it identifies the ModelConfig — the same reference on two backends is two ModelConfigs, the second named <derived>-<backend>. Absent on a ModelConfig without the label." }
-        namespace: { type: string, example: kagent }
-        apiVersion: { type: string, example: api.kagent.dev/v1alpha3, description: "the ModelConfig's group/version; kagent.dev/v1alpha3 on one Flux applies from git at the old group after the move to api.kagent.dev, until its file in git moves (mode commit)" }
-        provider: { type: string, example: Ollama }
-        model: { type: string, description: the backend's model reference }
-        providerModel: { type: string, description: spec.model — the name the provider serves the model under (kserve — the LLMInferenceService's spec.model.name) }
-        endpoint: { type: string, description: openAI.baseUrl or ollama.host }
-        apiKeyPassthrough: { type: boolean, description: "spec.apiKeyPassthrough — the agent forwards the caller's Bearer token to the endpoint as the API key (kserve models routed on the models Gateway); absent when a Secret supplies the key" }
-        apiKeySecret: { type: string, description: "spec.apiKeySecret — the Secret the static key is read from: model-manager's placeholder <name>-api-key, or the caller's own; absent with apiKeyPassthrough" }
-        contextLength: { type: integer, format: int64, example: 32768, description: "spec.ollama.options.num_ctx — the context window in tokens agents run the model at: the chart value ollama.contextLength capped at the model's own context length. Absent when the ModelConfig sets none, and the server's default applies (Ollama's depends on the host's VRAM: 4096 tokens below 24 GiB)" }
-        think: { type: boolean, example: false, description: "spec.ollama.think — the chat request's think field agents send: the chart value ollama.think, written only for a model with the thinking capability (Ollama refuses true for any other) and only where kagent's ModelConfig has the field (kagent 1.0.3 and later). false has the model answer directly, true has it reason first. Absent when the ModelConfig sets none, and Ollama's default applies: a thinking model thinks before every answer" }
-        managed: { type: boolean, description: created by model-manager (only these are updated or deleted) }
-        ready: { type: boolean, description: "kagent's Accepted condition is True and, whenever the controller reports it, its ResolvedRefs condition (the referenced API-key Secret exists and holds the key) is True too — kagent API v2 reports a missing Secret there while Accepted stays True; a status without ResolvedRefs (kagent 0.x) is judged by Accepted alone" }
-        message: { type: string, description: the message of the condition holding ready back, or the Accepted message once ready }
-    Job:
-      type: object
-      required: [id, type, model, phase, bytesCompleted, bytesTotal, percent, createdAt, wire]
-      properties:
-        id: { type: string }
-        backend: { $ref: "#/components/schemas/BackendName", description: "the backend the job runs on; the same reference pulled on two backends is two jobs" }
-        type:
-          type: string
-          enum: [pull, load]
-          description: pull = import with progress; load = kserve — follows a served model to readiness, then wires it (result = ModelConfigRef)
-        model: { type: string }
-        phase:
-          type: string
-          enum: [pending, running, succeeded, failed, cancelled]
-        status: { type: string, description: backend progress message, e.g. pulling manifest }
-        bytesCompleted: { type: integer, format: int64 }
-        bytesTotal: { type: integer, format: int64 }
-        percent: { type: number }
-        error: { type: string }
-        createdAt: { type: string, format: date-time }
-        startedAt: { type: string, format: date-time }
-        finishedAt: { type: string, format: date-time }
-        wire: { type: boolean, description: whether the job wires the model on success }
-        object:
-          type: object
-          description: original Kubernetes resource identity; contains no credentials
-          properties:
-            group: { type: string }
-            version: { type: string }
-            resource: { type: string }
-            namespace: { type: string }
-            name: { type: string }
-            uid: { type: string }
         node:
           type: string
-          description: "kserve — node whose cache receives the download: the one the request named, else the one model-manager picked after the fit check. Absent on ollama, lemonade and lmstudio, and on a shared cache."
+        object:
+          $ref: "#/components/schemas/JobObject"
+        percent:
+          format: double
+          type: number
+        phase:
+          type: string
         preset:
           type: string
-          description: "kserve — serving preset the download is for: the one the request named, else the single preset serving the model. Absent on ollama, lemonade and lmstudio."
         requestedBy:
           type: string
-          description: "the caller who started the job (email, else the IdP subject) when the server runs with OAuth; absent for jobs the service starts on its own (adopted downloads) and on servers without OAuth"
-        result:
-          description: operation output; for pull with wire and for load jobs, the ModelConfigRef
-          oneOf:
-            - $ref: "#/components/schemas/ModelConfigRef"
-            - type: "null"
-    Preset:
+        resource:
+          type: string
+        result: {}
+        startedAt:
+          format: date-time
+          type: string
+        status:
+          type: string
+        type:
+          type: string
+        wire:
+          type: boolean
+      required:
+        - dryRun
+        - id
+        - type
+        - model
+        - phase
+        - bytesCompleted
+        - bytesTotal
+        - percent
+        - createdAt
+        - wire
       type: object
-      description: a published ServingPreset, resolved for clients (kserve)
-      required: [name, displayName, model, gpus, weightsBytes, overheadBytes, requiredBytes]
+    Capabilities:
+      additionalProperties: false
       properties:
-        name: { type: string, example: qwen3-14b, description: also the LLMInferenceService name a load creates }
-        backend: { $ref: "#/components/schemas/BackendName" }
-        displayName: { type: string }
-        description: { type: string, description: operator notes (markdown) }
-        source: { type: string, enum: [shipped, values], description: where the preset came from }
-        model: { type: string, example: Qwen/Qwen3-14B, description: Hugging Face repository }
-        storageUri: { type: string, example: hf://Qwen/Qwen3-14B }
-        format: { type: string, example: vLLM }
-        contextLength: { type: integer, format: int64 }
-        capabilities: { type: array, items: { type: string } }
-        license: { type: string }
-        gpus: { type: integer, format: int64 }
-        minComputeCapability: { type: string, example: "8.9", description: "the GPU generation the preset declares it needs (requirements.minComputeCapability); absent when it declares none" }
-        weightsBytes: { type: integer, format: int64 }
-        overheadBytes: { type: integer, format: int64 }
-        requiredBytes: { type: integer, format: int64, description: weights + overhead }
-        args: { type: array, items: { type: string } }
-        nodeSelector: { type: object, additionalProperties: { type: string } }
-        chatTemplate: { type: string, description: ConfigMap of the chat template mounted into the predictor }
-        runtimeImage: { type: string, example: "gsoci.azurecr.io/giantswarm/llm-d-cuda:v0.4.0", description: "the image a load runs the model with: the preset's `template.containers[main].image`, else the well-known template's (kserve-config-llm-template); absent when neither can be read" }
-        chartVersion: { type: string, example: "4.107.0+86298ff6b72b", description: "the version of the chart that published the preset (the agent-platform connectivity chart, the ConfigMap's `agent-platform.giantswarm.io/chart-version` annotation); absent when the ConfigMap carries none" }
-    SearchResult:
+        commit:
+          type: boolean
+        delete:
+          type: boolean
+        fitCheck:
+          type: boolean
+        load:
+          type: boolean
+        loadedModels:
+          type: boolean
+        nodeInventory:
+          type: boolean
+        presets:
+          type: boolean
+        pull:
+          type: boolean
+        pullProgress:
+          type: boolean
+        search:
+          type: boolean
+        unload:
+          type: boolean
+        wire:
+          type: boolean
+      required:
+        - pull
+        - pullProgress
+        - delete
+        - load
+        - unload
+        - loadedModels
+        - wire
+        - presets
+        - fitCheck
+        - nodeInventory
+        - search
+        - commit
       type: object
-      required: [id, downloads, likes, gated, private]
+    CheckFitInput:
+      additionalProperties: false
       properties:
-        id: { type: string, example: Qwen/Qwen3-14B }
-        author: { type: string }
-        downloads: { type: integer, format: int64 }
-        likes: { type: integer, format: int64 }
-        gated: { type: boolean, description: needs a hub token with access to download }
-        private: { type: boolean }
-        pipelineTag: { type: string, example: text-generation }
-        library: { type: string, example: transformers }
-        tags: { type: array, items: { type: string } }
-        lastModified: { type: string, format: date-time }
-        presets: { type: array, items: { type: string }, description: serving presets that serve exactly this model }
-    FitResult:
+        backend:
+          description: Backend to check on; required when several backends offer fit checks, as list_backends names it; optional with one backend
+          type: string
+        model:
+          description: Hugging Face repository owner/name (required unless preset is given)
+          type: string
+        node:
+          description: "Node to check against; default: the best eligible node"
+          type: string
+        nodes:
+          description: "kserve: split, the nodes to split across (default: the first fast link hosting the model); copies, one copy on each, fitting when every copy does"
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        placement:
+          description: "kserve: copies (default; each holds the whole model) or split across one fast link's nodes (each its share); the answer recommends one"
+          enum:
+            - copies
+            - split
+          type: string
+        preset:
+          description: Serving preset (overhead, model id)
+          type: string
       type: object
-      required: [model, fits, weightsBytes, overheadBytes, requiredBytes, budgetBytes, reservedBytes, freeBytes, gated, private, tokenConfigured, cached]
+    ConfigMapRef:
+      additionalProperties: false
       properties:
-        model: { type: string }
-        backend: { $ref: "#/components/schemas/BackendName" }
-        fits: { type: boolean }
-        reason: { type: string, description: "human-readable explanation of the numbers; when weightsSource is preset, also why the preset stands in for the hub (it did not answer within the lookup timeout, refused the repository, or failed); with verdict unverified it opens with the no_backend answer (the instance and how to register a backend) and ends with what the preset declares" }
-        verdict: { type: string, enum: [unverified], description: "unverified when no backend judged the model: no backend is registered and the numbers are what the preset declares, read from the catalog the platform chart publishes where model-manager runs; fits is then false and no backend is named. Absent when a backend judged the model" }
-        preset: { type: string, description: preset used for overhead (and weights when the hub could not tell) }
-        presets: { type: array, items: { type: string }, description: every preset serving the model }
-        weightsBytes: { type: integer, format: int64 }
-        weightsSource: { type: string, enum: [safetensors-index, safetensors-shards, tree, preset], description: "safetensors-shards when the index's total_size disagrees by more than one percent with the shards its weight_map names" }
-        overheadBytes: { type: integer, format: int64 }
-        requiredBytes: { type: integer, format: int64 }
-        downloadBytes: { type: integer, format: int64, description: "what a pull fetches: the repositorys files, or for a preset served from a model image (oci://) the images layers as its registry lists them — 0, with a note in reason, when the registry does not answer" }
-        node: { type: string, description: node the check was made against }
-        pool: { type: string, description: "kserve, with several GPU pools and none pinning every predictor: the pool the model is placed on — the chosen node's giantswarm.io/machine-pool, or the pool with no node yet whose smallest hosting size is the smallest; load_model pins the predictor to it" }
-        budgetBytes: { type: integer, format: int64 }
-        budgetSource: { type: string, enum: [gpu-labels, allocatable, annotation], description: how the node budget was derived; `annotation` = the node's memory-budget-gib annotation }
-        reservedBytes: { type: integer, format: int64, description: "needed by the models already served on the node (the preset being loaded not counted); check_fit and load judge against freeBytes, pull against budgetBytes" }
-        freeBytes: { type: integer, format: int64 }
-        freeGpus: { type: integer, format: int64, description: "on a node whose GPUs have memory of their own (kserve): the GPUs the predictors running there leave free; a serve needs the preset's GPUs free beside freeBytes" }
-        maxModelLen: { type: integer, format: int64, description: "the preset's --max-model-len; absent when the KV cache was not checked (reason says why)" }
-        kvCacheBytes: { type: integer, format: int64, description: "the KV cache vLLM needs on each GPU for one sequence of maxModelLen tokens, from the checkpoint's config.json (per layer: full attention holds the sequence, sliding attention its window and one prefill chunk, MLA its latent; linear-attention and Mamba layers none)" }
-        kvCacheAvailableBytes: { type: integer, format: int64, description: "what vLLM leaves the KV cache on each GPU: --gpu-memory-utilization of its memory less the weights and vLLM's reserve" }
-        estimatedMaxModelLen: { type: integer, format: int64, description: "on a refusal for the KV cache, the longest sequence that fits, as vLLM estimates it" }
-        computeCapabilityRequired: { type: string, description: "the compute capability the checkpoint's weights need of the GPU, from its config.json: 8.9 for FP8 weights (native FP8: Ada, Hopper, Blackwell; below it vLLM's weight-only FP8 Marlin fallback answers wrong), 8.6 for NVFP4 (vLLM's weight-only FP4 Marlin kernel below Blackwell, proven from the A10G), 8.9 for a checkpoint mixing FP8 and NVFP4 layers, 8.0 for bf16; absent when the GPU generation was not checked (reason says why)" }
-        computeCapability: { type: string, description: "the compute capability of the GPU judged: a node's nvidia.com/gpu.compute.major/minor labels, or the GPU of the pool size's instance family (g4dn T4 7.5, g5 A10G 8.6, g6 L4 8.9, g6e L40S 8.9); a GPU below computeCapabilityRequired is a refusal" }
-        unifiedReservationBytes: { type: integer, format: int64, description: "on a unified-memory node (GPUs without memory of their own): what vLLM claims at start, --gpu-memory-utilization of the node's whole memory; it must fit the budget, at most the memory less hostHeadroomBytes, less reservedBytes" }
-        hostHeadroomBytes: { type: integer, format: int64, description: "on a unified-memory node: the memory kept for the host beside vLLM's claim" }
-        fitGpuMemoryUtilization: { type: number, format: double, description: "on a refusal for vLLM's claim on a unified-memory node: the --gpu-memory-utilization that fits and holds the weights and overhead — the highest for a claim more than the node leaves, the lowest for a claim short of them; absent when none does" }
-        cpuRequestMillis: { type: integer, format: int64, description: "kserve: each serving pod's CPU request there, in millicores: the preset's, capped at what the node has left beside the requests of its other pods" }
-        memoryRequestBytes: { type: integer, format: int64, description: "kserve: each serving pod's memory request there: the preset's, capped at what the node has left beside the requests of its other pods" }
-        devicesPerPod: { type: integer, format: int64, description: "kserve: the GPU devices each serving pod requests where the model is placed, derived from the node (one on a unified-memory node, else the smallest power of two whose cards hold the weights and overhead); the preset's resources.gpus is its reference shape. Absent when no node was judged" }
-        tensorParallel: { type: integer, format: int64, description: "kserve: vLLM's --tensor-parallel-size there (a split's: devicesPerPod × nodes)" }
-        gpuMemoryUtilization: { type: number, format: double, description: "kserve: the --gpu-memory-utilization the model runs with there: the preset's, or on a unified-memory node where the preset's claim does not fit, the one its weights and overhead need" }
-        gated: { type: boolean }
-        private: { type: boolean }
-        tokenConfigured: { type: boolean, description: a hub token Secret is configured }
-        cached: { type: boolean, description: the model is already in the node's cache }
-    NodeInfo:
-      type: object
-      required: [name, ready, eligible, allocatableMemoryBytes, gpuCount, budgetBytes, reservedBytes, freeBytes]
-      properties:
-        name: { type: string }
-        backend: { $ref: "#/components/schemas/BackendName" }
-        ready: { type: boolean }
-        eligible: { type: boolean, description: "a model can be served on this node right now (kserve: ready, inside the serving node selector, able to mount the cache claim when predictors mount it; ollama, lemonade: always true, the host is the only serving target); pull, load and fit-check refuse a node with eligible=false and echo the reason" }
-        eligibilityReason: { type: string, description: "why eligible is false, human-readable, several reasons joined with `; ` (kserve: `not ready`, `outside the serving node selector (k=v)`, `cache claim <claim> is pinned to <node>`); absent when eligible" }
-        architecture: { type: string, example: arm64 }
-        allocatableMemoryBytes: { type: integer, format: int64 }
-        gpuCount: { type: integer, format: int64, description: "accelerators on the node (kserve: from the GPU resource / feature-discovery labels; lemonade: the NPU and the GPUs Lemonade found available); 0 on ollama, whose API does not expose them" }
-        gpuMemoryBytes: { type: integer, format: int64, description: memory of one GPU from the node labels }
-        gpuProduct: { type: string, description: "kserve — from the node labels; lemonade — the NPU when there is one, else the first GPU" }
-        accelerated: { type: boolean, description: "ollama only: true when any loaded model has memory on an accelerator (`size_vram` > 0 in /api/ps, i.e. `running.vramBytes` > 0), false when none has or nothing is loaded; absent on backends that count accelerators in gpuCount" }
-        budgetBytes: { type: integer, format: int64 }
-        budgetSource: { type: string, enum: [gpu-labels, allocatable, annotation, host-meminfo, override, system-info], description: "how the budget was derived; `annotation` = overridden by `model-manager.giantswarm.io/memory-budget-gib` on the node (kserve); `host-meminfo` = MemTotal of /proc/meminfo as the model-manager pod sees it (ollama); `override` = set by the operator through the chart value `ollama.memoryBudgetGiB` / `--ollama-memory-budget-gib` (ollama); `system-info` = the host memory Lemonade Server reports (lemonade)" }
-        message: { type: string, description: "a budget derivation note — an ignored, unparsable budget annotation (kserve); what the host figures mean, whether /proc/meminfo could be read and whether an operator override applied or was ignored (ollama)" }
-        reservedBytes: { type: integer, format: int64, description: "memory the models served/loaded on the node need (kserve: preset requirements; ollama: Σ `size` over /api/ps; lemonade: Σ catalog sizes of the loaded models)" }
-        freeBytes: { type: integer, format: int64, description: budgetBytes − reservedBytes, never negative }
-        freeGpus: { type: integer, format: int64, description: "on a node whose GPUs have memory of their own (kserve): the GPUs the predictors running there leave free" }
-        cache:
+        labels:
+          additionalProperties:
+            type: string
           type: object
-          description: the download cache on this node; absent when the node holds none (always on ollama; lemonade — the model store)
-          required: [claim, mountPath, models, bytesUsed]
-          properties:
-            claim: { type: string }
-            mountPath: { type: string }
-            models: { type: integer }
-            bytesUsed: { type: integer, format: int64 }
-            scannedAt: { type: string, format: date-time }
-            shared: { type: boolean, description: network storage visible from every node }
-            inventory: { type: string, enum: [pod, daemonset, models], description: how the contents were read — a short-lived scan pod on the node, the cache-agent DaemonSet pod there (kserve.inventory.mode), or the backend's own model list (lemonade) }
-            error: { type: string, description: last scan failure (e.g. no cache-agent pod on the node); contents may be stale }
+        name:
+          type: string
+        namespace:
+          type: string
+      required:
+        - namespace
+        - name
+      type: object
+    DeleteModelOutput:
+      additionalProperties: false
+      properties:
+        backend:
+          type: string
+        deleted:
+          type: boolean
+        dryRun:
+          type: boolean
+        model:
+          type: string
+        plan:
+          $ref: "#/components/schemas/OpPlan"
+        unwired:
+          type: boolean
+      required:
+        - dryRun
+        - backend
+        - model
+        - deleted
+        - unwired
+      type: object
+    ErrorDetail:
+      additionalProperties: false
+      properties:
+        location:
+          description: Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id'
+          type: string
+        message:
+          description: Error message text
+          type: string
+        value:
+          description: The value at the given location
+      type: object
+    File:
+      additionalProperties: false
+      properties:
+        action:
+          type: string
+        content:
+          type: string
+        path:
+          type: string
+      required:
+        - path
+        - action
+      type: object
+    FitResult:
+      additionalProperties: false
+      properties:
+        backend:
+          type: string
+        budgetBytes:
+          format: int64
+          type: integer
+        budgetSource:
+          type: string
+        cacheSource:
+          type: string
+        cached:
+          type: boolean
+        computeCapability:
+          type: string
+        computeCapabilityRequired:
+          type: string
+        copies:
+          items:
+            $ref: "#/components/schemas/NodeFit"
+          type:
+            - array
+            - "null"
+        cpuRequestMillis:
+          format: int64
+          type: integer
+        declaredWeightsBytes:
+          format: int64
+          type: integer
+        devicesPerPod:
+          format: int64
+          type: integer
+        downloadBytes:
+          format: int64
+          type: integer
+        estimatedMaxModelLen:
+          format: int64
+          type: integer
+        fastLink:
+          type: string
+        fitGpuMemoryUtilization:
+          format: double
+          type: number
+        fits:
+          type: boolean
+        freeBytes:
+          format: int64
+          type: integer
+        freeGpus:
+          format: int64
+          type: integer
+        gated:
+          type: boolean
+        gpuMemoryUtilization:
+          format: double
+          type: number
+        hostHeadroomBytes:
+          format: int64
+          type: integer
+        instanceType:
+          type: string
+        kvCacheAvailableBytes:
+          format: int64
+          type: integer
+        kvCacheBytes:
+          format: int64
+          type: integer
+        maxModelLen:
+          format: int64
+          type: integer
+        memoryRequestBytes:
+          format: int64
+          type: integer
+        model:
+          type: string
+        node:
+          type: string
+        nodes:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        overheadBytes:
+          format: int64
+          type: integer
+        placement:
+          type: string
+        pool:
+          type: string
+        prePulledNodes:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        preset:
+          type: string
+        presets:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        private:
+          type: boolean
+        reason:
+          type: string
+        recommended:
+          type: string
+        recommendedNodes:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        requiredBytes:
+          format: int64
+          type: integer
+        reservedBytes:
+          format: int64
+          type: integer
+        retryable:
+          type: boolean
+        servingNodes:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        skippedChecks:
+          items:
+            $ref: "#/components/schemas/SkippedCheck"
+          type:
+            - array
+            - "null"
+        tensorParallel:
+          format: int64
+          type: integer
+        tokenConfigured:
+          type: boolean
+        unifiedReservationBytes:
+          format: int64
+          type: integer
+        verdict:
+          type: string
+        weightsBytes:
+          format: int64
+          type: integer
+        weightsSource:
+          type: string
+      required:
+        - model
+        - fits
+        - weightsBytes
+        - overheadBytes
+        - requiredBytes
+        - budgetBytes
+        - reservedBytes
+        - freeBytes
+        - gated
+        - private
+        - tokenConfigured
+        - cached
+      type: object
+    GPUPool:
+      additionalProperties: false
+      properties:
+        instances:
+          items:
+            $ref: "#/components/schemas/InstanceShape"
+          type:
+            - array
+            - "null"
+        nodeSelector:
+          additionalProperties:
+            type: string
+          type: object
+        taint:
+          $ref: "#/components/schemas/Taint"
+      type: object
+    GitOpsOwner:
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+        name:
+          type: string
+        namespace:
+          type: string
+        unconfirmed:
+          type: string
+      required:
+        - kind
+        - namespace
+        - name
+      type: object
+    Info:
+      additionalProperties: false
+      properties:
+        backends:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        backendsReason:
+          type: string
+        built:
+          type: string
+        commit:
+          type: string
+        tools:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        version:
+          type: string
+        wiring:
+          $ref: "#/components/schemas/WiringInfo"
+      required:
+        - version
+        - commit
+        - built
+        - tools
+        - backends
+      type: object
+    InstanceShape:
+      additionalProperties: false
+      properties:
+        computeCapability:
+          type: string
+        gpuMemoryGiB:
+          format: int64
+          type: integer
+        gpus:
+          format: int64
+          type: integer
+        instanceType:
+          type: string
+        memoryGiB:
+          format: int64
+          type: integer
+        size:
+          type: string
+        usableMemoryGiB:
+          format: double
+          type: number
+        usableVcpu:
+          format: double
+          type: number
+        vcpu:
+          format: int64
+          type: integer
+      required:
+        - instanceType
+        - vcpu
+        - memoryGiB
+        - gpus
+        - gpuMemoryGiB
+        - usableVcpu
+        - usableMemoryGiB
+      type: object
+    Interface:
+      additionalProperties: false
+      properties:
+        path:
+          type: string
+        type:
+          type: string
+      required:
+        - type
+        - path
+      type: object
+    InvalidDocument:
+      additionalProperties: false
+      properties:
+        configMap:
+          type: string
+        error:
+          type: string
+      required:
+        - configMap
+        - error
+      type: object
+    InventoryRefresh:
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+        refreshing:
+          type: boolean
+      required:
+        - refreshing
+      type: object
+    Job:
+      additionalProperties: false
+      properties:
+        backend:
+          type: string
+        bytesCompleted:
+          format: int64
+          type: integer
+        bytesTotal:
+          format: int64
+          type: integer
+        createdAt:
+          format: date-time
+          type: string
+        error:
+          type: string
+        finishedAt:
+          format: date-time
+          type: string
+        id:
+          type: string
+        model:
+          type: string
+        node:
+          type: string
+        object:
+          $ref: "#/components/schemas/JobObject"
+        percent:
+          format: double
+          type: number
+        phase:
+          type: string
+        preset:
+          type: string
+        requestedBy:
+          type: string
+        resource:
+          type: string
+        result: {}
+        startedAt:
+          format: date-time
+          type: string
+        status:
+          type: string
+        type:
+          type: string
+        wire:
+          type: boolean
+      required:
+        - id
+        - type
+        - model
+        - phase
+        - bytesCompleted
+        - bytesTotal
+        - percent
+        - createdAt
+        - wire
+      type: object
+    JobObject:
+      additionalProperties: false
+      properties:
+        group:
+          type: string
+        name:
+          type: string
+        namespace:
+          type: string
+        resource:
+          type: string
+        uid:
+          type: string
+        version:
+          type: string
+      required:
+        - group
+        - version
+        - resource
+        - namespace
+        - name
+      type: object
+    ListBackendsOutput:
+      additionalProperties: false
+      properties:
+        backends:
+          items:
+            $ref: "#/components/schemas/BackendResponse"
+          type:
+            - array
+            - "null"
+        backendsReason:
+          type: string
+        invalid:
+          items:
+            $ref: "#/components/schemas/InvalidDocument"
+          type:
+            - array
+            - "null"
+      required:
+        - backends
+      type: object
+    ListJobsOutput:
+      additionalProperties: false
+      properties:
+        jobs:
+          items:
+            $ref: "#/components/schemas/Job"
+          type:
+            - array
+            - "null"
+      required:
+        - jobs
+      type: object
+    ListLoadedModelsOutput:
+      additionalProperties: false
+      properties:
+        errors:
+          additionalProperties:
+            type: string
+          description: Backends that failed to answer, by name; the other backends' results are returned
+          type: object
+        loaded:
+          items:
+            $ref: "#/components/schemas/LoadedView"
+          type:
+            - array
+            - "null"
+      required:
+        - loaded
+      type: object
+    ListModelsOutput:
+      additionalProperties: false
+      properties:
+        errors:
+          additionalProperties:
+            type: string
+          description: Backends that failed to answer, by name; the other backends' results are returned
+          type: object
+        models:
+          items:
+            $ref: "#/components/schemas/ModelView"
+          type:
+            - array
+            - "null"
+      required:
+        - models
+      type: object
+    ListNodesOutput:
+      additionalProperties: false
+      properties:
+        errors:
+          additionalProperties:
+            type: string
+          description: Backends that failed to answer, by name; the other backends' results are returned
+          type: object
+        nodes:
+          items:
+            $ref: "#/components/schemas/NodeInfo"
+          type:
+            - array
+            - "null"
+      required:
+        - nodes
+      type: object
+    ListPresetsOutput:
+      additionalProperties: false
+      properties:
+        errors:
+          additionalProperties:
+            type: string
+          description: Backends that failed to answer, by name; the other backends' results are returned
+          type: object
+        presets:
+          items:
+            $ref: "#/components/schemas/Preset"
+          type:
+            - array
+            - "null"
+      required:
+        - presets
+      type: object
+    LoadModelInput:
+      additionalProperties: false
+      properties:
+        backend:
+          description: Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend
+          type: string
+        branch:
+          description: "mode commit: the base branch of repository"
+          type: string
+        dryRun:
+          description: "Write nothing; return the plan: the fit verdict, the serving object it would create or where it serves already, and the ModelConfig it would wire"
+          type: boolean
+        keepAlive:
+          description: "Keep the model loaded this long after the last request: ollama a duration (10m) or -1 forever; lemonade only -1 (pins it); lmstudio ignores it"
+          type: string
+        mode:
+          description: "apply (default): write live as you (gitops_owned where Flux applies it from git). commit: open a pull request as you in its GitOps repository"
+          enum:
+            - apply
+            - commit
+          type: string
+        model:
+          description: Model reference (required unless preset is given)
+          type: string
+        node:
+          description: "kserve: pin the workload to this node"
+          type: string
+        nodes:
+          description: "kserve: split, the nodes in rank order, the first serving the API (default: the first fast link hosting the model); copies, one copy on each"
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        path:
+          description: "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under <path>/model-manager/"
+          type: string
+        placement:
+          description: "kserve: copies (default: one per node in nodes, else on node or the fit check's pick) or split: one model across one fast link's nodes"
+          enum:
+            - copies
+            - split
+          type: string
+        preset:
+          description: "kserve: serving preset to compose the LLMInferenceService from; default: the single preset serving the model"
+          type: string
+        repository:
+          description: "mode commit: owner/name where Flux provenance gives none; else it, branch and path must name the target found (remote kserve: serving object only)"
+          type: string
+        tracing:
+          description: "kserve: export the served model's traces under the caller's trace (default false: costs throughput); switching on a served preset answers conflict"
+          type: boolean
+      type: object
+    LoadModelOutput:
+      additionalProperties: false
+      properties:
+        backend:
+          type: string
+        commit:
+          $ref: "#/components/schemas/Result"
+        dryRun:
+          type: boolean
+        mode:
+          type: string
+        model:
+          type: string
+        next:
+          type: string
+        plan:
+          $ref: "#/components/schemas/OpPlan"
+        result:
+          $ref: "#/components/schemas/ModelView"
+      required:
+        - dryRun
+        - mode
+        - backend
+        - model
+      type: object
+    LoadedModel:
+      additionalProperties: false
+      properties:
+        backend:
+          type: string
+        chartVersion:
+          type: string
+        contextLength:
+          format: int64
+          type: integer
+        device:
+          type: string
+        digest:
+          type: string
+        endpoint:
+          type: string
+        expiresAt:
+          format: date-time
+          type: string
+        gitops:
+          $ref: "#/components/schemas/GitOpsOwner"
+        gpus:
+          format: int64
+          type: integer
+        interfaces:
+          items:
+            $ref: "#/components/schemas/Interface"
+          type:
+            - array
+            - "null"
+        interfacesReason:
+          type: string
+        kind:
+          type: string
+        managedBy:
+          type: string
+        message:
+          type: string
+        name:
+          type: string
+        node:
+          type: string
+        nodes:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        phase:
+          type: string
+        pinned:
+          type: boolean
+        placement:
+          type: string
+        pool:
+          type: string
+        preset:
+          type: string
+        publicName:
+          type: string
+        publicNameReason:
+          type: string
+        reason:
+          type: string
+        resource:
+          type: string
+        runtime:
+          $ref: "#/components/schemas/Runtime"
+        runtimeImage:
+          type: string
+        sizeBytes:
+          format: int64
+          type: integer
+        status:
+          type: string
+        steps:
+          items:
+            $ref: "#/components/schemas/Step"
+          type:
+            - array
+            - "null"
+        tracing:
+          type: boolean
+        vramBytes:
+          format: int64
+          type: integer
+      required:
+        - name
+        - sizeBytes
+      type: object
+    LoadedView:
+      additionalProperties: false
+      properties:
+        backend:
+          type: string
+        chartVersion:
+          type: string
+        contextLength:
+          format: int64
+          type: integer
+        device:
+          type: string
+        digest:
+          type: string
+        endpoint:
+          type: string
+        expiresAt:
+          format: date-time
+          type: string
+        gitops:
+          $ref: "#/components/schemas/GitOpsOwner"
+        gpus:
+          format: int64
+          type: integer
+        interfaces:
+          items:
+            $ref: "#/components/schemas/Interface"
+          type:
+            - array
+            - "null"
+        interfacesReason:
+          type: string
+        kind:
+          type: string
+        managedBy:
+          type: string
+        message:
+          type: string
+        modelConfig:
+          $ref: "#/components/schemas/ModelConfigRef"
+        name:
+          type: string
+        node:
+          type: string
+        nodes:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        phase:
+          type: string
+        pinned:
+          type: boolean
+        placement:
+          type: string
+        pool:
+          type: string
+        preset:
+          type: string
+        publicName:
+          type: string
+        publicNameReason:
+          type: string
+        reason:
+          type: string
+        resource:
+          type: string
+        runtime:
+          $ref: "#/components/schemas/Runtime"
+        runtimeImage:
+          type: string
+        sizeBytes:
+          format: int64
+          type: integer
+        status:
+          type: string
+        steps:
+          items:
+            $ref: "#/components/schemas/Step"
+          type:
+            - array
+            - "null"
+        tracing:
+          type: boolean
+        vramBytes:
+          format: int64
+          type: integer
+        wiring:
+          $ref: "#/components/schemas/WiringResult"
+      required:
+        - name
+        - sizeBytes
+      type: object
+    Loading:
+      additionalProperties: false
+      properties:
+        idleEviction:
+          type: boolean
+        keepAliveDefault:
+          type: string
+        keepAliveScope:
+          type: string
+        onDemand:
+          type: boolean
+      required:
+        - onDemand
+        - idleEviction
+      type: object
+    ModelConfigRef:
+      additionalProperties: false
+      properties:
+        apiKeyPassthrough:
+          type: boolean
+        apiKeySecret:
+          type: string
+        apiVersion:
+          type: string
+        backend:
+          type: string
+        contextLength:
+          format: int64
+          type: integer
+        createdBy:
+          type: string
+        endpoint:
+          type: string
+        gitops:
+          $ref: "#/components/schemas/GitOpsOwner"
+        managed:
+          type: boolean
+        message:
+          type: string
+        model:
+          type: string
+        name:
+          type: string
+        namespace:
+          type: string
+        provider:
+          type: string
+        providerModel:
+          type: string
+        ready:
+          type: boolean
+        think:
+          type: boolean
+      required:
+        - name
+        - namespace
+        - ready
+        - managed
+      type: object
+    ModelView:
+      additionalProperties: false
+      properties:
+        alreadyServing:
+          type: boolean
+        backend:
+          type: string
+        capabilities:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        contextLength:
+          format: int64
+          type: integer
+        digest:
+          type: string
+        downloaded:
+          type: boolean
+        family:
+          type: string
+        fit:
+          $ref: "#/components/schemas/FitResult"
+        format:
+          type: string
+        loaded:
+          type: boolean
+        modelConfig:
+          $ref: "#/components/schemas/ModelConfigRef"
+        modifiedAt:
+          format: date-time
+          type: string
+        name:
+          type: string
+        node:
+          type: string
+        parameterSize:
+          type: string
+        path:
+          type: string
+        preset:
+          type: string
+        quantization:
+          type: string
+        running:
+          $ref: "#/components/schemas/LoadedModel"
+        runtime:
+          type: string
+        servingNodes:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        sizeBytes:
+          format: int64
+          type: integer
+        target:
+          $ref: "#/components/schemas/Target"
+        wiring:
+          $ref: "#/components/schemas/WiringResult"
+      required:
+        - loaded
+        - name
+        - sizeBytes
+      type: object
+    NodeCache:
+      additionalProperties: false
+      properties:
+        bytesUsed:
+          format: int64
+          type: integer
+        claim:
+          type: string
+        error:
+          type: string
+        inventory:
+          type: string
+        models:
+          format: int64
+          type: integer
+        mountPath:
+          type: string
+        scannedAt:
+          format: date-time
+          type: string
+        shared:
+          type: boolean
+      required:
+        - claim
+        - mountPath
+        - models
+        - bytesUsed
+      type: object
+    NodeFit:
+      additionalProperties: false
+      properties:
+        fits:
+          type: boolean
+        node:
+          type: string
+        reason:
+          type: string
+      required:
+        - node
+        - fits
+      type: object
+    NodeInfo:
+      additionalProperties: false
+      properties:
+        accelerated:
+          type: boolean
+        allocatableMemoryBytes:
+          format: int64
+          type: integer
+        architecture:
+          type: string
+        backend:
+          type: string
+        budgetBytes:
+          format: int64
+          type: integer
+        budgetSource:
+          type: string
+        cache:
+          $ref: "#/components/schemas/NodeCache"
+        eligibilityReason:
+          type: string
+        eligible:
+          type: boolean
+        fastLink:
+          type: string
+        freeBytes:
+          format: int64
+          type: integer
+        freeGpus:
+          format: int64
+          type: integer
+        gpuCount:
+          format: int64
+          type: integer
+        gpuMemoryBytes:
+          format: int64
+          type: integer
+        gpuProduct:
+          type: string
+        message:
+          type: string
+        modelImageEligible:
+          type: boolean
+        name:
+          type: string
+        ready:
+          type: boolean
+        reservedBytes:
+          format: int64
+          type: integer
+        target:
+          $ref: "#/components/schemas/Target"
+      required:
+        - name
+        - ready
+        - eligible
+        - allocatableMemoryBytes
+        - gpuCount
+        - budgetBytes
+        - reservedBytes
+        - freeBytes
+      type: object
+    NotOwnedError:
+      additionalProperties: false
+      properties:
+        createdBy:
+          type: string
+        message:
+          type: string
+        name:
+          type: string
+        namespace:
+          type: string
+        referencedBy:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+      required:
+        - namespace
+        - name
+        - message
+      type: object
+    ObjectRef:
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        namespace:
+          type: string
+      required:
+        - name
+        - namespace
+      type: object
+    OpPlan:
+      additionalProperties: false
+      properties:
+        alreadyServing:
+          type: boolean
+        backend:
+          type: string
+        commit:
+          $ref: "#/components/schemas/Result"
+        fit:
+          $ref: "#/components/schemas/FitResult"
+        keepAlive:
+          type: string
+        loaded:
+          type: boolean
+        manifests:
+          items:
+            additionalProperties: {}
+            type: object
+          type:
+            - array
+            - "null"
+        model:
+          type: string
+        present:
+          type: boolean
+        servingNodes:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        wiring:
+          $ref: "#/components/schemas/WirePlan"
+      required:
+        - backend
+        - model
+        - present
+        - loaded
+        - manifests
+      type: object
+    PartResult:
+      additionalProperties: false
+      properties:
+        author:
+          type: string
+        base:
+          type: string
+        branch:
+          type: string
+        cluster:
+          type: string
+        directory:
+          type: string
+        files:
+          items:
+            $ref: "#/components/schemas/File"
+          type:
+            - array
+            - "null"
+        kustomization:
+          type: string
+        liveSteps:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        number:
+          format: int64
+          type: integer
+        prune:
+          type: boolean
+        pullRequest:
+          type: string
+        repository:
+          type: string
+        unavailable:
+          type: string
+      required:
+        - repository
+        - base
+        - directory
+        - prune
+        - branch
+        - files
+      type: object
+    Preset:
+      additionalProperties: false
+      properties:
+        args:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        backend:
+          type: string
+        capabilities:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        chartVersion:
+          type: string
+        chatTemplate:
+          type: string
+        contextLength:
+          format: int64
+          type: integer
+        description:
+          type: string
+        displayName:
+          type: string
+        format:
+          type: string
+        gpuMemoryUtilization:
+          format: double
+          type: number
+        gpus:
+          format: int64
+          type: integer
+        license:
+          type: string
+        minComputeCapability:
+          type: string
+        model:
+          type: string
+        name:
+          type: string
+        nodeSelector:
+          additionalProperties:
+            type: string
+          type: object
+        overheadBytes:
+          format: int64
+          type: integer
+        requiredBytes:
+          format: int64
+          type: integer
+        runtimeImage:
+          type: string
+        source:
+          type: string
+        storageUri:
+          type: string
+        target:
+          $ref: "#/components/schemas/Target"
+        weightsBytes:
+          format: int64
+          type: integer
+      required:
+        - name
+        - displayName
+        - model
+        - gpus
+        - weightsBytes
+        - overheadBytes
+        - requiredBytes
+      type: object
+    Problem:
+      additionalProperties: false
+      properties:
+        apps:
+          description: "With grant_required: the provider Apps (muster's names) the person must grant"
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        code:
+          description: "Stable error code clients switch on, the last segment of type: not_found, conflict, grant_required, ..."
+          type: string
+        detail:
+          description: What failed, without upstream details
+          type: string
+        errors:
+          description: Where a refused request is wrong
+          items:
+            $ref: "#/components/schemas/ErrorDetail"
+          type:
+            - array
+            - "null"
+        pullRequests:
+          description: "Pull requests a commit opened before it was refused: they stay open"
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        status:
+          description: HTTP status code
+          format: int64
+          type: integer
+        title:
+          description: The problem type's summary, the same for every occurrence
+          type: string
+        type:
+          description: "The problem type: docs/errors.md's anchor for code"
+          type: string
+      required:
+        - type
+        - title
+        - status
+        - code
+      type: object
+    PullModelInput:
+      additionalProperties: false
+      properties:
+        backend:
+          description: "Backend to pull on; default: the first configured, as list_backends names it; optional with one backend"
+          type: string
+        dryRun:
+          description: "Write nothing; return the plan: whether the model is there, on kserve the fit verdict and target node, and the ModelConfig it would wire"
+          type: boolean
+        mode:
+          description: "apply only: mode commit answers unsupported, naming what to do instead"
+          enum:
+            - apply
+            - commit
+          type: string
+        model:
+          description: Model reference to pull
+          type: string
+        node:
+          description: "kserve: node whose cache receives the download; default: the cache node or the node with the largest budget"
+          type: string
+        preset:
+          description: "kserve: the serving preset the download is for, whose serving object mounts the cache; default: the one preset serving the model"
+          type: string
+        wire:
+          description: "Create a kagent ModelConfig when the pull completes (ollama, lemonade, lmstudio; default: the server's autoWire setting)"
+          type: boolean
+      required:
+        - model
+      type: object
+    PullModelOutput:
+      additionalProperties: false
+      properties:
+        created:
+          type: boolean
+        dryRun:
+          type: boolean
+        job:
+          $ref: "#/components/schemas/Job"
+        plan:
+          $ref: "#/components/schemas/OpPlan"
+      required:
+        - dryRun
+        - created
+      type: object
+    RemoveBackendOutput:
+      additionalProperties: false
+      properties:
+        blockedBy:
+          items:
+            $ref: "#/components/schemas/BlockingModelConfig"
+          type:
+            - array
+            - "null"
+        configMap:
+          $ref: "#/components/schemas/ConfigMapRef"
+        deregistered:
+          type: boolean
+        dryRun:
+          type: boolean
+        error:
+          type: string
+        modelConfigs:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        removed:
+          type: boolean
+        unwired:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+      required:
+        - dryRun
+        - configMap
+        - removed
+        - deregistered
+      type: object
+    Result:
+      additionalProperties: false
+      properties:
+        also:
+          items:
+            $ref: "#/components/schemas/PartResult"
+          type:
+            - array
+            - "null"
+        author:
+          type: string
+        base:
+          type: string
+        branch:
+          type: string
+        cluster:
+          type: string
+        directory:
+          type: string
+        files:
+          items:
+            $ref: "#/components/schemas/File"
+          type:
+            - array
+            - "null"
+        kustomization:
+          type: string
+        liveSteps:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        number:
+          format: int64
+          type: integer
+        prune:
+          type: boolean
+        pullRequest:
+          type: string
+        repository:
+          type: string
+        unavailable:
+          type: string
+      required:
+        - repository
+        - base
+        - directory
+        - prune
+        - branch
+        - files
+      type: object
+    Runtime:
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        version:
+          type: string
+      required:
+        - name
+      type: object
+    SearchModelsOutput:
+      additionalProperties: false
+      properties:
+        errors:
+          additionalProperties:
+            type: string
+          description: Backends that failed to answer, by name; the other backends' results are returned
+          type: object
+        query:
+          type: string
+        results:
+          items:
+            $ref: "#/components/schemas/SearchResult"
+          type:
+            - array
+            - "null"
+      required:
+        - query
+        - results
+      type: object
+    SearchResult:
+      additionalProperties: false
+      properties:
+        author:
+          type: string
+        downloads:
+          format: int64
+          type: integer
+        gated:
+          type: boolean
+        id:
+          type: string
+        lastModified:
+          format: date-time
+          type: string
+        library:
+          type: string
+        likes:
+          format: int64
+          type: integer
+        pipelineTag:
+          type: string
+        presets:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        private:
+          type: boolean
+        tags:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+      required:
+        - id
+        - downloads
+        - likes
+        - gated
+        - private
+      type: object
+    SkippedCheck:
+      additionalProperties: false
+      properties:
+        check:
+          type: string
+        reason:
+          type: string
+      required:
+        - check
+        - reason
+      type: object
+    Step:
+      additionalProperties: false
+      properties:
+        availableZones:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        bytesCompleted:
+          format: int64
+          type: integer
+        bytesTotal:
+          format: int64
+          type: integer
+        cached:
+          type: boolean
+        finishedAt:
+          format: date-time
+          type: string
+        message:
+          type: string
+        name:
+          type: string
+        pinnedByCache:
+          type: boolean
+        reason:
+          type: string
+        refusedInstanceTypes:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        requestedZones:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        since:
+          format: date-time
+          type: string
+        state:
+          type: string
+      required:
+        - name
+        - state
+      type: object
+    StopDownloadInput:
+      additionalProperties: false
+      properties:
+        backend:
+          description: Backend running the download, as list_backends names it; optional with one backend
+          type: string
+        dryRun:
+          description: "Write nothing; return the plan: the download Job it would delete, with the cluster checking your delete permission"
+          type: boolean
+        model:
+          description: Repository (owner/name[:revision]) or preset name, as pull_model took it
+          type: string
+        node:
+          description: Only the download to this node's cache; required when the model downloads to several
+          type: string
+        preset:
+          description: Only the download for this preset
+          type: string
+        uid:
+          description: Stop only the download Job with this uid (a job's object.uid)
+          type: string
+      required:
+        - model
+      type: object
+    StopDownloadOutput:
+      additionalProperties: false
+      properties:
+        backend:
+          type: string
+        download:
+          $ref: "#/components/schemas/StoppedDownload"
+        dryRun:
+          type: boolean
+        next:
+          type: string
+        stopped:
+          type: boolean
+      required:
+        - dryRun
+        - backend
+        - download
+        - stopped
+        - next
+      type: object
+    StoppedDownload:
+      additionalProperties: false
+      properties:
+        dryRun:
+          type: boolean
+        model:
+          type: string
+        node:
+          type: string
+        object:
+          $ref: "#/components/schemas/JobObject"
+        preset:
+          type: string
+      required:
+        - object
+        - model
+      type: object
+    Taint:
+      additionalProperties: false
+      properties:
+        effect:
+          type: string
+        key:
+          type: string
+        value:
+          type: string
+      required:
+        - key
+      type: object
+    Target:
+      additionalProperties: false
+      properties:
+        apiServer:
+          type: string
+        caBundle:
+          type: string
+        cluster:
+          type: string
+        organization:
+          type: string
+        servingNamespace:
+          type: string
+      required:
+        - cluster
+        - servingNamespace
+      type: object
+    UnloadModelInput:
+      additionalProperties: false
+      properties:
+        backend:
+          description: Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend
+          type: string
+        branch:
+          description: "mode commit: the base branch of repository"
+          type: string
+        dryRun:
+          description: "Write nothing; return the plan: on kserve the serving objects it would delete and the ModelConfig to unwire, elsewhere whether it is loaded"
+          type: boolean
+        mode:
+          description: "apply (default): write live as you (gitops_owned where Flux applies it from git). commit: open a pull request as you in its GitOps repository"
+          enum:
+            - apply
+            - commit
+          type: string
+        model:
+          description: Model reference
+          type: string
+        path:
+          description: "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under <path>/model-manager/"
+          type: string
+        repository:
+          description: "mode commit: owner/name where Flux provenance gives none; else it, branch and path must name the target found (remote kserve: serving object only)"
+          type: string
+      required:
+        - model
+      type: object
+    UnloadModelOutput:
+      additionalProperties: false
+      properties:
+        backend:
+          type: string
+        commit:
+          $ref: "#/components/schemas/Result"
+        dryRun:
+          type: boolean
+        inventory:
+          $ref: "#/components/schemas/InventoryRefresh"
+        loaded:
+          type: boolean
+        mode:
+          type: string
+        model:
+          type: string
+        modelConfigLeft:
+          $ref: "#/components/schemas/NotOwnedError"
+        next:
+          type: string
+        plan:
+          $ref: "#/components/schemas/OpPlan"
+        status:
+          type: string
+      required:
+        - dryRun
+        - mode
+        - backend
+        - model
+        - loaded
+      type: object
+    UnwireModelInput:
+      additionalProperties: false
+      properties:
+        backend:
+          description: Backend the ModelConfig belongs to; else found among the wired ones (conflict when ambiguous), as list_backends names it; optional with one backend
+          type: string
+        branch:
+          description: "mode commit: the base branch of repository"
+          type: string
+        dryRun:
+          description: "Write nothing; return the plan: the ModelConfig and Secret it would delete and the Flux object applying the ModelConfig from git"
+          type: boolean
+        mode:
+          description: "apply (default): write live as you (gitops_owned where Flux applies it from git). commit: open a pull request as you in its GitOps repository"
+          enum:
+            - apply
+            - commit
+          type: string
+        model:
+          description: Model reference
+          type: string
+        path:
+          description: "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under <path>/model-manager/"
+          type: string
+        repository:
+          description: "mode commit: owner/name where Flux provenance gives none; else it, branch and path must name the target found (remote kserve: serving object only)"
+          type: string
+      required:
+        - model
+      type: object
+    UnwireModelOutput:
+      additionalProperties: false
+      properties:
+        backend:
+          type: string
+        commit:
+          $ref: "#/components/schemas/Result"
+        dryRun:
+          type: boolean
+        mode:
+          type: string
+        model:
+          type: string
+        modelConfig:
+          $ref: "#/components/schemas/ObjectRef"
+        next:
+          type: string
+        plan:
+          $ref: "#/components/schemas/WirePlan"
+        removed:
+          type: boolean
+      required:
+        - dryRun
+        - mode
+        - model
+        - removed
+      type: object
+    WireModelInput:
+      additionalProperties: false
+      properties:
+        apiKeyPassthrough:
+          description: Forward the Bearer token of the agent's request as the API key, for an endpoint that admits the person's token (the models Gateway); no Secret
+          type: boolean
+        apiKeySecret:
+          description: Name of an existing Secret in the kagent namespace holding a static API key the endpoint checks; model-manager never creates or deletes it
+          type: string
+        apiKeySecretKey:
+          description: Key within apiKeySecret holding the API key (default OPENAI_API_KEY)
+          type: string
+        backend:
+          description: Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend
+          type: string
+        branch:
+          description: "mode commit: the base branch of repository"
+          type: string
+        dryRun:
+          description: "Write nothing; return the plan: the manifests, the Flux object applying the ModelConfig from git, another owner's ModelConfig wiring it"
+          type: boolean
+        mode:
+          description: "apply (default): write live as you (gitops_owned where Flux applies it from git). commit: open a pull request as you in its GitOps repository"
+          enum:
+            - apply
+            - commit
+          type: string
+        model:
+          description: Model reference
+          type: string
+        path:
+          description: "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under <path>/model-manager/"
+          type: string
+        repository:
+          description: "mode commit: owner/name where Flux provenance gives none; else it, branch and path must name the target found (remote kserve: serving object only)"
+          type: string
+      required:
+        - model
+      type: object
+    WireModelOutput:
+      additionalProperties: false
+      properties:
+        backend:
+          type: string
+        commit:
+          $ref: "#/components/schemas/Result"
+        dryRun:
+          type: boolean
+        mode:
+          type: string
+        model:
+          type: string
+        modelConfig:
+          $ref: "#/components/schemas/ModelConfigRef"
+        next:
+          type: string
+        plan:
+          $ref: "#/components/schemas/WirePlan"
+      required:
+        - dryRun
+        - mode
+        - backend
+        - model
+      type: object
+    WirePlan:
+      additionalProperties: false
+      properties:
+        alreadyWired:
+          $ref: "#/components/schemas/ModelConfigRef"
+        backend:
+          type: string
+        gitops:
+          $ref: "#/components/schemas/GitOpsOwner"
+        left:
+          $ref: "#/components/schemas/NotOwnedError"
+        manifests:
+          items:
+            additionalProperties: {}
+            type: object
+          type:
+            - array
+            - "null"
+        model:
+          type: string
+        modelConfig:
+          type: string
+        namespace:
+          type: string
+        replaces:
+          type: string
+      required:
+        - backend
+        - model
+        - manifests
+      type: object
+    WiringInfo:
+      additionalProperties: false
+      properties:
+        apiVersion:
+          type: string
+        autoWire:
+          type: boolean
+        instance:
+          type: string
+        namespace:
+          type: string
+      required:
+        - namespace
+        - autoWire
+      type: object
+    WiringResult:
+      additionalProperties: false
+      properties:
+        error:
+          type: string
+        modelConfig:
+          $ref: "#/components/schemas/ModelConfigRef"
+        reason:
+          type: string
+        wired:
+          type: boolean
+      required:
+        - wired
+        - reason
+      type: object
+  securitySchemes:
+    bearer:
+      description: With OAuth on, an access token from the platform's authorization server (RFC 6750); mcp-oauth answers 401 with a WWW-Authenticate challenge (RFC 9728) without one. With OAuth off, no token is checked.
+      scheme: bearer
+      type: http
+info:
+  description: |-
+    Backend-agnostic model management for the Giant Swarm Agent Platform.
+
+    One API over serving backends: ollama, kserve, lemonade and lmstudio (which
+    serves no delete). One model-manager runs one or several of them. Clients
+    call GET /api/v1/backends first and offer only what each backend's capability
+    flags allow: an operation behind a false flag answers 501 unsupported.
+
+    Every model, loaded entry, job, node, preset, fit result and ModelConfig
+    reference carries its backend. Reads take an optional backend and otherwise
+    read every backend: one that fails to answer is reported under errors while
+    the others' items are returned (502 only when every backend failed). A write
+    without backend is resolved to the one backend holding the reference; a
+    reference on several backends answers 409 conflict, one on none 404. A pull
+    without backend goes to the default backend, the first configured.
+
+    Model references are backend-native and may contain / and : (smollm2:135m,
+    hf.co/org/repo:Q4_K_M). In a path they are one URL-encoded segment
+    (hf.co%2Forg%2Frepo:Q4_K_M).
+
+    Every write takes dryRun, and load, unload, wire and unwire take mode commit
+    (a pull request opened as the caller). A dry run or a commit answers the plan
+    under plan, a commit also commit and next. Errors are RFC 9457 problem
+    details: type names the problem, documented in docs/errors.md, and code
+    repeats its stable code.
+
+    Each operation is also an MCP tool (streamable HTTP at /mcp), named by
+    x-mcp-tool; through muster it is x_<server>_<tool>. The server also answers
+    the probes GET /healthz, /readyz and /backendz, without a bearer, and serves
+    this document at GET /api/v1/openapi.yaml.
+  title: model-manager API
+  version: 1.0.0
+openapi: 3.1.0
+paths:
+  /api/v1/backend:
+    get:
+      description: Clients must honor the capability flags.
+      operationId: get_backend
+      parameters:
+        - description: Backend to describe, as list_backends names it; optional with one backend
+          explode: false
+          in: query
+          name: backend
+          schema:
+            description: Backend to describe, as list_backends names it; optional with one backend
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BackendResponse"
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+      summary: "Report one serving backend (default: the first configured): health, version, load semantics and capability flags."
+      x-mcp-tool: get_backend
+  /api/v1/backends:
+    get:
+      description: "Call it first: most tools take an optional backend. An empty list comes with backendsReason: no backend is registered and how to register one. A ModelConfig labelled with a backend not listed is left over from one that went."
+      operationId: list_backends
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListBackendsOutput"
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+      summary: List the serving backends this model-manager runs, in order (the first is the default), with health and capabilities.
+      x-mcp-tool: list_backends
+    post:
+      description: "One backend per name (default: the kind); kserve takes one per serving cluster, named kserve-<cluster> beside the installation's own kserve. An existing document of the name is replaced; a name the chart configures is refused. Host backends (ollama, lmstudio, lemonade) take endpoint; kserve takes the target cluster (local, else apiServer and caBundle, never credentials) and servingNamespace. mode commit is not available yet."
+      operationId: add_backend
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddBackendInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AddBackendOutput"
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+      summary: Register a serving backend at runtime by writing its backend document, a ConfigMap in model-manager's namespace, as you.
+      x-mcp-tool: add_backend
+  /api/v1/backends/{name}:
+    delete:
+      description: "Refused with conflict, nothing removed, while a ModelConfig of the backend no model-manager deletes (no instance label, or applied by Flux) would be left pointing at nothing; the refusal names each and where it is removed. Its served models keep running: unload them first. A backend the chart configures cannot be removed here. dryRun reports what would go and blockedBy."
+      operationId: remove_backend
+      parameters:
+        - description: Backend name as list_backends shows it (kserve, kserve-<cluster>, ollama, ...); required unless kind is given
+          in: path
+          name: name
+          required: true
+          schema:
+            description: Backend name as list_backends shows it (kserve, kserve-<cluster>, ollama, ...); required unless kind is given
+            type: string
+        - description: Backend kind, the name of a backend registered under its kind (ollama|lmstudio|lemonade|kserve)
+          explode: false
+          in: query
+          name: kind
+          schema:
+            description: Backend kind, the name of a backend registered under its kind (ollama|lmstudio|lemonade|kserve)
+            type: string
+        - description: Report the ConfigMap and ModelConfigs that would be removed (default false)
+          explode: false
+          in: query
+          name: dryRun
+          schema:
+            description: Report the ConfigMap and ModelConfigs that would be removed (default false)
+            type: boolean
+        - description: "apply (default): delete as you. commit is not available yet"
+          explode: false
+          in: query
+          name: mode
+          schema:
+            description: "apply (default): delete as you. commit is not available yet"
+            enum:
+              - apply
+              - commit
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemoveBackendOutput"
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+      summary: "Remove a backend registered at runtime: unwire model-manager's ModelConfigs for it, then delete its backend document."
+      x-mcp-tool: remove_backend
+  /api/v1/info:
+    get:
+      operationId: get_info
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Info"
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+      summary: Report this server's build, its tool names, the configured backends and, with agent wiring on, where ModelConfigs go.
+      x-mcp-tool: get_info
+  /api/v1/jobs:
+    get:
+      description: Tasks are bound to the validated user, client and actor. Kubernetes tasks require current access to their backing resource.
+      operationId: list_jobs
+      parameters:
+        - description: Backend to list jobs of, as list_backends names it; optional with one backend
+          explode: false
+          in: query
+          name: backend
+          schema:
+            description: Backend to list jobs of, as list_backends names it; optional with one backend
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListJobsOutput"
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+      summary: List your pull and load tasks, newest first, with backend, phase and progress.
+      x-mcp-tool: list_jobs
+  /api/v1/jobs/{id}:
+    delete:
+      description: KServe cancellation stops this task's tracking and follow-up wiring. Stop shared Kubernetes work through its resource API with the required RBAC permissions; unload_model stops serving.
+      operationId: cancel_job
+      parameters:
+        - description: Job id
+          in: path
+          name: id
+          required: true
+          schema:
+            description: Job id
+            type: string
+        - description: "Write nothing; return the plan: the job it would cancel"
+          explode: false
+          in: query
+          name: dryRun
+          schema:
+            description: "Write nothing; return the plan: the job it would cancel"
+            type: boolean
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CancelJobOutput"
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+      summary: Cancel your pull or load task; a KServe download or serving resource continues independently.
+      x-mcp-tool: cancel_job
+    get:
+      description: Other callers' task IDs return not_found; Kubernetes resource access is checked on every request.
+      operationId: get_job
+      parameters:
+        - description: Job id from pull_model
+          in: path
+          name: id
+          required: true
+          schema:
+            description: Job id from pull_model
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+      summary: "Get one of your tasks: backend, phase, progress, error, and the ModelConfig created on success."
+      x-mcp-tool: get_job
+  /api/v1/loaded:
+    get:
+      description: "On kserve, a managed served model without a ModelConfig is wired as you (wiring.reason \"wired on read\"). A Ready kserve model carries runtime and interfaces, the APIs its server registered ([] with interfacesReason when unreadable); on the platform's LLM endpoint publicName is the model name clients send there. gitops names the Flux object applying a serving object from git: change it there. KServe inventory may write Jobs and indexes."
+      operationId: list_loaded_models
+      parameters:
+        - description: Backend to list, as list_backends names it; optional with one backend
+          explode: false
+          in: query
+          name: backend
+          schema:
+            description: Backend to list, as list_backends names it; optional with one backend
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListLoadedModelsOutput"
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+      summary: List the models loaded or serving now, with memory use and expiry; on kserve phase, steps, API interfaces and endpoint.
+      x-mcp-tool: list_loaded_models
+  /api/v1/models:
+    get:
+      description: Without backend every backend is listed; one that fails to answer is reported under errors while the others' models are returned. KServe inventory may write Jobs and indexes.
+      operationId: list_models
+      parameters:
+        - description: Backend to list, as list_backends names it; optional with one backend
+          explode: false
+          in: query
+          name: backend
+          schema:
+            description: Backend to list, as list_backends names it; optional with one backend
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListModelsOutput"
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+      summary: List downloaded models with backend, size, family and parameters, whether each is loaded, and its kagent ModelConfig.
+      x-mcp-tool: list_models
+  /api/v1/models/fit-check:
+    post:
+      description: "Sizes hub weights (OCI presets from the image), adds serving overhead and vLLM's KV cache at --max-model-len, and compares with the node's free budget less what served models reserve. fits covers the checks made: skippedChecks names those it could not make, reason any estimate. A GPU pool with no ready node is judged on its instance shapes (unverified without them). Says whether the model is cached there and needs a hub token. KServe inventory may write Jobs and indexes."
+      operationId: check_fit
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CheckFitInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FitResult"
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+      summary: "Check whether a model or serving preset fits a kserve node before pulling or loading: the verdict load_model reaches."
+      x-mcp-tool: check_fit
+  /api/v1/models/load:
+    post:
+      description: "kserve: refused with unavailable, nothing created, without the llm-d control plane, and refused before anything is created where no node (or GPU pool size) can host the preset. With auto-wire on kserve the ModelConfig is written before the model is ready and a load job follows it to readiness. A preset served already answers alreadyServing and servingNodes; placement copies on more nodes adds copies there, another node is conflict. mode commit is kserve only."
+      operationId: load_model
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoadModelInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoadModelOutput"
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+      summary: Load a model into memory, or on kserve serve it from a preset after a fit check; auto-wire writes its ModelConfig.
+      x-mcp-tool: load_model
+  /api/v1/models/pull:
+    post:
+      description: "The reference is an Ollama tag or hf.co/… GGUF (ollama), a Lemonade catalog name such as Qwen3-0.6B-GGUF (lemonade), an LM Studio hub reference such as ibm/granite-4-micro (lmstudio), or a Hugging Face repository owner/name (kserve: a download Job into a node's cache after a fit check). On ollama, lemonade and lmstudio the model is wired into kagent on success unless wire=false; on kserve it is wired when served."
+      operationId: pull_model
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PullModelInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PullModelOutput"
+          description: Dry run
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PullModelOutput"
+          description: Accepted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+      summary: "Download a model onto a backend: start a pull job and return at once; poll get_job for progress."
+      x-mcp-tool: pull_model
+  /api/v1/models/stop-download:
+    post:
+      description: Every task observing the download fails with download stopped; cancel_job only detaches your own task. Your Kubernetes RBAC decides (delete on batch/jobs in the serving namespace); without downstream OAuth it answers unsupported. Partial files stay in the cache for the next pull_model.
+      operationId: stop_download
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StopDownloadInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StopDownloadOutput"
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+      summary: "Stop a running kserve download for everyone: delete its download Job as you."
+      x-mcp-tool: stop_download
+  /api/v1/models/unload:
+    post:
+      description: On kserve only a ModelConfig this model-manager created is unwired; any other is named in modelConfigLeft. next says what list_loaded_models shows meanwhile. mode commit is kserve only.
+      operationId: unload_model
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UnloadModelInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnloadModelOutput"
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+      summary: Unload a model from memory, or on kserve stop serving it and unwire its ModelConfig; the download stays.
+      x-mcp-tool: unload_model
+  /api/v1/models/unwire:
+    post:
+      description: "Also removes a leftover without an instance label (written before model-manager recorded its creator) once no Agent, AgentTemplate or Harness references it; referenced, it answers conflict naming them. A ModelConfig Flux applies from git is never deleted live: gitops_owned names the Flux object."
+      operationId: unwire_model
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UnwireModelInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnwireModelOutput"
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+      summary: Delete the kagent ModelConfig model-manager created for a model, and its placeholder Secret; the model stays.
+      x-mcp-tool: unwire_model
+  /api/v1/models/wire:
+    post:
+      description: "The backend decides how the ModelConfig authenticates (a kserve model on the models Gateway forwards the caller's token, a keyless in-cluster endpoint gets kagent's placeholder key) unless apiKeyPassthrough or apiKeySecret says otherwise; the two are mutually exclusive. A ModelConfig Flux applies from git is never written live: gitops_owned names the Flux object."
+      operationId: wire_model
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WireModelInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WireModelOutput"
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+      summary: Create or refresh the kagent ModelConfig for a downloaded model so agents can use it.
+      x-mcp-tool: wire_model
+  /api/v1/models/{name}:
+    delete:
+      description: "lmstudio answers unsupported (LM Studio removes models only with `lms rm` on the host): check list_backends' delete capability, and use unwire_model there to drop only the ModelConfig."
+      operationId: delete_model
+      parameters:
+        - description: Model reference
+          in: path
+          name: name
+          required: true
+          schema:
+            description: Model reference
+            type: string
+        - description: Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend
+          explode: false
+          in: query
+          name: backend
+          schema:
+            description: Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend
+            type: string
+        - description: Also remove the ModelConfig (default true)
+          explode: false
+          in: query
+          name: unwire
+          schema:
+            default: true
+            description: Also remove the ModelConfig (default true)
+            type: boolean
+        - description: "Write nothing; return the plan: whether the model is loaded and the ModelConfig the delete would unwire, or the backend's refusal"
+          explode: false
+          in: query
+          name: dryRun
+          schema:
+            description: "Write nothing; return the plan: whether the model is loaded and the ModelConfig the delete would unwire, or the backend's refusal"
+            type: boolean
+        - description: "apply only: mode commit answers unsupported, naming what to do instead"
+          explode: false
+          in: query
+          name: mode
+          schema:
+            description: "apply only: mode commit answers unsupported, naming what to do instead"
+            enum:
+              - apply
+              - commit
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteModelOutput"
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+      summary: Delete a downloaded model and, by default, its kagent ModelConfig.
+      x-mcp-tool: delete_model
+    get:
+      description: KServe inventory may write Jobs and indexes.
+      operationId: get_model
+      parameters:
+        - description: Model reference, e.g. smollm2:135m or hf.co/org/repo:Q4_K_M
+          in: path
+          name: name
+          required: true
+          schema:
+            description: Model reference, e.g. smollm2:135m or hf.co/org/repo:Q4_K_M
+            type: string
+        - description: Backend holding the model; else resolved across backends (conflict when several hold it), as list_backends names it; optional with one backend
+          explode: false
+          in: query
+          name: backend
+          schema:
+            description: Backend holding the model; else resolved across backends (conflict when several hold it), as list_backends names it; optional with one backend
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelView"
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+      summary: Get one downloaded model with its loaded state and kagent ModelConfig.
+      x-mcp-tool: get_model
+  /api/v1/nodes:
+    get:
+      description: "kserve: accelerator nodes only; eligible and eligibilityReason say whether a model can be served there, and load_model, pull_model and check_fit refuse an ineligible node with that reason. modelImageEligible says the same for a preset served from an OCI model image. ollama and lemonade: the proxied host, always eligible. lmstudio answers unsupported: LM Studio exposes no host hardware. KServe inventory may write Jobs and indexes."
+      operationId: list_nodes
+      parameters:
+        - description: Backend to list nodes of, as list_backends names it; optional with one backend
+          explode: false
+          in: query
+          name: backend
+          schema:
+            description: Backend to list nodes of, as list_backends names it; optional with one backend
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListNodesOutput"
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+      summary: List the nodes a backend serves on, with memory budget, what loaded models reserve and the download cache each holds.
+      x-mcp-tool: list_nodes
+  /api/v1/presets:
+    get:
+      description: "A preset states no API interfaces; list_loaded_models reads them from the running server. kserve: unavailable, naming the backend and what it waits on, while it publishes no preset and its llm-d control plane is not ready."
+      operationId: list_presets
+      parameters:
+        - description: Backend to list presets of, as list_backends names it; optional with one backend
+          explode: false
+          in: query
+          name: backend
+          schema:
+            description: Backend to list presets of, as list_backends names it; optional with one backend
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListPresetsOutput"
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+      summary: "List the kserve serving presets, the only way to serve a model there: model, runtime, GPUs and memory requirements."
+      x-mcp-tool: list_presets
+  /api/v1/search:
+    get:
+      description: Run check_fit before pulling.
+      operationId: search_models
+      parameters:
+        - description: Search text
+          explode: false
+          in: query
+          name: q
+          required: true
+          schema:
+            description: Search text
+            type: string
+        - description: Backend whose hub to search, as list_backends names it; optional with one backend
+          explode: false
+          in: query
+          name: backend
+          schema:
+            description: Backend whose hub to search, as list_backends names it; optional with one backend
+            type: string
+        - description: Maximum results (default 20, max 50)
+          explode: false
+          in: query
+          name: limit
+          schema:
+            description: Maximum results (default 20, max 50)
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SearchModelsOutput"
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+      summary: "Search the model hub (kserve: Hugging Face Hub) by free text; each hit with gated and private flags and its presets."
+      x-mcp-tool: search_models
+  /backendz:
+    get:
+      operationId: backendz
+      responses:
+        "200":
+          content:
+            text/plain:
+              schema:
+                type: string
+          description: ok
+        "503":
+          content:
+            text/plain:
+              schema:
+                type: string
+          description: Not ready
+      security: []
+      summary: The backends answer
+  /healthz:
+    get:
+      operationId: healthz
+      responses:
+        "200":
+          content:
+            text/plain:
+              schema:
+                type: string
+          description: ok
+        "503":
+          content:
+            text/plain:
+              schema:
+                type: string
+          description: Not ready
+      security: []
+      summary: "Liveness: the process serves"
+  /readyz:
+    get:
+      operationId: readyz
+      responses:
+        "200":
+          content:
+            text/plain:
+              schema:
+                type: string
+          description: ok
+        "503":
+          content:
+            text/plain:
+              schema:
+                type: string
+          description: Not ready
+      security: []
+      summary: "Readiness: the server takes requests"
+security:
+  - bearer: []
+  - {}

@@ -7,6 +7,31 @@ A section is headed with the version that ships it (`## 1.26.0 - <title>`).
 A pull request that adds notes heads them `## Next - <title>`; the release
 renames each `Next` to its version.
 
+## Next - REST errors and the generated contract
+
+REST errors are plain RFC 9457 problems. The nested `error` object is gone; its
+members move to the top level:
+
+| Before | Now |
+|---|---|
+| `error.code` | `code`, and `type` names it: `https://github.com/giantswarm/model-manager/blob/main/docs/errors.md#<code>` |
+| `error.message` | `detail` (it held the same text) |
+| `error.apps` | `apps` |
+| `error.pullRequests` | `pullRequests` |
+
+Clients switch on `code` (or the last segment of `type`). The codes and their
+statuses are unchanged and listed in [docs/errors.md](docs/errors.md).
+`title` is now the problem type's summary (`Provider App grant required`),
+not the HTTP status text.
+
+`api/openapi.yaml`, served at `/api/v1/openapi.yaml`, is now generated from
+the operations and kept current by a test. It names every schema after its Go
+type (`BackendResponse`, `ModelView`, ...), states the problem as `Problem`,
+and gives each operation `x-mcp-tool` and the tool's description. It declares
+the `bearer` security scheme (optional, for installations with OAuth off) and
+the 401 every operation can answer, with its `WWW-Authenticate` challenge, and
+lists the probes `/healthz`, `/readyz` and `/backendz` without security.
+
 ## Next - REST writes from the tools' types
 
 The write routes and tools now share one input and one output type per
@@ -19,7 +44,7 @@ commit (load, unload, wire, unwire). Plans move under `plan`:
 |---|---|---|
 | A dry run of pull, load, unload, delete, wire or unwire | the plan's members at the top level | `{"dryRun": true, ..., "plan": {...}}` |
 | Mode commit (load, unload, wire, unwire) | the plan's members, `commit` and `next` at the top level | `plan`, `commit` and `next` beside `dryRun` and `mode` |
-| `load_model`, `POST /api/v1/models/load` | the loaded model at the top level | the loaded model under `result` |
+| `load_model`, `POST /api/v1/models/load` | the loaded model at the top level | the loaded model under `result`, with `backend` and `model` (the reference) beside it, as every model write answers them |
 | `unwire_model` with nothing wired | `"modelConfig": null` | no `modelConfig`; `removed` is false |
 | `stop_download` applied | no `dryRun` | `"dryRun": false` |
 

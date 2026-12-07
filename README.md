@@ -52,6 +52,8 @@ The same operations are exposed twice from one process:
   `list_presets`, `search_models`, `check_fit`, `list_nodes`, `stop_download` (through muster:
   `x_<server>_<tool>`); every tool takes an optional `backend`. Every tool's
   description and input schema as a model reads them: [docs/tools.md](docs/tools.md).
+  The REST contract is generated into [api/openapi.yaml](api/openapi.yaml); errors and
+  their codes: [docs/errors.md](docs/errors.md).
 
 Part of [Model management in the Agent Platform](https://github.com/giantswarm/giantswarm/issues/37590);
 decision records: Model Manager PDR, the Ollama-backend ADR and the

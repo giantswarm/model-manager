@@ -66,8 +66,8 @@ have a same-origin Origin on every method; non-browser clients may omit it.
 `--max-response-bytes` (`MODEL_MANAGER_MAX_RESPONSE_BYTES`, default `131072`)
 bounds the complete JSON result. Nonpositive values disable the respective limit.
 Audit entries contain validated issuer, subject, actor, tool and outcome only.
-REST errors use `application/problem+json` and retain the `error.code` and
-`error.message` fields. Request bodies over 1 MiB return 413, including chunked bodies.
+REST errors are RFC 9457 problems (`application/problem+json`) with a stable
+`code`, listed in [errors.md](errors.md). Request bodies over 1 MiB return 413, including chunked bodies.
 
 Shutdown revokes readiness before draining active requests. `--shutdown-timeout`
 (`MODEL_MANAGER_SHUTDOWN_TIMEOUT`, default `25s`) sets one process deadline and
