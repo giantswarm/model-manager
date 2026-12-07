@@ -48,8 +48,9 @@ type Server struct {
 	shutdownContext func() context.Context
 }
 
-// New builds the server.
-func New(cfg Config, svc *service.Service, mcpSrv *mcpserver.MCPServer, log *slog.Logger) (*Server, error) {
+// New builds the server. rest serves /api/v1 and mcpSrv the MCP endpoint: the
+// same operations, built from the same service and options.
+func New(cfg Config, svc *service.Service, rest *api.REST, mcpSrv *mcpserver.MCPServer, log *slog.Logger) (*Server, error) {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -89,9 +90,9 @@ func New(cfg Config, svc *service.Service, mcpSrv *mcpserver.MCPServer, log *slo
 		}
 		return protected, nil
 	}
-	rest := http.NewServeMux()
-	api.NewREST(svc, log).Register(rest)
-	protectedREST, err := protect(rest)
+	restMux := http.NewServeMux()
+	rest.Register(restMux)
+	protectedREST, err := protect(restMux)
 	if err != nil {
 		return nil, err
 	}

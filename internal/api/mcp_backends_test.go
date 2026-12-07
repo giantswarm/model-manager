@@ -284,7 +284,7 @@ func TestAddBackendDryRunAndApply(t *testing.T) {
 	// Registered backends answer backend-scoped tools.
 	text, isErr = callTool(t, f.srv, ToolGetBackend, nil)
 	require.False(t, isErr, text)
-	assert.Contains(t, text, `"source": "cluster-manager"`)
+	assert.Contains(t, text, `"source":"cluster-manager"`)
 }
 
 func TestAddBackendReportsInvalidDocumentWithoutDetails(t *testing.T) {
@@ -730,7 +730,7 @@ func TestSeveralKServeBackendsOnePerCluster(t *testing.T) {
 	// The fit check and the load go to the backend named, and only there.
 	text, isErr := callTool(t, f.srv, ToolCheckFit, map[string]any{argModel: "org/tiny", argBackend: "kserve-wc2"})
 	require.False(t, isErr, text)
-	assert.Contains(t, text, `"backend": "kserve-wc2"`)
+	assert.Contains(t, text, `"backend":"kserve-wc2"`)
 	text, isErr = callTool(t, f.srv, ToolCheckFit, map[string]any{argModel: "org/tiny"})
 	assert.True(t, isErr, "three backends offer the fit check: the caller names one")
 	assert.Contains(t, text, "name the backend")

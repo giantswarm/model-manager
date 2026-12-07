@@ -82,16 +82,18 @@ func TestCommitModeRefusals(t *testing.T) {
 	assert.Contains(t, text, "unsupported: ")
 	assert.Contains(t, text, "github.enabled")
 
+	// The input schema refuses it before the tool runs (SEP-1303), naming
+	// the argument.
 	text, isErr = callTool(t, srv, ToolWireModel, map[string]any{"model": "qwen3:0.6b", "mode": "live"})
 	require.True(t, isErr)
-	assert.Contains(t, text, "invalid_request")
+	assert.Contains(t, text, "/mode")
 
 	text, _ = callTool(t, srv, ToolGetBackend, nil)
-	assert.Contains(t, text, `"commit": false`)
+	assert.Contains(t, text, `"commit":false`)
 
 	svc.WithCommitter(gitops.NewCommitter(func(string) (gitops.Remote, error) { return forgetest.NewRemote(), nil }, func(context.Context) (dynamic.Interface, error) { return nil, nil }))
 	text, _ = callTool(t, srv, ToolGetBackend, nil)
-	assert.Contains(t, text, `"commit": true`)
+	assert.Contains(t, text, `"commit":true`)
 
 	text, isErr = callTool(t, srv, ToolUnwireModel, map[string]any{"model": "qwen3:0.6b", "mode": "commit"})
 	require.False(t, isErr, text)

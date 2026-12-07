@@ -490,7 +490,7 @@ func runServe(ctx context.Context, o *serveOptions) error {
 	if o.oauthEnabled {
 		cfg.OAuth = &server.OAuthConfig{Settings: oauthSettings, DownstreamOAuth: o.downstreamOAuth}
 	}
-	srv, err := server.New(cfg, svc, api.NewMCPServer(svc, build, mcpOpts...), log)
+	srv, err := server.New(cfg, svc, api.NewREST(svc, build, log, mcpOpts...), api.NewMCPServer(svc, build, mcpOpts...), log)
 	if err != nil {
 		return err
 	}

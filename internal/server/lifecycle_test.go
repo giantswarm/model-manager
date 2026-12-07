@@ -24,7 +24,7 @@ func TestAuthenticatedRequestsAndDrain(t *testing.T) {
 	idp := newPrivateIdP(t, "")
 	configuration := idp.config(t)
 	svc := service.New([]backend.Backend{downBackend{}}, jobs.NewManager(jobs.WithAnonymousAccess(true)), nil, nil, service.Config{}, nil)
-	server, err := New(Config{Addr: "127.0.0.1:0", MCPEnabled: true, OAuth: &configuration}, svc, api.NewMCPServer(svc, buildinfo.Info{Version: "test"}), nil)
+	server, err := New(Config{Addr: "127.0.0.1:0", MCPEnabled: true, OAuth: &configuration}, svc, api.NewREST(svc, buildinfo.Info{Version: "test"}, nil), api.NewMCPServer(svc, buildinfo.Info{Version: "test"}), nil)
 	require.NoError(t, err)
 	addresses := make(chan string, 1)
 	server.http.BaseContext = func(listener net.Listener) context.Context {
@@ -149,7 +149,7 @@ func TestSharedShutdownDeadlineClosesRequestsBeforeOAuthCleanup(t *testing.T) {
 		})
 		return shutdownContext
 	}
-	instance, err := New(Config{Addr: "127.0.0.1:0", OAuth: &configuration, ShutdownContext: factory}, svc, nil, nil)
+	instance, err := New(Config{Addr: "127.0.0.1:0", OAuth: &configuration, ShutdownContext: factory}, svc, api.NewREST(svc, buildinfo.Info{Version: "test"}, nil), nil, nil)
 	require.NoError(t, err)
 	addresses := make(chan string, 1)
 	instance.http.BaseContext = func(listener net.Listener) context.Context { addresses <- listener.Addr().String(); return t.Context() }
