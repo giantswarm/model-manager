@@ -370,12 +370,12 @@ func (f *fixture) doWith(t *testing.T, client *http.Client, method, path string,
 }
 
 // load posts a load and answers, on success, the loaded model (the answer's
-// model); a refusal is answered whole.
+// result); a refusal is answered whole.
 func (f *fixture) load(t *testing.T, body any) (int, map[string]any) {
 	t.Helper()
 	status, out := f.do(t, http.MethodPost, Prefix+"/models/load", body)
-	if status == http.StatusOK && out["model"] != nil {
-		return status, out["model"].(map[string]any)
+	if status == http.StatusOK && out["result"] != nil {
+		return status, out["result"].(map[string]any)
 	}
 	return status, out
 }

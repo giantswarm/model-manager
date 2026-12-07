@@ -19,7 +19,7 @@ commit (load, unload, wire, unwire). Plans move under `plan`:
 |---|---|---|
 | A dry run of pull, load, unload, delete, wire or unwire | the plan's members at the top level | `{"dryRun": true, ..., "plan": {...}}` |
 | Mode commit (load, unload, wire, unwire) | the plan's members, `commit` and `next` at the top level | `plan`, `commit` and `next` beside `dryRun` and `mode` |
-| `load_model`, `POST /api/v1/models/load` | the loaded model at the top level | the loaded model under `model` |
+| `load_model`, `POST /api/v1/models/load` | the loaded model at the top level | the loaded model under `result` |
 | `unwire_model` with nothing wired | `"modelConfig": null` | no `modelConfig`; `removed` is false |
 | `stop_download` applied | no `dryRun` | `"dryRun": false` |
 

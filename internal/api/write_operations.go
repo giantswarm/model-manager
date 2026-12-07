@@ -130,12 +130,12 @@ type LoadModelInput struct {
 	CommitTarget
 }
 
-// LoadModelOutput is load_model's answer: the loaded model, or on a dry run
-// or in mode commit the plan.
+// LoadModelOutput is load_model's answer: the loaded model (result), or on a
+// dry run or in mode commit the plan.
 type LoadModelOutput struct {
 	DryRun bool               `json:"dryRun"`
 	Mode   string             `json:"mode"`
-	Model  *service.ModelView `json:"model,omitempty"`
+	Result *service.ModelView `json:"result,omitempty"`
 	Plan   *service.OpPlan    `json:"plan,omitempty"`
 	Commit *gitops.Result     `json:"commit,omitempty"`
 	Next   string             `json:"next,omitempty"`
@@ -165,7 +165,7 @@ func (o *operations) loadModel(ctx context.Context, in LoadModelInput) (*LoadMod
 		if err != nil {
 			return nil, err
 		}
-		out.Model = m
+		out.Result = m
 	}
 	return out, nil
 }
@@ -608,11 +608,10 @@ func documentFrom(in AddBackendInput) (*backend.Document, error) {
 }
 
 // RemoveBackendInput is remove_backend's input. On REST the name is the
-// path segment and the other members are query parameters; kind, which
-// stands in for a missing name, is MCP only, the path always naming one.
+// path segment and the other members are query parameters.
 type RemoveBackendInput struct {
 	Name   string `json:"name,omitempty" path:"name" doc:"Backend name as list_backends shows it (kserve, kserve-<cluster>, ollama, ...); required unless kind is given" jsonschema_description:"Backend name as list_backends shows it (kserve, kserve-<cluster>, ollama, ...); required unless kind is given"`
-	Kind   string `json:"kind,omitempty" doc:"Backend kind, the name of a backend registered under its kind (ollama|lmstudio|lemonade|kserve)" jsonschema_description:"Backend kind, the name of a backend registered under its kind (ollama|lmstudio|lemonade|kserve)"`
+	Kind   string `json:"kind,omitempty" query:"kind" doc:"Backend kind, the name of a backend registered under its kind (ollama|lmstudio|lemonade|kserve)" jsonschema_description:"Backend kind, the name of a backend registered under its kind (ollama|lmstudio|lemonade|kserve)"`
 	DryRun bool   `json:"dryRun,omitempty" query:"dryRun" doc:"Report the ConfigMap and ModelConfigs that would be removed (default false)" jsonschema_description:"Report the ConfigMap and ModelConfigs that would be removed (default false)"`
 	Mode   string `json:"mode,omitempty" query:"mode" enum:"apply,commit" jsonschema:"enum=apply,enum=commit" doc:"apply (default): delete as you. commit is not available yet" jsonschema_description:"apply (default): delete as you. commit is not available yet"`
 }
