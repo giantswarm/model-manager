@@ -4,7 +4,7 @@ templates:
 tests:
   - it: defaults to an explicit tenant when enabled
     set:
-      serviceMonitor.enabled: true
+      observability.metrics.serviceMonitor.enabled: true
     asserts:
       - isKind:
           of: ServiceMonitor
@@ -14,8 +14,8 @@ tests:
 
   - it: routes metrics to the configured tenant
     set:
-      serviceMonitor.enabled: true
-      serviceMonitor.labels:
+      observability.metrics.serviceMonitor.enabled: true
+      observability.metrics.serviceMonitor.labels:
         observability.giantswarm.io/tenant: custom-tenant
     asserts:
       - equal:
@@ -24,9 +24,9 @@ tests:
 
   - it: refuses an empty tenant
     set:
-      serviceMonitor.enabled: true
-      serviceMonitor.labels:
+      observability.metrics.serviceMonitor.enabled: true
+      observability.metrics.serviceMonitor.labels:
         observability.giantswarm.io/tenant: ""
     asserts:
       - failedTemplate:
-          errorMessage: serviceMonitor.labels[observability.giantswarm.io/tenant] must be set
+          errorMessage: observability.metrics.serviceMonitor.labels[observability.giantswarm.io/tenant] must be set

@@ -1,42 +1,4 @@
-# Default values for model-manager.
-
-# -- Platform-wide values a parent chart (the `agent-platform` meta chart) shares
-# with every component. `global.domain` derives the OAuth issuer.
-# `global.identity` is the platform's sign-in, the
-# fallback for `oauth.authorizationServer.upstream` and the derived trusted
-# issuer: `issuerUrl`, `clientId`, `existingSecret` (`dex-client-secret`),
-# `ca` (`secretName`, `key`), `type` (`dex` or `google`) and
-# `kubernetes.audiences`, the audiences the Kubernetes API server accepts
-# (its `AuthenticationConfiguration` `jwt.issuer.audiences`: a token passes
-# when its `aud` holds at least one). Empty here; a chart installed on its own
-# sets `oauth.*` directly.
-global: {}  # @schema type: object; additionalProperties: true
-
-# -- Number of replicas. Jobs are tracked in memory, so keep this at 1 unless
-# clients pin to one pod.
-replicaCount: 1
-
-# -- Old ReplicaSets the Deployment keeps after a rollout. Kubernetes' default
-# of ten leaves stale ReplicaSets behind that policy reports keep flagging.
-revisionHistoryLimit: 3
-
-image:
-  # -- Image registry.
-  registry: gsoci.azurecr.io
-  # -- Image repository.
-  repository: giantswarm/model-manager
-  # -- Image pull policy.
-  pullPolicy: IfNotPresent
-  # -- Image tag. Defaults to the chart appVersion.
-  tag: ""
-
-# -- Image pull secrets.
-imagePullSecrets: []
-# -- Override the chart name.
-nameOverride: ""
-# -- Override the fully qualified release name (the umbrella chart pins the
-# Service name through this).
-fullnameOverride: ""
+# Defaults for model-manager. Shared values and schemas come from helm-mcp-lib.
 
 # -- Serving backend driver: `ollama` (host Ollama — laptop/agentlab dev loop),
 # `kserve` (KServe/llm-d on GPU installs: LLMInferenceServices from serving
@@ -156,194 +118,19 @@ kagent:
   # loaded.
   autoWire: true
   # -- Disable all ModelConfig management; the `wire` capability reports false.
-  # A release that runs the kserve backend keeps its Kubernetes access
-  # (ServiceAccount token, RBAC) regardless — it needs the API for
-  # LLMInferenceServices, Jobs and nodes; only releases with the ollama and
-  # lemonade backends alone run without the API when wiring is off.
+  # Backend registration keeps Kubernetes access regardless of wiring.
+  # With OAuth enabled, serving and wiring use the caller's permissions;
+  # the ServiceAccount only reads backend configuration.
   disableWiring: false
 
-mcp:
-  # -- Serve the MCP streamable-HTTP endpoint alongside the REST API.
-  enabled: true
-  # -- MCP endpoint path.
-  path: /mcp
-  # -- Host header values the MCP endpoint is reached by (`MCP_ALLOWED_HOSTS`),
-  # for a proxy in the same pod that forwards to it and keeps the public host.
-  # Once set, every request's Host must be listed or loopback.
-  allowedHosts: []  # @schema item: string
-  # -- Browser origins (`https://host[:port]`) trusted to call the MCP endpoint
-  # besides its own (`MCP_ALLOWED_ORIGINS`), for a web application on another origin.
-  allowedOrigins: []  # @schema item: string
-
-oauth:
-  # -- Make model-manager an OAuth 2.1 resource server (mcp-oauth): the MCP
-  # endpoint and the REST API require a bearer token, and every call carries
-  # the caller's identity (logged, recorded as `requestedBy` on jobs). On the
-  # Agent Platform muster forwards the session's IdP ID token to this server
-  # (MCPServer `auth.forwardToken`, rendered below) and the portal sends the
-  # signed-in user's ID token through the gateway; both are accepted from the
-  # provider people sign in with (`resourceServer.trustedIssuers`). Off:
-  # anonymous, acting as the ServiceAccount, only for a server nothing but a
-  # trusted proxy can reach.
+# -- OAuth is off only for local development. With OAuth enabled, Kubernetes
+# requests use the caller's credentials; the ServiceAccount watches backend configuration.
+oauth:  # @schema hidden: true
   enabled: false
-  # The protected resource: which tokens are accepted (mcp-oauth's values
-  # layout for MCP servers).
   resourceServer:
-    # -- The main protected resource, by its full URL (`OAUTH_RESOURCE`).
-    # Empty uses the issuer.
-    resource: ""
-    # -- Further protected resources on the same origin, each by its full URL
-    # (`OAUTH_ADDITIONAL_RESOURCES`). The REST API and the MCP endpoint are
-    # always protected resources.
-    additionalResources: []  # @schema item: string
-    # -- Issuer identifiers the resource metadata advertises
-    # (`OAUTH_AUTHORIZATION_SERVERS`, RFC 9728 `authorization_servers`): this
-    # server's issuer or a trusted issuer. Empty advertises this server's
-    # issuer; required with `authorizationServer.enabled` false, since MCP
-    # clients find the authorization server here.
-    authorizationServers: []  # @schema item: string
-    # -- The issuers whose JWTs are accepted (`OAUTH_TRUSTED_ISSUERS`). A
-    # trust anchor: set it only from the release's own values or a
-    # GitOps-managed ConfigMap that only installation administrators write.
-    # Each entry: `issuer`, `jwksURI` and `audiences` (required),
-    # `subjectClaim` (`sub` or `email`), `acceptedTypHeaders`,
-    # `allowedClaims`, `allowPrivateIPJWKSHosts`, `openIDProvider` (true for
-    # the provider people sign in with, whose bearers are their ID tokens),
-    # and `certificateAuthority` with a `secretKeyRef` or `configMapKeyRef`
-    # (`name`, `key`). Empty trusts the provider people sign in with
-    # (`authorizationServer.upstream`) as `openIDProvider`: its ID tokens are
-    # accepted as bearer tokens, a deviation from MCP's audience rule until
-    # per-backend tokens (ID-JAG, giantswarm/giantswarm#39102). They are
-    # accepted for the client people sign in with
-    # (`authorizationServer.upstream.client.id`, or the deprecated
-    # `oauth.trustedAudiences`) and `muster.mcpServer.auth.requiredAudiences`,
-    # in that order and without duplicates.
-    trustedIssuers: []  # @schema item: object ; itemRequired: [issuer, jwksURI, audiences] ; itemProperties: {issuer: {type: string}, jwksURI: {type: string}, audiences: {type: array, minItems: 1, items: {type: string}}, subjectClaim: {type: string, enum: ['', sub, email]}, acceptedTypHeaders: {type: array, items: {type: string}}, allowedClaims: {type: object, additionalProperties: {type: string}}, allowPrivateIPJWKSHosts: {type: array, items: {type: string}}, openIDProvider: {type: boolean}, certificateAuthority: {type: object, additionalProperties: false, properties: {secretKeyRef: {type: object, additionalProperties: false, required: [name, key], properties: {name: {type: string}, key: {type: string}}}, configMapKeyRef: {type: object, additionalProperties: false, required: [name, key], properties: {name: {type: string}, key: {type: string}}}}}}
-    # -- Accept only tokens whose audience names this server's resource
-    # (`OAUTH_REQUIRE_RESOURCE_ACCESS_TOKENS`), as MCP requires. Off while the
-    # platform forwards ID tokens (giantswarm/giantswarm#39102).
+    # Platform callers present OpenID Provider ID tokens rather than
+    # resource-specific OAuth access tokens.
     requireResourceAccessTokens: false
-  # This server's own authorization server: people sign in through the
-  # upstream provider and MCP clients get tokens from this server.
-  authorizationServer:
-    # -- Run the authorization server. Off makes model-manager a resource
-    # server only (`OAUTH_ENABLE_AUTHORIZATION_SERVER=false`).
-    enabled: true
-    # -- Public base URL of this server, the issuer of its tokens and metadata
-    # (`OAUTH_ISSUER`; https, or http on loopback). Empty uses the deprecated
-    # `oauth.baseURL`, else `https://<fullname>.<global.domain>`.
-    issuer: ""
-    upstream:
-      # -- The OpenID Provider people sign in with: `dex` or `google`
-      # (`OAUTH_PROVIDER`). Empty uses the deprecated `oauth.provider`, else
-      # `dex`.
-      type: ""  # @schema enum: ["", dex, google]
-      # -- Dex issuer URL. Empty uses the deprecated `oauth.dex.issuerURL`,
-      # else `global.identity.issuerUrl`.
-      issuer: ""
-      client:
-        # -- OAuth client ID at the provider. Empty uses the deprecated
-        # `oauth.dex.clientID` or `oauth.google.clientID`, else
-        # `global.identity.clientId` (dex).
-        id: ""
-        # -- Secret key with the client secret, mounted as a file. Empty name
-        # uses the deprecated `oauth.existingSecret`, else
-        # `global.identity.existingSecret`, else a Secret from the deprecated
-        # inline client secret.
-        secretKeyRef:
-          name: ""
-          key: client-secret
-      certificateAuthority:
-        # -- Secret key with the CA of a Dex that serves a private
-        # certificate (`OAUTH_DEX_CA_FILE`). Empty name uses the deprecated
-        # `oauth.dex.caSecret`, else `global.identity.ca`.
-        secretKeyRef:
-          name: ""
-          key: ca.crt
-    dynamicClientRegistration:
-      # -- Serve RFC 7591 dynamic client registration
-      # (`OAUTH_ENABLE_DYNAMIC_CLIENT_REGISTRATION`). MCP 2026-07-28
-      # deprecates it in favour of client ID metadata documents; it stays on
-      # for clients that still register this way.
-      enabled: true
-      initialAccessToken:
-        # -- Secret key with the RFC 7591 initial access token a
-        # registration must present (mcp-oauth reads it from
-        # `OAUTH_INITIAL_ACCESS_TOKEN_FILE`).
-        secretKeyRef:
-          name: ""
-          key: token
-    clientIDMetadataDocuments:
-      # -- Accept URL client IDs (client ID metadata documents)
-      # (`OAUTH_ENABLE_CLIENT_ID_METADATA_DOCUMENTS`).
-      enabled: true
-    storage:
-      # -- Token storage (`OAUTH_STORAGE_BACKEND`). Memory loses every
-      # session on restart and needs one replica.
-      type: memory  # @schema enum: [memory]
-  # -- Deprecated: use `authorizationServer.issuer`.
-  baseURL: ""
-  # -- Deprecated: use `authorizationServer.upstream.type`.
-  provider: ""  # @schema enum: ["", dex, google]
-  dex:
-    # -- Deprecated: use `authorizationServer.upstream.issuer`.
-    issuerURL: ""
-    # -- Deprecated: use `authorizationServer.upstream.client.id`.
-    clientID: ""
-    # -- Deprecated: use `authorizationServer.upstream.client.secretKeyRef`.
-    clientSecret: ""
-    # -- Deprecated, no effect, not passed to the server: the Dex client
-    # reaches private addresses and follows HTTP_PROXY, HTTPS_PROXY and
-    # NO_PROXY without it. Remove it from your values; the key goes away in a
-    # later release.
-    allowPrivateURLs: false
-    # -- Deprecated: use `authorizationServer.upstream.certificateAuthority`.
-    caSecret:
-      name: ""
-      key: ca.crt
-  google:
-    # -- Deprecated: use `authorizationServer.upstream.client.id`. Empty
-    # reads the Secret key `google-client-id`.
-    clientID: ""
-    # -- Deprecated: use `authorizationServer.upstream.client.secretKeyRef`.
-    clientSecret: ""
-  # -- Deprecated: use `authorizationServer.upstream.client.secretKeyRef`.
-  # Existing Secret with `dex-client-secret` (dex) or `google-client-secret`
-  # (+ optional `google-client-id`) (google).
-  existingSecret: ""
-  # -- Deprecated: list the provider in `resourceServer.trustedIssuers` with
-  # these `audiences`. The OAuth client IDs whose ID tokens of the provider
-  # people sign in with are accepted.
-  trustedAudiences: []  # @schema item: string
-  sso:
-    # -- Deprecated, no effect, not passed to the server: the issuer host of
-    # the configured provider may resolve to a private address for its JWKS
-    # without it; list any other JWKS host in allowPrivateIPJWKSHosts. Remove
-    # it from your values; the key goes away in a later release.
-    allowPrivateIPs: false
-    # -- Deprecated: list the provider in `resourceServer.trustedIssuers`
-    # with these `allowPrivateIPJWKSHosts`. Hosts, other than the issuer's
-    # own, whose JWKS may resolve to an RFC 1918 or RFC 4193 address.
-    allowPrivateIPJWKSHosts: []  # @schema item: string
-  # -- Deprecated, removed in a later release: accept dynamic client
-  # registration without an initial access token, public clients included
-  # (labs only). MCP clients register with client ID metadata documents.
-  allowPublicClientRegistration: false
-  downstream:
-    # -- Call the Kubernetes API as the caller: everything a request does
-    # (LLMInferenceServices, download Jobs, cache scans, ModelConfigs) presents
-    # the caller's ID token, so the caller's RBAC governs — the apiserver
-    # must trust the IdP and the token's audience (a Dex install lists that
-    # audience in `muster.mcpServer.auth.requiredAudiences`; a Google install's
-    # client id is the apiserver's `--oidc-client-id`). The ServiceAccount then
-    # holds no permissions: the chart renders none of its Roles and
-    # ClusterRoles (`rbac.create` is moot), work without a caller (download
-    # adoption after a restart, the wiring reconciler) is off, and a job that
-    # outlives its caller's token fails on the apiserver's 401 instead of
-    # continuing with other credentials. Presenting the forwarded token is
-    # token passthrough, which MCP forbids: a deviation until per-backend
-    # tokens (ID-JAG, giantswarm/giantswarm#39102).
-    enabled: false
 
 github:
   # -- Offer commit mode (`mode: commit` on `wire_model` and `unwire_model`:
@@ -361,7 +148,7 @@ github:
     # GitHub App user access token for a commit: only commit mode asks for GitHub,
     # and a commit without the grant answers `grant_required` naming
     # `audience`. Needs `github.enabled`, `oauth.enabled` with Dex,
-    # `oauth.downstream.enabled` and `muster.mcpServer.auth.forwardToken`.
+    # `muster.mcpServer.auth.forwardToken`.
     # With `auth.providerApps`, muster also attaches the person's App token
     # to every call until giantswarm/giantswarm#39227. Required with
     # `github.enabled`.
@@ -386,39 +173,21 @@ github:
     # -- Optional existing Secret with `ca.crt` for the broker's private CA.
     caSecretName: ""
 
-muster:
+muster:  # @schema hidden: true
   mcpServer:
-    # -- Register this server with muster by rendering an
-    # `mcpservers.muster.giantswarm.io` CR in the release namespace. Tools then
-    # appear as `x_<name>_<tool>`.
-    enabled: false
     # -- MCPServer CR name (drives the tool prefix).
     name: model-manager
     # -- Human-friendly name the Dev Portal shows for this server, rendered as
     # the `ui.giantswarm.io/display-name` annotation. Empty renders none.
     displayName: Model Manager
-    # -- Start the server connection when muster initializes.
-    autoStart: true
     # -- Human-readable description shown by muster.
     description: Model management (inventory, pull, load/unload, delete, kagent wiring) for the Agent Platform
-    # -- Extra labels on the MCPServer CR.
-    labels: {}  # @schema additionalProperties: true
-    # -- How muster authenticates to this server; rendered only with
-    # `oauth.enabled`. `forwardToken` makes muster forward the session's IdP
-    # ID token byte-identical, accepted through the OpenID Provider's
-    # trusted issuer entry. `requiredAudiences` are extra audiences that token
-    # must carry — the Dex cross-client audience the kube-apiserver trusts
-    # (`dex-k8s-authenticator` on Giant Swarm clusters; agentlab's is
-    # `kubernetes`) so `oauth.downstream` works; muster requests them at
-    # login, so users re-login after a change. The derived trusted issuer
-    # entry accepts them, since its audiences are the platform client plus
-    # this list. Empty uses
-    # `global.identity.kubernetes.audiences`. Google adds no audiences, so
-    # muster requests none there: the API server accepts the login client id,
-    # which the trusted issuer entry already holds.
-    auth:
-      forwardToken: true
-      requiredAudiences: []
+    # -- Labels on the MCPServer CR, beside the chart's labels and
+    # `muster.giantswarm.io/type`: the Agent Platform tier, the platform's own
+    # management surface that the portal, the toolset presets and the docs
+    # group this server under.
+    labels:
+      agent-platform.giantswarm.io/tool-group: agent-platform
     # -- The connector's tool approval (the MCPServer's `spec.approval`). Every tool
     # of this release is listed explicitly ("Allow all" preset: a platform management
     # server), so the connector arrives reviewed. `rule` covers tools without their
@@ -457,68 +226,20 @@ muster:
         add_backend: Allow
         remove_backend: Allow
 
-httpRoute:
-  # -- Expose the service through a Gateway API HTTPRoute.
-  enabled: false
-  # -- parentRefs of the HTTPRoute (required when enabled).
-  parentRefs: []  # @schema item: object ; itemProperties: {name: {type: string}, namespace: {type: string}, sectionName: {type: string}, kind: {type: string}, group: {type: string}, port: {type: integer}}
-  # -- Hostnames matched by the route.
-  hostnames: []
-  # -- Annotations on the HTTPRoute.
-  annotations: {}  # @schema additionalProperties: true
-  # -- Labels on the HTTPRoute.
-  labels: {}  # @schema additionalProperties: true
+ciliumNetworkPolicy:  # @schema hidden: true
+  egress:
+    - toEntities:
+        - kube-apiserver
 
-networkPolicy:
-  # -- Create a Kubernetes NetworkPolicy for the pod.
-  enabled: true
-  # -- NetworkPolicy peers allowed to reach the API. Pod selectors alone match
-  # the release namespace. Configure the actual gateway data-plane selector
-  # when using an HTTPRoute with another gateway implementation.
-  gatewayPeers:  # @schema item: object ; itemProperties: {podSelector: {type: object, additionalProperties: true}, namespaceSelector: {type: object, additionalProperties: true}, ipBlock: {type: object, additionalProperties: true}}
-    - podSelector:
-        matchLabels:
-          app.kubernetes.io/name: muster
-    - podSelector:
-        matchLabels:
-          app.kubernetes.io/name: agentgateway
-  # -- Legacy additional namespaces allowed to reach the API. Each explicitly
-  # configured namespace allows all its pods (label kubernetes.io/metadata.name).
-  ingressNamespaces: []
-  # -- Extra egress CIDRs (the host Ollama, Lemonade or LM Studio endpoint,
-  # e.g. 172.21.0.1/32).
-  egressCIDRs: []
-  # -- Allow egress to the Kubernetes API server (needed for wiring and by the
-  # kserve backend).
-  allowKubeAPI: true
-  # -- NetworkPolicy peers allowed to scrape metrics when enabled.
-  metricsPeers:  # @schema item: object ; itemProperties: {podSelector: {type: object, additionalProperties: true}, namespaceSelector: {type: object, additionalProperties: true}, ipBlock: {type: object, additionalProperties: true}}
-    - namespaceSelector:
-        matchLabels:
-          kubernetes.io/metadata.name: kube-system
-      podSelector:
-        matchLabels:
-          app.kubernetes.io/name: alloy
-          app.kubernetes.io/instance: alloy-metrics
-  # -- Legacy additional namespaces allowed to scrape metrics. Each explicitly
-  # configured namespace allows all its pods.
-  metricsNamespaces: []
-
-serviceAccount:
-  # -- Create a ServiceAccount.
-  create: true
-  # -- Annotations on the ServiceAccount.
-  annotations: {}  # @schema additionalProperties: true
-  # -- ServiceAccount name (generated when empty).
-  name: ""
+serviceAccount:  # @schema hidden: true
+  automount: true
 
 rbac:
   # -- Create the Role/RoleBinding for ModelConfigs and Secrets in
   # `kagent.namespace` (and, when kserve is among the backends, the Role in the
   # serving namespace, the Role for the discovery/preset ConfigMaps and the
   # ClusterRole for nodes and PersistentVolumes) — the ServiceAccount's own
-  # permissions. Ignored with `oauth.downstream.enabled`: the ServiceAccount
-  # then gets no RBAC at all.
+  # permissions. With `oauth.enabled`, only backend document reads are granted.
   create: true
 
 kserve:
@@ -679,113 +400,14 @@ kserve:
   # refusal (`CapacityUnavailable`), counted from the pod's creation.
   scaleUpTimeout: 10m
 
-# -- Annotations on the pod.
-podAnnotations: {}  # @schema additionalProperties: true
-# -- Labels on the pod.
-podLabels: {}  # @schema additionalProperties: true
-
-# -- Pod security context.
-podSecurityContext:
-  runAsNonRoot: true
-  runAsUser: 1000
-  runAsGroup: 1000
-  fsGroup: 1000
-  seccompProfile:
-    type: RuntimeDefault
-
-# -- Container security context.
-securityContext:
-  readOnlyRootFilesystem: true
-  allowPrivilegeEscalation: false
-  runAsNonRoot: true
-  runAsUser: 1000
-  runAsGroup: 1000
-  capabilities:
-    drop:
-      - ALL
-  seccompProfile:
-    type: RuntimeDefault
-
-service:
-  # -- Service type.
-  type: ClusterIP
-  # -- Service port (container listens on 8080).
-  port: 8080
-
-# -- Container resources. ephemeral-storage covers the `tmp` emptyDir
-# mounted at /tmp, which holds only the Go runtime's scratch files.
-resources:
-  requests:
-    cpu: 50m
-    memory: 64Mi
-    ephemeral-storage: 32Mi
-  limits:
-    cpu: 500m
-    memory: 256Mi
-    ephemeral-storage: 128Mi
-
-tmpVolume:
-  # -- Size limit of the `tmp` emptyDir mounted at /tmp; the kubelet evicts
-  # the pod when the volume grows past it. Empty sets no limit.
-  sizeLimit: 128Mi
-
 logging:
   # -- Enable debug logging.
   verbose: false
 
-observability:
-  otel:
-    # -- OTLP endpoint traces are exported to, e.g.
-    # `http://otlp-gateway.kube-system.svc:4317`. Empty exports nothing; the
-    # W3C propagator still carries an inbound traceparent.
-    endpoint: ""
-    # -- OTLP protocol.
-    protocol: grpc  # @schema enum: [grpc, http/protobuf]
-    # -- OTEL_EXPORTER_OTLP_HEADERS, e.g. `X-Scope-OrgID=giantswarm` for a
-    # multi-tenant collector.
-    headers: ""
-    # -- Appended to the downward-API k8s.namespace.name, k8s.pod.name and
-    # k8s.node.name in OTEL_RESOURCE_ATTRIBUTES, e.g.
-    # `deployment.environment=glean`.
-    resourceAttributes: ""
-    # -- OTEL_TRACES_SAMPLER. The parent-based samplers follow the caller's
-    # sampling decision.
-    sampler: parentbased_traceidratio
-    # -- OTEL_TRACES_SAMPLER_ARG: the ratio of root traces sampled.
-    samplerArg: "0.1"
-  metrics:
-    # -- Serve Prometheus metrics on `GET /metrics` of the `metrics` port:
-    # `mcp_server_operation_duration_seconds` per tool, and
-    # `http_server_request_duration_seconds` for the REST API and the MCP
-    # endpoint. Off, `OTEL_METRICS_EXPORTER=none`: nothing is served, and
-    # nothing is pushed to `observability.otel.endpoint` either.
-    enabled: true
-    # -- Port of the metrics listener, apart from the API port so an
-    # HTTPRoute or the OAuth guard never covers it.
-    port: 9464
+podSecurityContext:  # @schema hidden: true
+  runAsUser: 1000
+  runAsGroup: 1000
 
-serviceMonitor:
-  # -- Render a ServiceMonitor for the `metrics` port. Also needs
-  # `observability.metrics.enabled`; the meta chart turns this on with the
-  # tenant label.
-  enabled: false
-  # -- Scrape interval; empty uses the Prometheus Operator default.
-  interval: ""
-  # -- Labels on the ServiceMonitor, beside the chart's own. The Giant Swarm
-  # observability platform routes a scrape to a Mimir tenant by
-  # `observability.giantswarm.io/tenant`; a monitor without it writes to no
-  # tenant.
-  labels:  # @schema additionalProperties: true
-    observability.giantswarm.io/tenant: giantswarm
-
-# -- Extra container arguments.
-extraArgs: []
-# -- Extra environment variables.
-extraEnv: []  # @schema item: object ; itemProperties: {name: {type: string}, value: {type: string}, valueFrom: {type: object, additionalProperties: true}}
-
-# -- Node selector.
-nodeSelector: {}  # @schema additionalProperties: true
-# -- Tolerations.
-tolerations: []  # @schema item: object ; itemProperties: {key: {type: string}, operator: {type: string}, value: {type: string}, effect: {type: string}, tolerationSeconds: {type: integer}}
-# -- Affinity.
-affinity: {}  # @schema additionalProperties: true
+securityContext:  # @schema hidden: true
+  runAsUser: 1000
+  runAsGroup: 1000

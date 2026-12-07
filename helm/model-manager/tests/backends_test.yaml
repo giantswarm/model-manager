@@ -1,0 +1,89 @@
+suite: backend arguments
+templates:
+  - templates/deployment.yaml
+tests:
+  - it: renders kserve discovery and inventory arguments
+    template: templates/deployment.yaml
+    set:
+      backend: kserve
+      kserve.namespace: serving
+      kserve.inventory.mode: daemonset
+      kserve.cache.claimName: hf-cache
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --kserve-namespace=serving
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --kserve-inventory-mode=daemonset
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --kserve-cache-claim=hf-cache
+  - it: starts with runtime backend discovery and no static backend
+    template: templates/deployment.yaml
+    set:
+      kagent.disableWiring: true
+    asserts:
+      - contains: {path: "spec.template.spec.containers[0].args", content: '--in-cluster=true'}
+      - notMatchRegex: {path: "spec.template.spec.containers[0].args[*]", pattern: '--backends?='}
+      - contains: {path: "spec.template.spec.containers[0].args", content: '--disable-wiring=true'}
+
+  - it: configures Ollama thinking without selecting another driver
+    template: templates/deployment.yaml
+    set:
+      backend: ollama
+    asserts:
+      - contains: {path: "spec.template.spec.containers[0].args", content: '--backend=ollama'}
+      - contains: {path: "spec.template.spec.containers[0].args", content: '--ollama-think=false'}
+      - contains: {path: "spec.template.spec.containers[0].args", content: '--ollama-context-length=32768'}
+      - notMatchRegex: {path: "spec.template.spec.containers[0].args[*]", pattern: '--(lemonade|lmstudio|kserve)-'}
+
+  - it: preserves an explicit true thinking option
+    template: templates/deployment.yaml
+    set:
+      backend: ollama
+      ollama.think: true
+    asserts:
+      - contains: {path: "spec.template.spec.containers[0].args", content: '--ollama-think=true'}
+
+  - it: omits the model thinking override when empty
+    template: templates/deployment.yaml
+    set:
+      backend: ollama
+      ollama.think: ''
+    asserts:
+      - contains: {path: "spec.template.spec.containers[0].args", content: '--ollama-think='}
+
+  - it: configures Lemonade without selecting another driver
+    template: templates/deployment.yaml
+    set:
+      backend: lemonade
+      lemonade.agentHost: http://192.0.2.10:13305
+    asserts:
+      - contains: {path: "spec.template.spec.containers[0].args", content: '--lemonade-endpoint=http://host.docker.internal:13305'}
+      - contains: {path: "spec.template.spec.containers[0].args", content: '--lemonade-agent-host=http://192.0.2.10:13305'}
+      - notMatchRegex: {path: "spec.template.spec.containers[0].args[*]", pattern: '--(ollama|lmstudio|kserve)-'}
+
+  - it: configures LM Studio without selecting another driver
+    template: templates/deployment.yaml
+    set:
+      backend: lmstudio
+      lmstudio.agentHost: http://192.0.2.10:1234
+    asserts:
+      - contains: {path: "spec.template.spec.containers[0].args", content: '--lmstudio-endpoint=http://host.docker.internal:1234'}
+      - contains: {path: "spec.template.spec.containers[0].args", content: '--lmstudio-agent-host=http://192.0.2.10:1234'}
+      - notMatchRegex: {path: "spec.template.spec.containers[0].args[*]", pattern: '--(ollama|lemonade|kserve)-'}
+
+  - it: configures each listed backend in order without a single backend flag
+    template: templates/deployment.yaml
+    set:
+      backends: [ollama, lemonade, lmstudio, kserve]
+      kagent.disableWiring: true
+    asserts:
+      - contains: {path: "spec.template.spec.containers[0].args", content: '--backends=ollama,lemonade,lmstudio,kserve'}
+      - contains: {path: "spec.template.spec.containers[0].args", content: '--ollama-endpoint=http://host.docker.internal:11434'}
+      - contains: {path: "spec.template.spec.containers[0].args", content: '--lemonade-endpoint=http://host.docker.internal:13305'}
+      - contains: {path: "spec.template.spec.containers[0].args", content: '--lmstudio-endpoint=http://host.docker.internal:1234'}
+      - contains: {path: "spec.template.spec.containers[0].args", content: '--kserve-namespace=model-serving'}
+      - contains: {path: "spec.template.spec.containers[0].args", content: '--in-cluster=true'}
+      - notMatchRegex: {path: "spec.template.spec.containers[0].args[*]", pattern: '--backend='}

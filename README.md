@@ -1121,14 +1121,17 @@ repository.
 [`giantswarm/agent-platform`](https://github.com/giantswarm/agent-platform)
 meta chart sets for its `model-manager` component: `backend`, `ollama.endpoint`,
 `ollama.agentHost`, `lemonade.endpoint`, `lemonade.agentHost`,
-`lmstudio.endpoint`, `lmstudio.agentHost`, `kagent.namespace`, `mcp.enabled`, `oauth.*`,
+`lmstudio.endpoint`, `lmstudio.agentHost`, `kagent.namespace`, `oauth.*`,
 `muster.mcpServer.*`; for kserve `kserve.namespace` (the serving namespace),
 `kserve.discovery.*`, `kserve.hf.tokenSecret.*` and the `kserve.*` overrides. Optional, off by default: `muster.mcpServer.enabled`
 (renders an `mcpservers.muster.giantswarm.io` CR), `httpRoute.enabled`,
-`networkPolicy.enabled`, `oauth.enabled`, `observability.otel.endpoint` (OTLP
+`oauth.enabled`, `observability.otel.endpoint` (OTLP
 traces: HTTP server spans, an `mcp.<method>` span per MCP request and a
 `tool.<name>` span per tool call, configured by the standard `OTEL_*`
 variables the chart renders from `observability.otel.*`).
+
+Shared values, probes, resources and network policies follow
+[helm-mcp-lib](https://github.com/giantswarm/helm-mcp-lib/tree/v0.4.1/docs).
 
 Upgrading: see [UPGRADE.md](UPGRADE.md) for what each release asks of an operator.
 

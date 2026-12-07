@@ -28,65 +28,16 @@ tests:
           content: {name: OAUTH_DEX_CLIENT_ID, value: manager}
       - contains:
           path: spec.template.spec.containers[0].env
-          content: {name: OAUTH_DEX_CA_FILE, value: /etc/model-manager/idp-ca/bundle.pem}
+          content: {name: OAUTH_DEX_CA_FILE, value: /etc/mcp-oauth/upstream-ca.crt}
       - contains:
           path: spec.template.spec.volumes
           content:
-            name: oauth-client
-            secret:
-              secretName: manager-dex
+            name: oauth
+            projected:
               defaultMode: 0440
-              items: [{key: secret, path: client-secret}]
-
-  - it: takes the layout's keys over the deprecated ones
-    set:
-      oauth.baseURL: https://old.example.test
-      oauth.provider: google
-      oauth.dex.issuerURL: https://old-dex.example.test
-      oauth.dex.clientID: old
-      oauth.existingSecret: old-secret
-      oauth.dex.caSecret.name: old-ca
-    asserts:
-      - contains:
-          path: spec.template.spec.containers[0].env
-          content: {name: OAUTH_ISSUER, value: https://manager.example.test}
-      - contains:
-          path: spec.template.spec.containers[0].env
-          content: {name: OAUTH_PROVIDER, value: dex}
-      - contains:
-          path: spec.template.spec.containers[0].env
-          content: {name: OAUTH_DEX_ISSUER_URL, value: https://dex.example.test}
-      - contains:
-          path: spec.template.spec.containers[0].env
-          content: {name: OAUTH_DEX_CLIENT_ID, value: manager}
-      - contains:
-          path: spec.template.spec.volumes
-          content:
-            name: idp-ca
-            secret:
-              secretName: dex-ca
-              items: [{key: bundle.pem, path: bundle.pem}]
-
-  - it: takes the deprecated keys over global.identity
-    set:
-      global.identity: {issuerUrl: https://global-dex.example.test, clientId: platform-client, existingSecret: idp}
-      oauth.authorizationServer.upstream: {type: "", issuer: "", client: {id: "", secretKeyRef: {name: "", key: client-secret}}, certificateAuthority: {secretKeyRef: {name: "", key: ca.crt}}}
-      oauth.dex.issuerURL: https://old-dex.example.test
-    asserts:
-      - contains:
-          path: spec.template.spec.containers[0].env
-          content: {name: OAUTH_DEX_ISSUER_URL, value: https://old-dex.example.test}
-      - contains:
-          path: spec.template.spec.containers[0].env
-          content: {name: OAUTH_DEX_CLIENT_ID, value: platform-client}
-      - contains:
-          path: spec.template.spec.volumes
-          content:
-            name: oauth-client
-            secret:
-              secretName: idp
-              defaultMode: 0440
-              items: [{key: dex-client-secret, path: client-secret}]
+              sources:
+                - secret: {name: dex-ca, items: [{key: bundle.pem, path: upstream-ca.crt}]}
+                - secret: {name: manager-dex, items: [{key: secret, path: upstream-client-secret}]}
 
   - it: renders the listed trusted issuers instead of the derived one, with their CAs mounted
     set:
@@ -102,17 +53,7 @@ tests:
     asserts:
       - equal:
           path: spec.template.spec.containers[0].env[?(@.name=="OAUTH_TRUSTED_ISSUERS")].value
-          value: '[{"acceptedTypHeaders":[""],"audiences":["agent-platform"],"caFile":"/etc/model-manager/trusted-issuer-ca/0/ca.crt","issuer":"https://dex.example.test","jwksURI":"https://dex.example.test/keys","openIDProvider":true}]'
-      - contains:
-          path: spec.template.spec.volumes
-          content:
-            name: trusted-issuer-ca-0
-            configMap:
-              name: idp-trust
-              items: [{key: ca.crt, path: ca.crt}]
-      - contains:
-          path: spec.template.spec.containers[0].volumeMounts
-          content: {name: trusted-issuer-ca-0, mountPath: /etc/model-manager/trusted-issuer-ca/0, readOnly: true}
+          value: '[{"acceptedTypHeaders":[""],"audiences":["agent-platform"],"caFile":"/etc/mcp-oauth/trusted-issuer-0-ca.crt","issuer":"https://dex.example.test","jwksURI":"https://dex.example.test/keys","openIDProvider":true}]'
 
   - it: renders the resource server settings
     set:
@@ -147,15 +88,7 @@ tests:
           content: {name: OAUTH_ENABLE_CLIENT_ID_METADATA_DOCUMENTS, value: "false"}
       - contains:
           path: spec.template.spec.containers[0].env
-          content: {name: OAUTH_INITIAL_ACCESS_TOKEN_FILE, value: /etc/model-manager/oauth-registration/token}
-      - contains:
-          path: spec.template.spec.volumes
-          content:
-            name: oauth-registration
-            secret:
-              secretName: registration
-              defaultMode: 0440
-              items: [{key: token, path: token}]
+          content: {name: OAUTH_INITIAL_ACCESS_TOKEN_FILE, value: /etc/mcp-oauth/initial-access-token}
       - equal:
           path: spec.template.spec.securityContext.fsGroup
           value: 1000
@@ -183,7 +116,6 @@ tests:
   - it: runs as a resource server only with the authorization server off
     set:
       oauth.authorizationServer.enabled: false
-      oauth.trustedAudiences: [agent-platform]
       oauth.resourceServer.authorizationServers: [https://dex.example.test]
     asserts:
       - contains:
@@ -206,7 +138,7 @@ tests:
           content: {name: oauth-client}
       - equal:
           path: spec.template.spec.containers[0].env[?(@.name=="OAUTH_TRUSTED_ISSUERS")].value
-          value: '[{"acceptedTypHeaders":["","JWT"],"allowPrivateIPJWKSHosts":["dex.example.test"],"audiences":["agent-platform"],"caFile":"/etc/model-manager/idp-ca/bundle.pem","issuer":"https://dex.example.test","jwksURI":"https://dex.example.test/keys","openIDProvider":true}]'
+          value: '[{"acceptedTypHeaders":["","JWT"],"allowPrivateIPJWKSHosts":["dex.example.test"],"audiences":["manager"],"caFile":"/etc/mcp-oauth/upstream-ca.crt","issuer":"https://dex.example.test","jwksURI":"https://dex.example.test/keys","openIDProvider":true}]'
 
   - it: refuses a resource server only without an advertised authorization server
     set:
@@ -224,17 +156,6 @@ tests:
       - failedTemplate:
           errorPattern: accepts only trusted issuer tokens
 
-  - it: refuses a trusted issuer entry with an unknown key
-    set:
-      oauth.resourceServer:
-        trustedIssuers:
-          - issuer: https://dex.example.test
-            jwksURI: https://dex.example.test/keys
-            audiences: [agent-platform]
-            jwksUrl: https://typo.example.test
-    asserts:
-      - failedTemplate: {}
-
   - it: takes the provider type and the Kubernetes audiences from global.identity
     set:
       oauth.authorizationServer.upstream.type: ""
@@ -246,10 +167,10 @@ tests:
           content: {name: OAUTH_PROVIDER, value: dex}
       - equal:
           path: spec.template.spec.containers[0].env[?(@.name=="OAUTH_TRUSTED_ISSUERS")].value
-          value: '[{"acceptedTypHeaders":["","JWT"],"allowPrivateIPJWKSHosts":["dex.example.test"],"audiences":["platform-client","dex-k8s-authenticator"],"caFile":"/etc/model-manager/idp-ca/bundle.pem","issuer":"https://dex.example.test","jwksURI":"https://dex.example.test/keys","openIDProvider":true}]'
+          value: '[{"acceptedTypHeaders":["","JWT"],"allowPrivateIPJWKSHosts":["dex.example.test"],"audiences":["platform-client","dex-k8s-authenticator"],"caFile":"/etc/mcp-oauth/upstream-ca.crt","issuer":"https://dex.example.test","jwksURI":"https://dex.example.test/keys","openIDProvider":true}]'
 
   - it: trusts the upstream client it signs in with by default
     asserts:
       - equal:
           path: spec.template.spec.containers[0].env[?(@.name=="OAUTH_TRUSTED_ISSUERS")].value
-          value: '[{"acceptedTypHeaders":["","JWT"],"allowPrivateIPJWKSHosts":["dex.example.test"],"audiences":["manager"],"caFile":"/etc/model-manager/idp-ca/bundle.pem","issuer":"https://dex.example.test","jwksURI":"https://dex.example.test/keys","openIDProvider":true}]'
+          value: '[{"acceptedTypHeaders":["","JWT"],"allowPrivateIPJWKSHosts":["dex.example.test"],"audiences":["manager"],"caFile":"/etc/mcp-oauth/upstream-ca.crt","issuer":"https://dex.example.test","jwksURI":"https://dex.example.test/keys","openIDProvider":true}]'
