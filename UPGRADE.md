@@ -12,19 +12,20 @@ renames each `Next` to its version.
 The write routes and tools now share one input and one output type per
 operation. Both transports take the same members and answer the same body.
 
-Every write answer carries `dryRun`, and `mode` where the operation takes
-one. Plans move under `plan`:
+Every write answer carries `dryRun`, and `mode` where the operation can
+commit (load, unload, wire, unwire). Plans move under `plan`:
 
 | Answer | Before | Now |
 |---|---|---|
-| A dry run (any write) | the plan's members at the top level | `{"dryRun": true, ..., "plan": {...}}` |
+| A dry run of pull, load, unload, delete, wire or unwire | the plan's members at the top level | `{"dryRun": true, ..., "plan": {...}}` |
 | Mode commit (load, unload, wire, unwire) | the plan's members, `commit` and `next` at the top level | `plan`, `commit` and `next` beside `dryRun` and `mode` |
-| `load_model`, `POST /api/v1/models/load` | the loaded model at the top level | the loaded model under `result` |
+| `load_model`, `POST /api/v1/models/load` | the loaded model at the top level | the loaded model under `model` |
 | `unwire_model` with nothing wired | `"modelConfig": null` | no `modelConfig`; `removed` is false |
 | `stop_download` applied | no `dryRun` | `"dryRun": false` |
 
 Apply answers keep their members otherwise. `cancel_job` still answers the
-job, now with `dryRun`. `unload_model` over MCP now names `modelConfigLeft`,
+job, now with `dryRun`; the dry runs of `stop_download`, `add_backend` and
+`remove_backend` keep their members too. `unload_model` over MCP now names `modelConfigLeft`,
 as REST did.
 
 REST clients, such as the portal backend, must also change:

@@ -39,10 +39,12 @@ func (c CommitTarget) mode() string {
 	return c.Mode
 }
 
-// Why pull_model and delete_model never commit.
+// Why pull_model and delete_model never commit, and why backend
+// registration does not yet.
 const (
-	noCommitPull   = "a download is no object of a GitOps repository; wire the model with wire_model mode commit"
-	noCommitDelete = "the weights are no object of a GitOps repository; remove a committed ModelConfig with unwire_model mode commit, then delete with unwire=false"
+	noCommitPull     = "a download is no object of a GitOps repository; wire the model with wire_model mode commit"
+	noCommitDelete   = "the weights are no object of a GitOps repository; remove a committed ModelConfig with unwire_model mode commit, then delete with unwire=false"
+	noCommitBackends = "a pull request through the broker grant is not available yet; use mode apply"
 )
 
 // refuseCommit refuses mode commit on a write that never commits, naming
@@ -128,12 +130,12 @@ type LoadModelInput struct {
 	CommitTarget
 }
 
-// LoadModelOutput is load_model's answer: the loaded model (result), or on a
-// dry run or in mode commit the plan.
+// LoadModelOutput is load_model's answer: the loaded model, or on a dry run
+// or in mode commit the plan.
 type LoadModelOutput struct {
 	DryRun bool               `json:"dryRun"`
 	Mode   string             `json:"mode"`
-	Result *service.ModelView `json:"result,omitempty"`
+	Model  *service.ModelView `json:"model,omitempty"`
 	Plan   *service.OpPlan    `json:"plan,omitempty"`
 	Commit *gitops.Result     `json:"commit,omitempty"`
 	Next   string             `json:"next,omitempty"`
@@ -151,7 +153,7 @@ func (o *operations) loadModel(ctx context.Context, in LoadModelInput) (*LoadMod
 		if err != nil {
 			return nil, err
 		}
-		out.Plan, out.Commit, out.Next = committed(plan, in.DryRun, "the preset serves already: nothing to commit")
+		out.Plan, out.Commit, out.Next = splitCommit(plan, in.DryRun, "the preset serves already: nothing to commit")
 	case in.DryRun:
 		plan, err := o.svc.PlanLoad(ctx, opts)
 		if err != nil {
@@ -163,15 +165,15 @@ func (o *operations) loadModel(ctx context.Context, in LoadModelInput) (*LoadMod
 		if err != nil {
 			return nil, err
 		}
-		out.Result = m
+		out.Model = m
 	}
 	return out, nil
 }
 
-// committed splits a load or unload in mode commit into the plan, the pull
-// request and what follows; serving says why nothing is committed for a
+// splitCommit splits a load or unload plan in mode commit into the plan, the
+// pull request and what follows; serving says why nothing is committed for a
 // preset that serves already.
-func committed(plan *service.OpPlan, dryRun bool, serving string) (*service.OpPlan, *gitops.Result, string) {
+func splitCommit(plan *service.OpPlan, dryRun bool, serving string) (*service.OpPlan, *gitops.Result, string) {
 	c := plan.Commit
 	plan.Commit = nil
 	switch {
@@ -219,7 +221,7 @@ func (o *operations) unloadModel(ctx context.Context, in UnloadModelInput) (*Unl
 			return nil, err
 		}
 		out.Backend, out.Loaded = plan.Backend, plan.Loaded
-		out.Plan, out.Commit, out.Next = committed(plan, in.DryRun, "nothing to commit")
+		out.Plan, out.Commit, out.Next = splitCommit(plan, in.DryRun, "nothing to commit")
 		return out, nil
 	case in.DryRun:
 		plan, err := o.svc.PlanUnload(ctx, in.Backend, in.Model)
@@ -473,15 +475,6 @@ func (o *operations) stopDownload(ctx context.Context, in StopDownloadInput) (*S
 	return out, nil
 }
 
-// registrationMode refuses mode commit on backend registration until the
-// commit path (a pull request through the broker grant) lands.
-func registrationMode(mode string) error {
-	if mode == ModeCommit {
-		return fmt.Errorf("%w: mode commit (a pull request through the broker grant) is not available yet; use mode apply", backend.ErrUnsupported)
-	}
-	return nil
-}
-
 func (o *operations) noStore() error {
 	return fmt.Errorf("%w: backend registration needs Kubernetes access (run in-cluster or with a kubeconfig, and set --namespace)", backend.ErrUnsupported)
 }
@@ -530,7 +523,7 @@ type AddBackendOutput struct {
 }
 
 func (o *operations) addBackend(ctx context.Context, in AddBackendInput) (*AddBackendOutput, error) {
-	if err := registrationMode(in.Mode); err != nil {
+	if err := refuseCommit(in.Mode, ToolAddBackend, noCommitBackends); err != nil {
 		return nil, err
 	}
 	doc, err := documentFrom(in)
@@ -615,10 +608,11 @@ func documentFrom(in AddBackendInput) (*backend.Document, error) {
 }
 
 // RemoveBackendInput is remove_backend's input. On REST the name is the
-// path segment and the other members are query parameters.
+// path segment and the other members are query parameters; kind, which
+// stands in for a missing name, is MCP only, the path always naming one.
 type RemoveBackendInput struct {
 	Name   string `json:"name,omitempty" path:"name" doc:"Backend name as list_backends shows it (kserve, kserve-<cluster>, ollama, ...); required unless kind is given" jsonschema_description:"Backend name as list_backends shows it (kserve, kserve-<cluster>, ollama, ...); required unless kind is given"`
-	Kind   string `json:"kind,omitempty" query:"kind" doc:"Backend kind, the name of a backend registered under its kind (ollama|lmstudio|lemonade|kserve)" jsonschema_description:"Backend kind, the name of a backend registered under its kind (ollama|lmstudio|lemonade|kserve)"`
+	Kind   string `json:"kind,omitempty" doc:"Backend kind, the name of a backend registered under its kind (ollama|lmstudio|lemonade|kserve)" jsonschema_description:"Backend kind, the name of a backend registered under its kind (ollama|lmstudio|lemonade|kserve)"`
 	DryRun bool   `json:"dryRun,omitempty" query:"dryRun" doc:"Report the ConfigMap and ModelConfigs that would be removed (default false)" jsonschema_description:"Report the ConfigMap and ModelConfigs that would be removed (default false)"`
 	Mode   string `json:"mode,omitempty" query:"mode" enum:"apply,commit" jsonschema:"enum=apply,enum=commit" doc:"apply (default): delete as you. commit is not available yet" jsonschema_description:"apply (default): delete as you. commit is not available yet"`
 }
@@ -640,7 +634,7 @@ type RemoveBackendOutput struct {
 }
 
 func (o *operations) removeBackend(ctx context.Context, in RemoveBackendInput) (*RemoveBackendOutput, error) {
-	if err := registrationMode(in.Mode); err != nil {
+	if err := refuseCommit(in.Mode, ToolRemoveBackend, noCommitBackends); err != nil {
 		return nil, err
 	}
 	name := backend.Name(strings.TrimSpace(in.Name))
