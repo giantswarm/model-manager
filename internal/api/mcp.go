@@ -761,18 +761,15 @@ func requiredString(req mcp.CallToolRequest, name string) (string, error) {
 // addTool registers an operation as a typed tool: mcp-go binds the arguments
 // to I, which its input schema validation has checked. A refusal answers
 // errResult, so the tool keeps its code and structured error content, and a
-// result is O as structured content with its JSON as the text copy.
+// result is O as structured content with its compact JSON as the text copy:
+// the result size limit counts both.
 func addTool[I, O any](s *mcpserver.MCPServer, tool mcp.Tool, run func(context.Context, I) (*O, error)) {
 	s.AddTool(tool, mcp.NewTypedToolHandler(func(ctx context.Context, _ mcp.CallToolRequest, in I) (*mcp.CallToolResult, error) {
 		out, err := run(ctx, in)
 		if err != nil {
 			return errResult(ctx, err), nil
 		}
-		data, err := json.MarshalIndent(out, "", "  ")
-		if err != nil {
-			return mcp.NewToolResultError("encode result failed"), nil
-		}
-		return mcp.NewToolResultStructured(out, string(data)), nil
+		return mcp.NewToolResultStructuredOnly(out), nil
 	}))
 }
 

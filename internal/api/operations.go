@@ -19,7 +19,8 @@ import (
 //
 // Input fields carry two sets of struct tags with the same text, because the
 // two schema generators read different ones: huma reads doc and enum, mcp-go
-// (google/jsonschema-go) reads jsonschema_description and jsonschema enum=.
+// (google/jsonschema-go plus its own tag pass) reads jsonschema_description
+// and jsonschema enum=.
 // TestOperationTagsAgree keeps them equal.
 type operations struct {
 	policy toolpolicy.Options

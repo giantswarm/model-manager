@@ -774,7 +774,7 @@ func TestServingMCPTools(t *testing.T) {
 
 	out, isErr := callTool(t, srv, ToolListPresets, nil)
 	require.False(t, isErr, out)
-	assert.Contains(t, out, `"name": "tiny"`)
+	assert.Contains(t, out, `"name":"tiny"`)
 	require.Empty(t, fb.presets[0].Backend)
 	require.Nil(t, fb.presets[0].Target)
 
@@ -787,14 +787,14 @@ func TestServingMCPTools(t *testing.T) {
 
 	out, isErr = callTool(t, srv, ToolCheckFit, map[string]any{argModel: "org/huge"})
 	require.False(t, isErr, out)
-	assert.Contains(t, out, `"fits": false`)
+	assert.Contains(t, out, `"fits":false`)
 	out, isErr = callTool(t, srv, ToolCheckFit, map[string]any{argPreset: "tiny"})
 	require.False(t, isErr, out)
-	assert.Contains(t, out, `"fits": true`)
+	assert.Contains(t, out, `"fits":true`)
 
 	out, isErr = callTool(t, srv, ToolListNodes, nil)
 	require.False(t, isErr, out)
-	assert.Contains(t, out, `"name": "n1"`)
+	assert.Contains(t, out, `"name":"n1"`)
 
 	out, isErr = callTool(t, srv, ToolLoadModel, map[string]any{argPreset: "tiny"})
 	require.False(t, isErr, out)

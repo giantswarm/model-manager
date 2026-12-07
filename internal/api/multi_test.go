@@ -448,19 +448,19 @@ func TestMultiBackendMCPTools(t *testing.T) {
 
 	out, isErr := callTool(t, srv, ToolListBackends, nil)
 	require.False(t, isErr, out)
-	assert.Contains(t, out, `"backend": "ollama"`)
-	assert.Contains(t, out, `"backend": "lemonade"`)
+	assert.Contains(t, out, `"backend":"ollama"`)
+	assert.Contains(t, out, `"backend":"lemonade"`)
 
 	out, isErr = callTool(t, srv, ToolGetBackend, map[string]any{argBackend: "lemonade"})
 	require.False(t, isErr, out)
-	assert.True(t, strings.Contains(out, `"backend": "lemonade"`), out)
+	assert.True(t, strings.Contains(out, `"backend":"lemonade"`), out)
 
 	out, isErr = callTool(t, srv, ToolGetModel, map[string]any{argModel: "shared:1b"})
 	assert.True(t, isErr)
 	assert.Contains(t, out, "conflict")
 	out, isErr = callTool(t, srv, ToolGetModel, map[string]any{argModel: "shared:1b", argBackend: "lemonade"})
 	require.False(t, isErr, out)
-	assert.Contains(t, out, `"backend": "lemonade"`)
+	assert.Contains(t, out, `"backend":"lemonade"`)
 
 	out, isErr = callTool(t, srv, ToolPullModel, map[string]any{argModel: "new:1b", argBackend: "lemonade"})
 	require.False(t, isErr, out)
