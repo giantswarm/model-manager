@@ -250,14 +250,17 @@ type planned struct {
 	res  *Result
 }
 
-// Commit plans the request against the base branch and opens the pull
-// request as the caller (or, dry run, answers what it would open): one per
-// repository the parts land in. Every refusal but one is decided before
-// anything is written; a repository the App's token does not reach is one,
-// reported per part on a dry run. The exception: a file the base got after
-// the plan read it refuses its repository in forge.Open, after the pull
-// requests of the repositories before it in name order are opened
-// (commitError).
+// Commit plans the request at the head of each repository's base branch and
+// opens the pull requests as the caller (or, dry run, answers what it would
+// open): one per repository the parts land in, each branch cut at the commit
+// its plan read, so a change the base gets meanwhile is a conflict in the pull
+// request and never overwritten. The refusals Commit decides itself come
+// before anything is written; a repository the App's token does not reach is
+// one, reported per part on a dry run. forge.Open handles the repositories in
+// name order and refuses one (a file the commit adds that the base got
+// meanwhile, a stale branch, a write GitHub refuses) after the pull requests
+// of the repositories before it are open: the refusal is an *OpenedError
+// naming them.
 func (c *Committer) Commit(ctx context.Context, req Request) (*Result, error) {
 	var gh *GitHubUserAccessToken
 	if c.user != nil {
@@ -273,6 +276,7 @@ func (c *Committer) Commit(ctx context.Context, req Request) (*Result, error) {
 	branch := "model-manager/" + req.Verb + "-" + req.Subject
 	var plans []planned
 	reached := map[forge.Repository]bool{}
+	heads := map[provenance.Location]string{}
 	for i, part := range req.parts() {
 		target := Target{}
 		if i == 0 {
@@ -299,7 +303,11 @@ func (c *Committer) Commit(ctx context.Context, req Request) (*Result, error) {
 			plans = append(plans, planned{loc: loc, res: c.result(loc, part, branch, gh.Login, refusal)})
 			continue
 		}
-		p, err := c.plan(ctx, remote, loc, part)
+		base, err := c.head(ctx, remote, heads, loc)
+		if err != nil {
+			return nil, err
+		}
+		p, err := c.plan(ctx, remote, loc, part, base)
 		if err != nil {
 			return nil, err
 		}
@@ -329,7 +337,11 @@ func (c *Committer) Commit(ctx context.Context, req Request) (*Result, error) {
 		title := fmt.Sprintf("feat(model-manager): %s %s", req.Verb, req.Subject)
 		prs, err := forge.Open(ctx, remote, forge.Request{Branch: branch, Title: title, Body: body(req, gh.Login, plans)}, changes)
 		if err != nil {
-			return nil, c.commitError(err)
+			err = c.commitError(err)
+			if len(prs) > 0 {
+				err = &OpenedError{PullRequests: prs, Err: err}
+			}
+			return nil, err
 		}
 		for _, p := range plans {
 			for _, pr := range prs {
@@ -351,12 +363,28 @@ func (c *Committer) reachable(ctx context.Context, remote Remote, reached map[fo
 	if ok, seen := reached[repo]; seen {
 		return ok, nil
 	}
-	ok, err := remote.Reachable(ctx, repo)
+	ok, err := remote.CanReadRepository(ctx, repo)
 	if err != nil {
 		return false, c.commitError(err)
 	}
 	reached[repo] = ok
 	return ok, nil
+}
+
+// head is the commit at the head of loc's branch, read once per repository
+// and branch (heads caches it), so every part planned there reads one
+// revision and its pull request's branch starts at it.
+func (c *Committer) head(ctx context.Context, remote Remote, heads map[provenance.Location]string, loc location) (string, error) {
+	key := provenance.Location{Repository: loc.Repository, Branch: loc.Branch}
+	if sha, seen := heads[key]; seen {
+		return sha, nil
+	}
+	sha, err := remote.Head(ctx, loc.Repository, loc.Branch)
+	if err != nil {
+		return "", c.commitError(err)
+	}
+	heads[key] = sha
+	return sha, nil
 }
 
 // unreachable is the refusal of a part whose repository the App's token
@@ -387,9 +415,9 @@ func (c *Committer) result(loc location, part Part, branch, login string, refusa
 	return res
 }
 
-// plan is one part's layout plan at its location, after the refusals that
-// read the base.
-func (c *Committer) plan(ctx context.Context, remote Remote, loc location, part Part) (planned, error) {
+// plan is one part's layout plan at its location, read at base (a commit of
+// the location's branch), after the refusals that read it.
+func (c *Committer) plan(ctx context.Context, remote Remote, loc location, part Part, base string) (planned, error) {
 	dir := loc.directory()
 	write, err := files(dir, part.Write)
 	if err != nil {
@@ -399,10 +427,10 @@ func (c *Committer) plan(ctx context.Context, remote Remote, loc location, part 
 	for _, obj := range part.Remove {
 		remove = append(remove, fileOf(dir, obj))
 	}
-	if err := c.inDirectory(ctx, remote, loc, part); err != nil {
+	if err := c.inDirectory(ctx, remote, loc, part, base); err != nil {
 		return planned{}, err
 	}
-	plan, err := layout.Build(ctx, remote, dir, write, remove)
+	plan, err := layout.Build(ctx, remote, dir, write, remove, layout.AtRevision(base))
 	var secret *layout.SecretError
 	if errors.As(err, &secret) {
 		return planned{}, fmt.Errorf("%w: %s holds the placeholder API key, and %s: model-manager commits a Secret only encrypted for the repository's age recipients — pass apiKeySecret (an existing Secret) or apiKeyPassthrough, give the path an age creation rule, or use mode apply", backend.ErrInvalid, strings.Join(secret.Paths, ", "), secret.Reason)
@@ -424,10 +452,10 @@ func (c *Committer) plan(ctx context.Context, remote Remote, loc location, part 
 // does not prune (kept) — either way removed live, in mode apply — or
 // applied by Flux from another file, or carrying labels its Kustomization
 // cannot confirm.
-func (c *Committer) inDirectory(ctx context.Context, remote Remote, loc location, part Part) error {
+func (c *Committer) inDirectory(ctx context.Context, remote Remote, loc location, part Part, base string) error {
 	check := func(obj *unstructured.Unstructured, removal bool) error {
 		p := fileOf(loc.directory(), obj)
-		raw, err := remote.ReadFile(ctx, loc.Repository, loc.Branch, p)
+		raw, err := remote.ReadFile(ctx, loc.Repository, base, p)
 		switch {
 		case err == nil && raw != nil:
 			return nil
@@ -480,7 +508,7 @@ func (c *Committer) notInDirectory(ctx context.Context, loc location, part Part,
 		return err
 	}
 	if left != nil {
-		return fmt.Errorf("%w: %s is no longer in git (no %s on %s), and Flux does not prune %s (spec.prune false): its file's removal left the object on the installation, dropped from the Kustomization's inventory — repeat the call in mode apply, and model-manager removes it live", backend.ErrConflict, what, p, loc.Branch, left)
+		return fmt.Errorf("%w: %s is no longer in git (no %s on %s), and %s does not prune it (spec.prune false, or kustomize.toolkit.fluxcd.io/prune: disabled on the object): its file's removal left the object on the installation, dropped from the Kustomization's inventory — repeat the call in mode apply, and model-manager removes it live", backend.ErrConflict, what, p, loc.Branch, left)
 	}
 	res, err := resolve(ctx, r, obj)
 	if err != nil {
@@ -940,14 +968,33 @@ func body(req Request, login string, plans []planned) string {
 	return b.String()
 }
 
+// OpenedError is a refusal of forge.Open in one repository after it opened
+// the pull requests of the repositories before it in name order: they stay
+// open, and a new call finds them again. Err is the refusal itself, so the
+// answer's code is Err's.
+type OpenedError struct {
+	PullRequests []forge.PullRequest
+	Err          error
+}
+
+func (e *OpenedError) Error() string {
+	urls := make([]string, 0, len(e.PullRequests))
+	for _, pr := range e.PullRequests {
+		urls = append(urls, pr.URL)
+	}
+	return fmt.Sprintf("%v (pull requests already open: %s)", e.Err, strings.Join(urls, ", "))
+}
+
+func (e *OpenedError) Unwrap() error { return e.Err }
+
 // commitError answers a token GitHub refused with the consent to renew, and a
 // base the commit cannot land on as a conflict: a file the commit adds that
 // the base got after the plan read it (forge.Open refuses that repository
-// before it writes to it; a new call plans against the new base, and finds
-// the pull request it opened already in a repository that came first), and a
-// directory with two kustomization files, which Kustomize refuses to build. A
-// user access token GitHub answers 401 for means the grant must be given
-// again.
+// before it writes to it, and after it opened the pull requests of the
+// repositories before it, which Commit names; a new call plans against the
+// new base and finds those pull requests again), and a directory with two
+// kustomization files, which Kustomize refuses to build. A user access token
+// GitHub answers 401 for means the grant must be given again.
 func (c *Committer) commitError(err error) error {
 	switch {
 	case errors.Is(err, forge.ErrFileExists):

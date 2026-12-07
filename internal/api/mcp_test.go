@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/giantswarm/gitops-commit/forge"
 	brandmcpgo "github.com/giantswarm/mcp-toolkit/brand/mcpgo"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/stretchr/testify/assert"
@@ -202,6 +204,41 @@ func TestErrResultNamesTheMissingGrant(t *testing.T) {
 	var serialized map[string]any
 	require.NoError(t, json.Unmarshal([]byte(res.Content[1].(mcp.TextContent).Text), &serialized), "the second text block is the structured content")
 	require.Equal(t, wire.StructuredContent, serialized)
+}
+
+// TestARefusedCommitNamesThePullRequestsItOpened: a commit refused in its
+// second repository answers the refusal's code on both transports and names
+// the pull request the first repository got, even where the message itself
+// is withheld.
+func TestARefusedCommitNamesThePullRequestsItOpened(t *testing.T) {
+	const url = "https://github.com/giantswarm/lab-fleet/pull/7"
+	opened := []forge.PullRequest{{Repository: forge.Repository{Owner: "giantswarm", Name: "lab-fleet"}, Number: 7, URL: url}}
+	for name, tc := range map[string]struct {
+		err    error
+		status int
+		code   string
+	}{
+		"conflict":            {err: &gitops.OpenedError{PullRequests: opened, Err: fmt.Errorf("%w: the file was added on the base meanwhile; call again", backend.ErrConflict)}, status: http.StatusConflict, code: "conflict"},
+		"transport, withheld": {err: &gitops.OpenedError{PullRequests: opened, Err: errors.New("create branch: connection reset")}, status: http.StatusBadGateway, code: "backend_error"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			NewREST(nil, slog.New(slog.DiscardHandler)).writeError(recorder, tc.err)
+			require.Equal(t, tc.status, recorder.Code)
+			var body errorBody
+			require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &body))
+			require.Equal(t, tc.code, body.Error.Code)
+			require.Equal(t, []string{url}, body.Error.PullRequests)
+
+			res := errResult(tc.err)
+			require.True(t, res.IsError)
+			require.True(t, strings.HasPrefix(res.Content[0].(mcp.TextContent).Text, tc.code+": "))
+			structured, ok := res.StructuredContent.(map[string]any)
+			require.True(t, ok)
+			require.Equal(t, tc.code, structured["status"])
+			require.Equal(t, []string{url}, structured["pullRequests"])
+		})
+	}
 }
 
 func TestRESTErrorStatus(t *testing.T) {

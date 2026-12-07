@@ -878,6 +878,10 @@ components:
               enum: [not_found, invalid_request, request_too_large, no_backend, unsupported, conflict, gitops_owned, auth_required, grant_required, repository_unavailable, forbidden, does_not_fit, unavailable, backend_error]
             message: { type: string }
             apps: { type: array, items: { type: string } }
+            pullRequests:
+              type: array
+              items: { type: string, format: uri }
+              description: "the pull requests a commit opened in the repositories before the one it was refused in, which stay open; only when there are any"
     BackendName:
       type: string
       enum: [ollama, kserve, lemonade, lmstudio]

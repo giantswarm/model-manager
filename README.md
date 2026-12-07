@@ -1063,16 +1063,23 @@ repository, base, directory, branch, files, the pull request's URL and number,
 and its author. Refused: an object Flux applies from a file outside
 `model-manager/` (change it where it is written), one a HelmRelease renders,
 a removal of an object that was written live, a removal of an object git no
-longer holds that a Kustomization with `prune: false` left behind (the answer
-names the Kustomization and offers `mode: apply`, which removes it live), a
+longer holds that a Kustomization left behind because it does not prune it
+(`prune: false`, or `kustomize.toolkit.fluxcd.io/prune: disabled` on the
+object; the answer names the Kustomization and offers `mode: apply`, which
+removes it live), a
 removal of an object git does not hold whose labels name a Kustomization that
 has recorded no inventory yet (call again once Flux applied it), a
 Kustomization whose `targetNamespace` would move the objects, a directory
 with two kustomization files (`conflict`, naming the directory and the files:
 keep one), and a file the commit adds that the base got while the call ran
-(`conflict`: call again; the new call plans against the new base and, where
-the first call opened a pull request in a repository that comes before in
-name order, finds it again).
+(`conflict`: call again; the new call plans against the new base). The plan
+reads each repository at one commit of its base branch and the pull
+request's branch starts there, so a change the base gets while the call runs
+is a conflict in the pull request, never overwritten. A commit over two
+repositories handles them in name order: a refusal in the second (a file the
+base got meanwhile, a stale branch, a write GitHub refuses) leaves the pull
+request of the first open, and the answer names it in `pullRequests` (MCP
+structured content, REST `error.pullRequests`); a new call finds it again.
 
 Commit mode needs the person's GitHub authority, offered with the chart's
 `github.enabled`. With `github.tokenExchange`, the MCPServer forwards the

@@ -101,6 +101,8 @@ func TestKeptIsANonPruningKustomizationThatDroppedTheObject(t *testing.T) {
 		"listed in the inventory":                      {fluxCluster(kustomization([]string{servingID})), servingObject(), nil},
 		"no inventory recorded yet":                    {fluxCluster(kustomization(nil)), servingObject(), nil},
 		"the kustomization prunes":                     {fluxCluster(pruning), servingObject(), nil},
+		"the object's label opts out of pruning":       {fluxCluster(pruning), pruneDisabled(servingObject(), false), models},
+		"the object's annotation opts out of pruning":  {fluxCluster(pruning), pruneDisabled(servingObject(), true), models},
 		"kustomization gone":                           {fluxCluster(), servingObject(), nil},
 		"written live":                                 {fluxCluster(), obj("v1", "Secret", "kagent", "key", nil, nil), nil},
 		"dropped by one through a kubeconfig Secret":   {fluxCluster(remote(map[string]any{"secretRef": map[string]any{"name": "wc-kubeconfig"}}, []string{"model-serving_other__Secret"})), servingObject(), nil},
@@ -110,6 +112,42 @@ func TestKeptIsANonPruningKustomizationThatDroppedTheObject(t *testing.T) {
 			left, err := kept(context.Background(), localReader(tc.cluster), tc.object)
 			require.NoError(t, err)
 			assert.Equal(t, tc.kept, left)
+		})
+	}
+}
+
+// pruneDisabled sets Flux's kustomize.toolkit.fluxcd.io/prune: disabled on
+// obj, as an annotation or as a label.
+func pruneDisabled(obj *unstructured.Unstructured, annotation bool) *unstructured.Unstructured {
+	const key = "kustomize.toolkit.fluxcd.io/prune"
+	if annotation {
+		obj.SetAnnotations(map[string]string{key: "disabled"})
+		return obj
+	}
+	labels := obj.GetLabels()
+	labels[key] = "disabled"
+	obj.SetLabels(labels)
+	return obj
+}
+
+// TestKeptReadsTheKustomizationOnce: the resolver's answer tells a
+// Kustomization that is gone and one that keeps the object, so kept reads
+// the Kustomization once.
+func TestKeptReadsTheKustomizationOnce(t *testing.T) {
+	for name, cluster := range map[string]dynamic.Interface{
+		"kept":               fluxCluster(kustomization([]string{})),
+		"kustomization gone": fluxCluster(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := kept(t.Context(), localReader(cluster), servingObject())
+			require.NoError(t, err)
+			gets := 0
+			for _, action := range cluster.(*dynamicfake.FakeDynamicClient).Actions() {
+				if action.GetVerb() == "get" && action.GetResource() == KustomizationGVR {
+					gets++
+				}
+			}
+			assert.Equal(t, 1, gets)
 		})
 	}
 }

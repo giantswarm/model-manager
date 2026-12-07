@@ -12,7 +12,6 @@ import (
 	"github.com/giantswarm/gitops-commit/target"
 	fluxtarget "github.com/giantswarm/gitops-commit/target/flux"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
@@ -223,14 +222,11 @@ func resolve(ctx context.Context, r reader, obj *unstructured.Unstructured) (res
 	switch {
 	case err == nil:
 		return resolved{owner: owner, target: t}, nil
+	case errors.Is(err, target.ErrControllerNotFound):
+		// Labels left over by a Kustomization that is gone: nothing applies
+		// the object again.
+		return resolved{notApplied: err}, nil
 	case errors.Is(err, target.ErrUnconfirmed):
-		gone, readErr := kustomizationGone(ctx, r.flux, owner)
-		if readErr != nil {
-			return resolved{}, fmt.Errorf("read the Flux provenance of %s %s/%s: %w", obj.GetKind(), obj.GetNamespace(), obj.GetName(), readErr)
-		}
-		if gone {
-			return resolved{notApplied: err}, nil
-		}
 		owner.Unconfirmed = strings.TrimPrefix(err.Error(), target.ErrUnconfirmed.Error()+": ")
 		return resolved{owner: owner, noTarget: err}, nil
 	case errors.Is(err, target.ErrNotApplied):
@@ -246,21 +242,6 @@ func resolve(ctx context.Context, r reader, obj *unstructured.Unstructured) (res
 	default:
 		return resolved{}, fmt.Errorf("read the Flux provenance of %s %s/%s: %w", obj.GetKind(), obj.GetNamespace(), obj.GetName(), err)
 	}
-}
-
-// kustomizationGone tells the resolver's ErrUnconfirmed for a Kustomization
-// that does not exist, whose labels are left over and name nothing that
-// applies the object again, from the one for a Kustomization that exists and
-// cannot confirm them yet: it reads the Kustomization owner.
-func kustomizationGone(ctx context.Context, dyn dynamic.Interface, owner *Owner) (bool, error) {
-	_, err := dyn.Resource(KustomizationGVR).Namespace(owner.Namespace).Get(ctx, owner.Name, metav1.GetOptions{})
-	if apierrors.IsNotFound(err) {
-		return true, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("get %s: %w", owner, err)
-	}
-	return false, nil
 }
 
 // sourceErrors are the Flux resolver's answers (gitops-commit's flux and
@@ -290,33 +271,21 @@ func refused(err error, gvr schema.GroupVersionResource) bool {
 }
 
 // kept is the Kustomization that left obj behind on r's cluster: its labels
-// name it, it applies to that cluster (appliesHere), r's resolver confirms no
-// owner because its inventory does not list obj, and it does not prune
-// (spec.prune false), which kept reads. The file was removed from git, and
-// Flux will not delete obj: only a live removal takes it away. nil for any
-// other object: one git still declares, and one whose labels name a
-// Kustomization that applies to another cluster, which never applied it.
+// name it, it applies to that cluster, its inventory does not list obj, and
+// it does not prune obj (spec.prune false, or obj's own
+// kustomize.toolkit.fluxcd.io/prune: disabled): r's resolver answers
+// target.ErrNotPruned. The file was removed from git, and Flux will not delete
+// obj: only a live removal takes it away. nil for any other object: one git
+// still declares, and one whose labels name a Kustomization that applies to
+// another cluster, which never applied it.
 func kept(ctx context.Context, r reader, obj *unstructured.Unstructured) (*Owner, error) {
 	owner := OwnerOf(obj.GetLabels())
 	if owner == nil || owner.Kind != KindKustomization || owner.Namespace == "" {
 		return nil, nil
 	}
 	res, err := resolve(ctx, r, obj)
-	if err != nil || res.owner != nil {
+	if err != nil || !errors.Is(res.notApplied, target.ErrNotPruned) {
 		return nil, err
-	}
-	if r.kubeConfig != nil && owner.Namespace != r.kubeConfig.Namespace {
-		return nil, nil // it cannot name the Secret, which is in its own namespace
-	}
-	ks, err := r.flux.Resource(KustomizationGVR).Namespace(owner.Namespace).Get(ctx, owner.Name, metav1.GetOptions{})
-	if apierrors.IsNotFound(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("read %s for whether it prunes %s %s/%s: %w", owner, obj.GetKind(), obj.GetNamespace(), obj.GetName(), err)
-	}
-	if prune, _, _ := unstructured.NestedBool(ks.Object, "spec", "prune"); prune || !r.appliesHere(ks) {
-		return nil, nil
 	}
 	return owner, nil
 }

@@ -113,6 +113,9 @@ type errorDetail struct {
 	// Apps are the provider Apps (muster's names) the person must grant,
 	// with code grant_required.
 	Apps []string `json:"apps,omitempty"`
+	// PullRequests are the pull requests a commit opened in the repositories
+	// before the one it was refused in: they stay open.
+	PullRequests []string `json:"pullRequests,omitempty"`
 }
 
 // backendQuery is the optional ?backend= filter of the read routes.
@@ -391,6 +394,7 @@ func (h *REST) writeError(w http.ResponseWriter, err error) {
 	if grant, ok := errors.AsType[*gitops.ErrGrantRequired](err); ok {
 		detail.Apps = []string{grant.App}
 	}
+	detail.PullRequests = openedPullRequests(err)
 	httpx.WriteProblem(w, httpx.Problem{Status: status, Detail: detail.Message, Extensions: map[string]any{"error": detail}})
 }
 
@@ -437,6 +441,20 @@ func statusFor(err error) (int, string) {
 	default:
 		return http.StatusBadGateway, "backend_error"
 	}
+}
+
+// openedPullRequests are the URLs of the pull requests a refused commit
+// opened before the refusal (gitops.OpenedError), none for any other error.
+func openedPullRequests(err error) []string {
+	opened, ok := errors.AsType[*gitops.OpenedError](err)
+	if !ok {
+		return nil
+	}
+	urls := make([]string, 0, len(opened.PullRequests))
+	for _, pr := range opened.PullRequests {
+		urls = append(urls, pr.URL)
+	}
+	return urls
 }
 
 func isGrantRequired(err error) bool {

@@ -5,7 +5,7 @@ go 1.26.0
 toolchain go1.27.4
 
 require (
-	github.com/giantswarm/gitops-commit v0.15.2
+	github.com/giantswarm/gitops-commit v0.16.0-rc.2.0.20261207133701-8c157a1f9029
 	github.com/giantswarm/mcp-oauth v1.27.0
 	github.com/giantswarm/mcp-toolkit v0.18.0
 	github.com/giantswarm/mcp-toolkit/k8s v0.2.0

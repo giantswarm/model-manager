@@ -1,7 +1,6 @@
 package gitops
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -11,9 +10,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestGitHubReachable maps GET /repos/{owner}/{repo} to whether the
-// person's token reaches the repository.
-func TestGitHubReachable(t *testing.T) {
+// TestGitHubReadsTheRepositoryWithThePersonsToken checks the repository on
+// the configured API URL with the person's token.
+func TestGitHubReadsTheRepositoryWithThePersonsToken(t *testing.T) {
 	for name, tc := range map[string]struct {
 		status int
 		want   bool
@@ -29,11 +28,14 @@ func TestGitHubReachable(t *testing.T) {
 				assert.Equal(t, "/api/v3/repos/giantswarm/lab-fleet", r.URL.Path)
 				assert.Equal(t, "Bearer ghu_x", r.Header.Get("Authorization"))
 				w.WriteHeader(tc.status)
+				if tc.status == http.StatusOK {
+					_, _ = w.Write([]byte("{}"))
+				}
 			}))
 			defer srv.Close()
 			gh, err := NewGitHub("ghu_x", srv.URL+"/api/v3")
 			require.NoError(t, err)
-			ok, err := gh.Reachable(context.Background(), fleet)
+			ok, err := gh.CanReadRepository(t.Context(), fleet)
 			if tc.auth {
 				var auth *forge.AuthError
 				require.ErrorAs(t, err, &auth)
