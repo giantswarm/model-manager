@@ -5,7 +5,7 @@
 #
 #    devctl
 #
-#    https://github.com/giantswarm/devctl/tree/v8.181.0-rc.1
+#    https://github.com/giantswarm/devctl/blob/08cf9cfe6e8b1820eddf8714e4b7dc4f53fd7a16/pkg/gen/input/precommit/internal/file/schema.yaml.template
 #
 
 # The generated app-platform file goes first so keys the chart defines itself
