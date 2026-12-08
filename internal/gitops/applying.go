@@ -34,7 +34,7 @@ import (
 // long as the labels say. dyn reads the Kustomization on the cluster obj
 // lives on.
 func Applying(ctx context.Context, dyn dynamic.Interface, obj *unstructured.Unstructured) (*Owner, error) {
-	r, err := resolve(ctx, localReader(dyn), obj)
+	r, err := owning(ctx, localReader(dyn), obj)
 	return r.owner, err
 }
 
@@ -59,18 +59,19 @@ func Applying(ctx context.Context, dyn dynamic.Interface, obj *unstructured.Unst
 // finds wins over the other's failed read; a read that failed is the answer
 // only where neither finds an owner. The owner carries its Source where its
 // Kustomization builds from a source that is not git, read on the cluster
-// that confirmed it (resolveSourced), so RefuseSourced reads nothing. A
+// that confirmed it (owning), so RefuseSourced reads nothing. A
 // HelmRelease's labels, and none, read as in Applying.
 func ApplyingOn(ctx context.Context, flux func(context.Context) (dynamic.Interface, error), cluster *Cluster, obj *unstructured.Unstructured) (*Owner, error) {
-	owner, _, err := applyingOn(ctx, flux, cluster, obj)
+	owner, _, err := applyingOn(ctx, flux, cluster, obj, owning)
 	return owner, err
 }
 
-// applyingOn is ApplyingOn and, where the owner is the one Flux on the
-// remote cluster itself finds (onCluster), that Flux's answer for obj, nil
+// applyingOn is ApplyingOn, asking each Flux with ask (owning, or resolve
+// for the commit target), and, where the owner is the one Flux on the remote
+// cluster itself finds (onCluster), that Flux's answer for obj, nil
 // otherwise: the commit target it follows, which mode commit's reader does not
 // find, as it holds Kustomizations to the cluster's kubeconfig Secret.
-func applyingOn(ctx context.Context, flux func(context.Context) (dynamic.Interface, error), cluster *Cluster, obj *unstructured.Unstructured) (*Owner, *resolved, error) {
+func applyingOn(ctx context.Context, flux func(context.Context) (dynamic.Interface, error), cluster *Cluster, obj *unstructured.Unstructured, ask asker) (*Owner, *resolved, error) {
 	owner := OwnerOf(obj.GetLabels())
 	if owner == nil || owner.Kind != KindKustomization {
 		return owner, nil, nil
@@ -82,13 +83,13 @@ func applyingOn(ctx context.Context, flux func(context.Context) (dynamic.Interfa
 		through, err = unconfirmedWithoutSecret(owner, cluster, obj), nil
 	case err == nil:
 		var res resolved
-		res, err = resolveSourced(ctx, r, obj)
+		res, err = ask(ctx, r, obj)
 		through = res.owner
 	}
 	if cluster == nil || confirmed(through) {
 		return through, nil, err
 	}
-	on, onErr := onCluster(ctx, cluster, obj)
+	on, onErr := onCluster(ctx, cluster, obj, ask)
 	switch {
 	case confirmed(on.owner):
 		return on.owner, &on, nil
@@ -100,28 +101,18 @@ func applyingOn(ctx context.Context, flux func(context.Context) (dynamic.Interfa
 	return nil, nil, cmp.Or(err, onErr)
 }
 
-// onCluster is the answer of Flux on cluster itself for obj, read with
-// cluster's client (gitops-commit's flux.NewResolver).
-func onCluster(ctx context.Context, cluster *Cluster, obj *unstructured.Unstructured) (resolved, error) {
+// onCluster is the answer of Flux on cluster itself for obj, asked with ask
+// and read with cluster's client (gitops-commit's flux.NewResolver).
+func onCluster(ctx context.Context, cluster *Cluster, obj *unstructured.Unstructured, ask asker) (resolved, error) {
 	objects, err := cluster.Dynamic(ctx)
 	if err != nil {
 		return resolved{}, err
 	}
-	return resolveSourced(ctx, localReader(objects), obj)
+	return ask(ctx, localReader(objects), obj)
 }
 
-// resolveSourced is r's resolver's answer for obj, its owner carrying its
-// Source where its Kustomization lists obj and builds from a source that is
-// not git (Sourced), read with r's client: the source of the Kustomization
-// that confirmed the owner, never of one of the same name on another cluster.
-func resolveSourced(ctx context.Context, r reader, obj *unstructured.Unstructured) (resolved, error) {
-	res, err := resolve(ctx, r, obj)
-	if err != nil || !errors.Is(res.noTarget, fluxtarget.ErrNotGit) {
-		return res, err
-	}
-	res.owner = Sourced(ctx, r.flux, res.owner)
-	return res, nil
-}
+// asker is owning or resolve: a reader's answer for an object.
+type asker func(context.Context, reader, *unstructured.Unstructured) (resolved, error)
 
 // confirmed reports whether owner is an owner whose Kustomization lists the
 // object, or a HelmRelease: one with no Unconfirmed.
@@ -223,17 +214,21 @@ type resolved struct {
 	notApplied error
 }
 
-// resolve asks r's Flux resolver about obj's Kustomization labels. An error
-// is a read of the Kustomization that failed.
-func resolve(ctx context.Context, r reader, obj *unstructured.Unstructured) (resolved, error) {
+// owning asks r's Flux resolver which Kustomization applies obj, the one
+// its labels name (flux.Resolver.ControllerOf). It stops before the
+// Kustomization's source: a source that gives no commit target, or whose read
+// fails, leaves a confirmed owner confirmed. The owner carries its Source,
+// read from the Kustomization that confirmed it, where that builds from a
+// source that is not git. An error is a read of the Kustomization that failed.
+func owning(ctx context.Context, r reader, obj *unstructured.Unstructured) (resolved, error) {
 	owner := OwnerOf(obj.GetLabels())
 	if owner == nil || owner.Kind != KindKustomization {
 		return resolved{owner: owner}, nil
 	}
-	t, err := r.resolver.ForObject(ctx, obj)
+	c, err := r.resolver.ControllerOf(ctx, obj)
 	switch {
 	case err == nil:
-		return resolved{owner: owner, target: t}, nil
+		return resolved{owner: withSource(owner, c)}, nil
 	case errors.Is(err, target.ErrControllerNotFound):
 		// Labels left over by a Kustomization that is gone: nothing applies
 		// the object again.
@@ -243,17 +238,49 @@ func resolve(ctx context.Context, r reader, obj *unstructured.Unstructured) (res
 		return resolved{owner: owner, noTarget: err}, nil
 	case errors.Is(err, target.ErrNotApplied):
 		return resolved{notApplied: err}, nil
-	case sourceError(err):
-		// The inventory lists obj; its source gives no commit target.
+	case errors.Is(err, fluxtarget.ErrUnknownObject):
+		// The inventory lists obj; the Kustomization does not decode.
 		return resolved{owner: owner, noTarget: err}, nil
-	case refused(err, GitRepositoryGVR):
-		// The inventory lists obj; the caller may not read where its file lives.
-		return resolved{owner: owner, noTarget: fmt.Errorf("%w: you may not read the GitRepository that %s builds from", backend.ErrForbidden, owner)}, nil
 	case refused(err, KustomizationGVR):
 		return resolved{}, fmt.Errorf("%w: you may not read %s, which the labels of %s %s/%s name: model-manager cannot confirm whether Flux applies the object", backend.ErrForbidden, owner, obj.GetKind(), obj.GetNamespace(), obj.GetName())
 	default:
 		return resolved{}, fmt.Errorf("read the Flux provenance of %s %s/%s: %w", obj.GetKind(), obj.GetNamespace(), obj.GetName(), err)
 	}
+}
+
+// withSource is owner, confirmed by the Kustomization c, with its Source
+// where c builds from a source that is not a GitRepository.
+func withSource(owner *Owner, c target.Controller) *Owner {
+	k, err := fluxtarget.KustomizationOf(c)
+	if err != nil || k.SourceRef.Kind == "" || k.SourceRef.Name == "" || k.SourceRef.Kind == fluxtarget.KindGitRepository {
+		return owner
+	}
+	owner.Source = k.SourceRef.Kind + " " + cmp.Or(k.SourceRef.Namespace, k.Namespace) + "/" + k.SourceRef.Name
+	return owner
+}
+
+// resolve is owning with the commit target of a confirmed Kustomization
+// owner: where obj's file lives (flux.Resolver.ForObject). A source that
+// gives no commit target is the owner's noTarget; any other failed read is
+// the error.
+func resolve(ctx context.Context, r reader, obj *unstructured.Unstructured) (resolved, error) {
+	res, err := owning(ctx, r, obj)
+	if err != nil || res.owner == nil || res.owner.Kind != KindKustomization || res.noTarget != nil {
+		return res, err
+	}
+	t, err := r.resolver.ForObject(ctx, obj)
+	switch {
+	case err == nil:
+		res.target = t
+	case sourceError(err):
+		res.noTarget = err
+	case refused(err, GitRepositoryGVR):
+		// The inventory lists obj; the caller may not read where its file lives.
+		res.noTarget = fmt.Errorf("%w: you may not read the GitRepository that %s builds from", backend.ErrForbidden, res.owner)
+	default:
+		return resolved{}, fmt.Errorf("read the Flux provenance of %s %s/%s: %w", obj.GetKind(), obj.GetNamespace(), obj.GetName(), err)
+	}
+	return res, nil
 }
 
 // sourceErrors are the Flux resolver's answers (gitops-commit's flux and
@@ -295,7 +322,7 @@ func kept(ctx context.Context, r reader, obj *unstructured.Unstructured) (*Owner
 	if owner == nil || owner.Kind != KindKustomization || owner.Namespace == "" {
 		return nil, nil
 	}
-	res, err := resolve(ctx, r, obj)
+	res, err := owning(ctx, r, obj)
 	if err != nil || !errors.Is(res.notApplied, target.ErrNotPruned) {
 		return nil, err
 	}
@@ -303,12 +330,12 @@ func kept(ctx context.Context, r reader, obj *unstructured.Unstructured) (*Owner
 }
 
 // Refuse is ErrGitOpsOwned for an object Flux applies from git, or may still
-// apply (Applying, RefuseOwned), nil for one written live or left behind by
+// apply (Applying, RefuseSourced), nil for one written live or left behind by
 // its Kustomization.
 func Refuse(ctx context.Context, dyn dynamic.Interface, obj *unstructured.Unstructured) error {
 	owner, err := Applying(ctx, dyn, obj)
 	if err != nil {
 		return err
 	}
-	return RefuseOwned(ctx, dyn, obj.GetKind(), obj.GetNamespace(), obj.GetName(), owner)
+	return RefuseSourced(obj.GetKind(), obj.GetNamespace(), obj.GetName(), owner)
 }

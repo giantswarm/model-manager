@@ -539,7 +539,7 @@ func (c *Committer) notInDirectory(ctx context.Context, loc location, part Part,
 	if left != nil {
 		return fmt.Errorf("%w: %s is no longer in git (no %s on %s), and %s does not prune it (spec.prune false, or kustomize.toolkit.fluxcd.io/prune: disabled on the object): its file's removal left the object on the installation, dropped from the Kustomization's inventory — repeat the call in mode apply, and model-manager removes it live", backend.ErrConflict, what, p, loc.Branch, left)
 	}
-	owner, onCluster, err := applyingOn(ctx, c.dyn, part.Cluster, obj)
+	owner, onCluster, err := applyingOn(ctx, c.dyn, part.Cluster, obj, resolve)
 	switch {
 	case err != nil:
 		return err
