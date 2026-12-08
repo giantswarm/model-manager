@@ -1904,9 +1904,9 @@ type BackendRemoval struct {
 	Unwires []string `json:"modelConfigs"`
 	// Blocking are the backend's ModelConfigs the removal cannot delete and
 	// no one else would: one without a recorded creator (unwire_model removes
-	// it), or one Flux applies, from git or from a source that is not git
-	// (the reason then names that source, where it is removed). One another
-	// instance created is that instance's to remove.
+	// it), or one Flux applies (the reason names the call that removes it,
+	// or why mode commit cannot). One another instance created is that
+	// instance's to remove.
 	Blocking []BlockingModelConfig `json:"blockedBy,omitempty"`
 }
 
@@ -1957,21 +1957,46 @@ func (s *Service) PlanBackendRemoval(ctx context.Context, name backend.Name) (Ba
 		case rendered.Left != nil:
 			blocking.Reason = "it carries no " + wiring.InstanceLabel + " label, so only unwire_model removes it, once nothing references it; unwire it first"
 			out.Blocking = append(out.Blocking, blocking)
-		case rendered.GitOps != nil && rendered.GitOps.Source != "":
-			// Mode commit refuses one its Kustomization applies from a
-			// source that is not git (gitops.Sourced): it goes in that source.
-			o := rendered.GitOps
-			blocking.Reason = fmt.Sprintf("%s %s/%s applies it from the %s, which is not a git source; remove it from that source first", o.Kind, o.Namespace, o.Name, o.Source)
-			out.Blocking = append(out.Blocking, blocking)
 		case rendered.GitOps != nil:
-			o := rendered.GitOps
-			blocking.Reason = fmt.Sprintf("%s %s/%s applies it from git; unwire it in mode commit first", o.Kind, o.Namespace, o.Name)
+			if blocking.Reason, err = s.gitOpsReason(ctx, rendered); err != nil {
+				return out, fmt.Errorf("plan unwiring %s on %s: %w", r.Model, name, err)
+			}
 			out.Blocking = append(out.Blocking, blocking)
 		default:
 			out.Unwires = append(out.Unwires, r.Model)
 		}
 	}
 	return out, nil
+}
+
+// gitOpsReason is why a ModelConfig that Flux applies blocks its backend's
+// removal, and the way out. With mode commit it is that mode's own answer
+// to the unwire_model call CommitUnwire makes (Committer.TargetRefusal): the
+// call where it goes ahead, else its refusal, quoted as unwire_model's, so
+// the reason never sends the caller to a call that refuses. Without mode
+// commit it names no mode: Flux applies the ModelConfig again after any live
+// removal. A read that failed is an error, not a reason.
+func (s *Service) gitOpsReason(ctx context.Context, rendered *wiring.Rendered) (string, error) {
+	o := rendered.GitOps
+	if s.commit == nil {
+		switch {
+		case o.Kind == gitops.KindHelmRelease:
+			return fmt.Sprintf("%s renders it; change the release's values in git first", o), nil
+		case o.Source != "":
+			return fmt.Sprintf("%s applies it from the %s, which is not a git source; remove it from that source first", o, o.Source), nil
+		}
+		return fmt.Sprintf("%s applies it; remove it where Flux applies it from first (this server offers no mode commit)", o), nil
+	}
+	err := s.commit.TargetRefusal(ctx, gitops.Request{Namespace: s.wiring.Namespace, Remove: rendered.Objects, Existing: rendered.Existing})
+	if err == nil {
+		return fmt.Sprintf("%s applies it from git; unwire it in mode commit first", o), nil
+	}
+	for _, refusal := range []error{backend.ErrConflict, backend.ErrInvalid, backend.ErrForbidden} {
+		if errors.Is(err, refusal) {
+			return "unwire_model in mode commit refuses it: " + strings.TrimPrefix(err.Error(), refusal.Error()+": "), nil
+		}
+	}
+	return "", err
 }
 
 // trimAll trims every item and drops the empty ones; nil for none.

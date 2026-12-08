@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"strings"
 	"testing"
 
 	"github.com/giantswarm/gitops-commit/forge"
@@ -397,44 +398,46 @@ func TestAModelConfigAppliedFromANonGitSourceIsChangedInThatSource(t *testing.T)
 	require.NoError(t, err, "nothing is removed live")
 }
 
-// remove_backend is refused while a ModelConfig of the backend that a
-// Kustomization lists would outlive it, and the reason says where that
-// ModelConfig is removed: with unwire_model in mode commit where the
-// Kustomization builds from git, and in the source where it builds from one
-// that is not git (an OCIRepository, a Bucket), which mode commit refuses
-// (giantswarm/model-manager#482).
+// remove_backend's reason for a ModelConfig Flux applies is mode commit's own
+// answer: "unwire it in mode commit" only where unwire_model in mode commit
+// goes ahead, else the refusal unwire_model in mode commit gives, quoted as
+// its, so the reason never sends the caller to a call that refuses.
 func TestRemoveBackendNamesWhereAModelConfigFluxAppliesIsRemoved(t *testing.T) {
-	for _, tc := range []struct{ kind, source, reason string }{
-		{kind: "GitRepository", source: labGitops.Name, reason: "Kustomization flux-giantswarm/owner applies it from git; unwire it in mode commit first"},
-		{kind: "OCIRepository", source: "models", reason: "Kustomization flux-giantswarm/owner applies it from the OCIRepository flux-giantswarm/models, which is not a git source; remove it from that source first"},
-		{kind: "Bucket", source: "models", reason: "Kustomization flux-giantswarm/owner applies it from the Bucket flux-giantswarm/models, which is not a git source; remove it from that source first"},
+	for _, tc := range []struct {
+		name   string
+		owner  func(*testing.T, *dynamicfake.FakeDynamicClient)
+		reason string
+		// target is the commit target that the refusal asks for, with
+		// which unwire_model in mode commit goes ahead; nil where none helps.
+		target map[string]any
+	}{
+		{name: "a Kustomization from a GitRepository", owner: ownedBy("GitRepository", labGitops.Name),
+			reason: "Kustomization flux-giantswarm/owner applies it from git; unwire it in mode commit first"},
+		{name: "a Kustomization from an OCIRepository", owner: ownedBy("OCIRepository", "models"),
+			reason: "ModelConfig kagent/qwen3-0-6b is applied by the Flux Kustomization flux-giantswarm/owner from the OCIRepository flux-giantswarm/models, which is not a git source"},
+		{name: "a Kustomization from a Bucket", owner: ownedBy("Bucket", "models"),
+			reason: "ModelConfig kagent/qwen3-0-6b is applied by the Flux Kustomization flux-giantswarm/owner from the Bucket flux-giantswarm/models, which is not a git source"},
+		{name: "a Kustomization whose GitRepository is gone", owner: ownedBy("GitRepository", "gone"),
+			reason: "no commit target: "},
+		{name: "a Kustomization that has recorded no inventory", owner: func(t *testing.T, client *dynamicfake.FakeDynamicClient) { labelModelConfig(t, client, "pending") },
+			reason: "pass repository, branch and path", target: map[string]any{"repository": labGitops.String(), "branch": "main", "path": "owner"}},
+		{name: "a HelmRelease", owner: renderedByHelmRelease,
+			reason: "the object is rendered by HelmRelease flux-giantswarm/models: change the release's values in git"},
 	} {
-		t.Run(tc.kind, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			client := fluxClient(t, fluxKustomization("flux", labGitops.Name, kagentNamespaceID))
-			// The Kustomization owner lists the ModelConfig and builds from
-			// the tc.kind tc.source.
-			owner := fluxKustomization("owner", tc.source, modelConfigID)
-			require.NoError(t, unstructured.SetNestedField(owner.Object, tc.kind, "spec", "sourceRef", "kind"))
-			_, err := client.Resource(gitops.KustomizationGVR).Namespace("flux-giantswarm").Create(t.Context(), owner, metav1.CreateOptions{})
-			require.NoError(t, err)
-			// The backend is registered from its document, which
-			// remove_backend reads; a static one is never removed.
-			fb := newFakeBackend()
-			fb.models["qwen3:0.6b"] = backend.Model{Name: "qwen3:0.6b"}
-			wirer := wiring.NewKagent(client, nil, "kagent", wiring.DefaultAPIVersion, "", "kagent-model-manager")
-			svc := service.New(nil, jobs.NewManager(jobs.WithAnonymousAccess(true)), wirer, &service.WiringInfo{Namespace: "kagent"}, service.Config{}, nil)
-			require.NoError(t, svc.RegisterDocument(fb, backend.SourcePerson, "model-backend-ollama"))
-			documents := kubefake.NewSimpleClientset(&corev1.ConfigMap{
-				ObjectMeta: metav1.ObjectMeta{Name: "model-backend-ollama", Namespace: testNamespace, Labels: map[string]string{backend.DocumentLabel: "true"}},
-				Data:       map[string]string{backend.DocumentKey: goodOllamaDocument},
+			fake := forgetest.NewRemote()
+			fake.AddBranch(labGitops, "main", map[string][]byte{
+				"owner/model-manager/kustomization.yaml": []byte("resources:\n- qwen3-0-6b.yaml\n"),
+				"owner/model-manager/qwen3-0-6b.yaml":    []byte("kind: ModelConfig\n"),
 			})
-			store := registry.NewStore(func(context.Context) (kubernetes.Interface, error) { return documents, nil }, testNamespace)
-			srv := NewMCPServer(svc, buildinfo.Info{Version: "test"}, WithBackendStore(store))
-			text, isErr := callTool(t, srv, ToolWireModel, map[string]any{"model": "qwen3:0.6b"})
-			require.False(t, isErr, text)
-			labelModelConfig(t, client, "owner")
+			srv := documentBackendServer(t, client, gitops.NewCommitter(func(string) (gitops.Remote, error) { return fake, nil }, func(context.Context) (dynamic.Interface, error) { return client, nil }).
+				WithGitHubUser("model-manager", func(context.Context) (*gitops.GitHubUserAccessToken, error) {
+					return &gitops.GitHubUserAccessToken{Login: "jane", Token: "ghu_x"}, nil
+				}))
+			tc.owner(t, client)
 
-			text, isErr = callTool(t, srv, ToolRemoveBackend, map[string]any{"kind": "ollama", "dryRun": true})
+			text, isErr := callTool(t, srv, ToolRemoveBackend, map[string]any{"kind": "ollama", "dryRun": true})
 			require.False(t, isErr, text)
 			var dry struct {
 				ModelConfigs []string                      `json:"modelConfigs"`
@@ -443,10 +446,117 @@ func TestRemoveBackendNamesWhereAModelConfigFluxAppliesIsRemoved(t *testing.T) {
 			}
 			require.NoError(t, json.Unmarshal([]byte(text), &dry))
 			assert.Empty(t, dry.ModelConfigs)
-			assert.Equal(t, []service.BlockingModelConfig{{Model: "qwen3:0.6b", Namespace: "kagent", Name: "qwen3-0-6b", Reason: tc.reason}}, dry.BlockedBy)
-			assert.Contains(t, dry.Error, "qwen3:0.6b (ModelConfig kagent/qwen3-0-6b: "+tc.reason+"); nothing was removed")
+			require.Len(t, dry.BlockedBy, 1)
+			blocking := dry.BlockedBy[0]
+			assert.Equal(t, service.BlockingModelConfig{Model: "qwen3:0.6b", Namespace: "kagent", Name: "qwen3-0-6b", Reason: blocking.Reason}, blocking)
+			assert.Contains(t, blocking.Reason, tc.reason)
+			assert.Contains(t, dry.Error, "qwen3:0.6b (ModelConfig kagent/qwen3-0-6b: "+blocking.Reason+"); nothing was removed")
+
+			unwired, unwireErr := callTool(t, srv, ToolUnwireModel, map[string]any{"model": "qwen3:0.6b", "mode": "commit", "dryRun": true})
+			refusal, refused := strings.CutPrefix(blocking.Reason, "unwire_model in mode commit refuses it: ")
+			if !refused {
+				assert.Contains(t, blocking.Reason, "; unwire it in mode commit first")
+				assert.False(t, unwireErr, "the reason sends the caller to mode commit, which goes ahead: %s", unwired)
+				return
+			}
+			assert.True(t, unwireErr, "mode commit refuses: %s", unwired)
+			assert.Contains(t, unwired, refusal, "the reason is mode commit's own refusal")
+			if tc.target != nil {
+				args := map[string]any{"model": "qwen3:0.6b", "mode": "commit", "dryRun": true}
+				maps.Copy(args, tc.target)
+				unwired, unwireErr = callTool(t, srv, ToolUnwireModel, args)
+				assert.False(t, unwireErr, "the target the refusal asks for is taken: %s", unwired)
+			}
 		})
 	}
+}
+
+// Without mode commit, remove_backend's reason for a ModelConfig Flux applies
+// names no mode, and names where it is removed where that is not a file in
+// git that a Kustomization applies: the release's values of a HelmRelease,
+// a source that is not git.
+func TestRemoveBackendWithoutCommitModeNamesNoMode(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		owner  func(*testing.T, *dynamicfake.FakeDynamicClient)
+		reason string
+	}{
+		{name: "a Kustomization from a GitRepository", owner: ownedBy("GitRepository", labGitops.Name),
+			reason: "Kustomization flux-giantswarm/owner applies it; remove it where Flux applies it from first (this server offers no mode commit)"},
+		{name: "a Kustomization from an OCIRepository", owner: ownedBy("OCIRepository", "models"),
+			reason: "Kustomization flux-giantswarm/owner applies it from the OCIRepository flux-giantswarm/models, which is not a git source; remove it from that source first"},
+		{name: "a HelmRelease", owner: renderedByHelmRelease,
+			reason: "HelmRelease flux-giantswarm/models renders it; change the release's values in git first"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := fluxClient(t, fluxKustomization("flux", labGitops.Name, kagentNamespaceID))
+			srv := documentBackendServer(t, client, nil)
+			tc.owner(t, client)
+
+			text, isErr := callTool(t, srv, ToolRemoveBackend, map[string]any{"kind": "ollama", "dryRun": true})
+			require.False(t, isErr, text)
+			var dry struct {
+				BlockedBy []service.BlockingModelConfig `json:"blockedBy"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(text), &dry))
+			require.Len(t, dry.BlockedBy, 1)
+			assert.Equal(t, tc.reason, dry.BlockedBy[0].Reason)
+			assert.NotContains(t, dry.BlockedBy[0].Reason, "mode commit first")
+		})
+	}
+}
+
+// ownedBy makes the Kustomization flux-giantswarm/owner, which lists the
+// ModelConfig kagent/qwen3-0-6b and builds from the kind source, the owner
+// that the ModelConfig's labels name.
+func ownedBy(kind, source string) func(*testing.T, *dynamicfake.FakeDynamicClient) {
+	return func(t *testing.T, client *dynamicfake.FakeDynamicClient) {
+		t.Helper()
+		owner := fluxKustomization("owner", source, modelConfigID)
+		require.NoError(t, unstructured.SetNestedField(owner.Object, kind, "spec", "sourceRef", "kind"))
+		_, err := client.Resource(gitops.KustomizationGVR).Namespace("flux-giantswarm").Create(t.Context(), owner, metav1.CreateOptions{})
+		require.NoError(t, err)
+		labelModelConfig(t, client, "owner")
+	}
+}
+
+// renderedByHelmRelease gives the ModelConfig kagent/qwen3-0-6b the labels
+// of the HelmRelease flux-giantswarm/models.
+func renderedByHelmRelease(t *testing.T, client *dynamicfake.FakeDynamicClient) {
+	t.Helper()
+	res := client.Resource(modelConfigGVR).Namespace("kagent")
+	mc, err := res.Get(t.Context(), "qwen3-0-6b", metav1.GetOptions{})
+	require.NoError(t, err)
+	labels := mc.GetLabels()
+	labels[gitops.LabelHelmName], labels[gitops.LabelHelmNamespace] = "models", "flux-giantswarm"
+	mc.SetLabels(labels)
+	_, err = res.Update(t.Context(), mc, metav1.UpdateOptions{})
+	require.NoError(t, err)
+}
+
+// documentBackendServer is the MCP server of a model-manager whose wirer
+// (kagent) reads client, with mode commit through committer (nil: not
+// offered), and the backend ollama registered from its document, which
+// remove_backend reads (a static one is never removed), with qwen3:0.6b wired.
+func documentBackendServer(t *testing.T, client dynamic.Interface, committer *gitops.Committer) *mcpserver.MCPServer {
+	t.Helper()
+	fb := newFakeBackend()
+	fb.models["qwen3:0.6b"] = backend.Model{Name: "qwen3:0.6b"}
+	wirer := wiring.NewKagent(client, nil, "kagent", wiring.DefaultAPIVersion, "", "kagent-model-manager")
+	svc := service.New(nil, jobs.NewManager(jobs.WithAnonymousAccess(true)), wirer, &service.WiringInfo{Namespace: "kagent"}, service.Config{}, nil)
+	if committer != nil {
+		svc.WithCommitter(committer)
+	}
+	require.NoError(t, svc.RegisterDocument(fb, backend.SourcePerson, "model-backend-ollama"))
+	documents := kubefake.NewSimpleClientset(&corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: "model-backend-ollama", Namespace: testNamespace, Labels: map[string]string{backend.DocumentLabel: "true"}},
+		Data:       map[string]string{backend.DocumentKey: goodOllamaDocument},
+	})
+	store := registry.NewStore(func(context.Context) (kubernetes.Interface, error) { return documents, nil }, testNamespace)
+	srv := NewMCPServer(svc, buildinfo.Info{Version: "test"}, WithBackendStore(store))
+	text, isErr := callTool(t, srv, ToolWireModel, map[string]any{"model": "qwen3:0.6b"})
+	require.False(t, isErr, text)
+	return srv
 }
 
 // servingBackend is the fake backend with a serving object an unload

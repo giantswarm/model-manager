@@ -220,6 +220,28 @@ type Cluster struct {
 	Dynamic    func(ctx context.Context) (dynamic.Interface, error)
 }
 
+// TargetRefusal is Commit's refusal of req over its commit target, which it
+// decides from the clusters alone, before it reads a repository: it finds
+// no commit target, or refuses the one it finds. nil where Commit goes on
+// to plan the request. It needs no GitHub authorization.
+func (c *Committer) TargetRefusal(ctx context.Context, req Request) error {
+	for i, part := range req.parts() {
+		if _, err := c.locate(ctx, part, req.targetOf(i)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// targetOf is the target the caller names for the request's i-th part: the
+// first part's only.
+func (r Request) targetOf(i int) Target {
+	if i == 0 {
+		return r.Target
+	}
+	return Target{}
+}
+
 // parts are the request's parts, the first one first.
 func (r Request) parts() []Part {
 	return append([]Part{{Namespace: r.Namespace, Write: r.Write, Remove: r.Remove, Existing: r.Existing, Cluster: r.Cluster}}, r.Also...)
@@ -284,11 +306,7 @@ func (c *Committer) Commit(ctx context.Context, req Request) (*Result, error) {
 	reached := map[forge.Repository]bool{}
 	heads := map[provenance.Location]string{}
 	for i, part := range req.parts() {
-		target := Target{}
-		if i == 0 {
-			target = req.Target
-		}
-		loc, err := c.locate(ctx, part, target)
+		loc, err := c.locate(ctx, part, req.targetOf(i))
 		if err != nil {
 			return nil, err
 		}
