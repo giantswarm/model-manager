@@ -403,15 +403,6 @@ func TestAModelConfigAppliedFromANonGitSourceIsChangedInThatSource(t *testing.T)
 // goes ahead, else the refusal unwire_model in mode commit gives, quoted as
 // its, so the reason never sends the caller to a call that refuses.
 func TestRemoveBackendNamesWhereAModelConfigFluxAppliesIsRemoved(t *testing.T) {
-	ownedBy := func(kind, source string) func(*testing.T, *dynamicfake.FakeDynamicClient) {
-		return func(t *testing.T, client *dynamicfake.FakeDynamicClient) {
-			owner := fluxKustomization("owner", source, modelConfigID)
-			require.NoError(t, unstructured.SetNestedField(owner.Object, kind, "spec", "sourceRef", "kind"))
-			_, err := client.Resource(gitops.KustomizationGVR).Namespace("flux-giantswarm").Create(t.Context(), owner, metav1.CreateOptions{})
-			require.NoError(t, err)
-			labelModelConfig(t, client, "owner")
-		}
-	}
 	for _, tc := range []struct {
 		name   string
 		owner  func(*testing.T, *dynamicfake.FakeDynamicClient)
@@ -430,16 +421,8 @@ func TestRemoveBackendNamesWhereAModelConfigFluxAppliesIsRemoved(t *testing.T) {
 			reason: "no commit target: "},
 		{name: "a Kustomization that has recorded no inventory", owner: func(t *testing.T, client *dynamicfake.FakeDynamicClient) { labelModelConfig(t, client, "pending") },
 			reason: "pass repository, branch and path", target: map[string]any{"repository": labGitops.String(), "branch": "main", "path": "owner"}},
-		{name: "a HelmRelease", owner: func(t *testing.T, client *dynamicfake.FakeDynamicClient) {
-			res := client.Resource(modelConfigGVR).Namespace("kagent")
-			mc, err := res.Get(t.Context(), "qwen3-0-6b", metav1.GetOptions{})
-			require.NoError(t, err)
-			labels := mc.GetLabels()
-			labels[gitops.LabelHelmName], labels[gitops.LabelHelmNamespace] = "models", "flux-giantswarm"
-			mc.SetLabels(labels)
-			_, err = res.Update(t.Context(), mc, metav1.UpdateOptions{})
-			require.NoError(t, err)
-		}, reason: "the object is rendered by HelmRelease flux-giantswarm/models: change the release's values in git"},
+		{name: "a HelmRelease", owner: renderedByHelmRelease,
+			reason: "the object is rendered by HelmRelease flux-giantswarm/models: change the release's values in git"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			client := fluxClient(t, fluxKustomization("flux", labGitops.Name, kagentNamespaceID))
@@ -489,21 +472,26 @@ func TestRemoveBackendNamesWhereAModelConfigFluxAppliesIsRemoved(t *testing.T) {
 }
 
 // Without mode commit, remove_backend's reason for a ModelConfig Flux applies
-// names no mode, and names the source where it is not git: the ModelConfig is
-// removed there.
+// names no mode, and names where it is removed where that is not a file in
+// git that a Kustomization applies: the release's values of a HelmRelease,
+// a source that is not git.
 func TestRemoveBackendWithoutCommitModeNamesNoMode(t *testing.T) {
-	for _, tc := range []struct{ kind, source, reason string }{
-		{kind: "GitRepository", source: labGitops.Name, reason: "Kustomization flux-giantswarm/owner applies it; remove it where Flux applies it from first (this server offers no mode commit)"},
-		{kind: "OCIRepository", source: "models", reason: "Kustomization flux-giantswarm/owner applies it from the OCIRepository flux-giantswarm/models, which is not a git source; remove it from that source first"},
+	for _, tc := range []struct {
+		name   string
+		owner  func(*testing.T, *dynamicfake.FakeDynamicClient)
+		reason string
+	}{
+		{name: "a Kustomization from a GitRepository", owner: ownedBy("GitRepository", labGitops.Name),
+			reason: "Kustomization flux-giantswarm/owner applies it; remove it where Flux applies it from first (this server offers no mode commit)"},
+		{name: "a Kustomization from an OCIRepository", owner: ownedBy("OCIRepository", "models"),
+			reason: "Kustomization flux-giantswarm/owner applies it from the OCIRepository flux-giantswarm/models, which is not a git source; remove it from that source first"},
+		{name: "a HelmRelease", owner: renderedByHelmRelease,
+			reason: "HelmRelease flux-giantswarm/models renders it; change the release's values in git first"},
 	} {
-		t.Run(tc.kind, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			client := fluxClient(t, fluxKustomization("flux", labGitops.Name, kagentNamespaceID))
-			owner := fluxKustomization("owner", tc.source, modelConfigID)
-			require.NoError(t, unstructured.SetNestedField(owner.Object, tc.kind, "spec", "sourceRef", "kind"))
-			_, err := client.Resource(gitops.KustomizationGVR).Namespace("flux-giantswarm").Create(t.Context(), owner, metav1.CreateOptions{})
-			require.NoError(t, err)
 			srv := documentBackendServer(t, client, nil)
-			labelModelConfig(t, client, "owner")
+			tc.owner(t, client)
 
 			text, isErr := callTool(t, srv, ToolRemoveBackend, map[string]any{"kind": "ollama", "dryRun": true})
 			require.False(t, isErr, text)
@@ -516,6 +504,34 @@ func TestRemoveBackendWithoutCommitModeNamesNoMode(t *testing.T) {
 			assert.NotContains(t, dry.BlockedBy[0].Reason, "mode commit first")
 		})
 	}
+}
+
+// ownedBy makes the Kustomization flux-giantswarm/owner, which lists the
+// ModelConfig kagent/qwen3-0-6b and builds from the kind source, the owner
+// that the ModelConfig's labels name.
+func ownedBy(kind, source string) func(*testing.T, *dynamicfake.FakeDynamicClient) {
+	return func(t *testing.T, client *dynamicfake.FakeDynamicClient) {
+		t.Helper()
+		owner := fluxKustomization("owner", source, modelConfigID)
+		require.NoError(t, unstructured.SetNestedField(owner.Object, kind, "spec", "sourceRef", "kind"))
+		_, err := client.Resource(gitops.KustomizationGVR).Namespace("flux-giantswarm").Create(t.Context(), owner, metav1.CreateOptions{})
+		require.NoError(t, err)
+		labelModelConfig(t, client, "owner")
+	}
+}
+
+// renderedByHelmRelease gives the ModelConfig kagent/qwen3-0-6b the labels
+// of the HelmRelease flux-giantswarm/models.
+func renderedByHelmRelease(t *testing.T, client *dynamicfake.FakeDynamicClient) {
+	t.Helper()
+	res := client.Resource(modelConfigGVR).Namespace("kagent")
+	mc, err := res.Get(t.Context(), "qwen3-0-6b", metav1.GetOptions{})
+	require.NoError(t, err)
+	labels := mc.GetLabels()
+	labels[gitops.LabelHelmName], labels[gitops.LabelHelmNamespace] = "models", "flux-giantswarm"
+	mc.SetLabels(labels)
+	_, err = res.Update(t.Context(), mc, metav1.UpdateOptions{})
+	require.NoError(t, err)
 }
 
 // documentBackendServer is the MCP server of a model-manager whose wirer

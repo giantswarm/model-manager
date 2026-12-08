@@ -1979,7 +1979,10 @@ func (s *Service) PlanBackendRemoval(ctx context.Context, name backend.Name) (Ba
 func (s *Service) gitOpsReason(ctx context.Context, rendered *wiring.Rendered) (string, error) {
 	o := rendered.GitOps
 	if s.commit == nil {
-		if o.Source != "" {
+		switch {
+		case o.Kind == gitops.KindHelmRelease:
+			return fmt.Sprintf("%s renders it; change the release's values in git first", o), nil
+		case o.Source != "":
 			return fmt.Sprintf("%s applies it from the %s, which is not a git source; remove it from that source first", o, o.Source), nil
 		}
 		return fmt.Sprintf("%s applies it; remove it where Flux applies it from first (this server offers no mode commit)", o), nil
