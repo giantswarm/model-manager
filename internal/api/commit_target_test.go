@@ -10,10 +10,6 @@ import (
 	"testing"
 
 	"github.com/giantswarm/gitops-commit/dryrun/dryruntest"
-	"k8s.io/client-go/discovery"
-
-	"github.com/giantswarm/model-manager/internal/gitops/gitopstest"
-
 	"github.com/giantswarm/gitops-commit/forge"
 	"github.com/giantswarm/gitops-commit/forge/forgetest"
 	mcpserver "github.com/mark3labs/mcp-go/server"
@@ -25,6 +21,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/dynamic"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes"
@@ -34,6 +31,7 @@ import (
 	"github.com/giantswarm/model-manager/internal/backend"
 	"github.com/giantswarm/model-manager/internal/buildinfo"
 	"github.com/giantswarm/model-manager/internal/gitops"
+	"github.com/giantswarm/model-manager/internal/gitops/gitopstest"
 	"github.com/giantswarm/model-manager/internal/jobs"
 	"github.com/giantswarm/model-manager/internal/registry"
 	"github.com/giantswarm/model-manager/internal/service"
@@ -766,4 +764,30 @@ func TestUnloadModelCommitsNothingWhereForgedLabelsLead(t *testing.T) {
 			assert.Empty(t, fake.PullRequests())
 		})
 	}
+}
+
+// wire_model and unwire_model in mode commit answer forbidden, name the
+// refused object and open no pull request when the cluster would refuse the
+// caller what Flux does with the merge: the write of the updated ModelConfig,
+// and its prune.
+func TestCommitModeOpensNoPullRequestForAChangeTheClusterRefusesTheCaller(t *testing.T) {
+	srv, fake, client := fluxServer(t, fluxKustomization("flux", labGitops.Name, kagentNamespaceID, modelConfigID), nil)
+	text, isErr := callTool(t, srv, ToolWireModel, map[string]any{"model": "qwen3:0.6b"})
+	require.False(t, isErr, text)
+	labelModelConfig(t, client, "flux")
+	fake.AddBranch(labGitops, "main", map[string][]byte{
+		"flux/kustomization.yaml":               []byte("resources:\n- model-manager\n"),
+		"flux/model-manager/kustomization.yaml": []byte("resources:\n- qwen3-0-6b.yaml\n"),
+		"flux/model-manager/qwen3-0-6b.yaml":    []byte("kind: ModelConfig\n"),
+	})
+	dryruntest.Refuse(client, "patch", modelConfigGVR)
+	dryruntest.Refuse(client, "delete", modelConfigGVR)
+
+	for tool, refused := range map[string]string{ToolWireModel: "apply ModelConfig kagent/qwen3-0-6b", ToolUnwireModel: "prune ModelConfig kagent/qwen3-0-6b"} {
+		text, isErr := callTool(t, srv, tool, map[string]any{"model": "qwen3:0.6b", "mode": "commit"})
+		require.True(t, isErr, "%s: %s", tool, text)
+		assert.Contains(t, text, "forbidden: ", tool)
+		assert.Contains(t, text, refused, tool)
+	}
+	assert.Empty(t, fake.PullRequests())
 }

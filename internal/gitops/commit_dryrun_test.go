@@ -75,18 +75,34 @@ func TestCommitChecksARemovalWhereTheKustomizationPrunes(t *testing.T) {
 }
 
 // TestCommitChecksARemotePartOnItsCluster: the serving part of a remote
-// target is checked with the caller's client of that cluster; a refusal
-// there opens no pull request in either repository.
+// target, written (load_model) or removed (unload_model), is checked with the
+// caller's client of that cluster; a refusal there opens no pull request in
+// either repository.
 func TestCommitChecksARemotePartOnItsCluster(t *testing.T) {
-	local, target := remoteClusters(wcKustomization("wc-out-of-band", "wc-kubeconfig"))
-	refuse(t, target, "patch", servingGVR)
-	fake := forgetest.NewRemote()
-	fake.AddBranch(repo, "main", map[string][]byte{"platform/kustomization.yaml": []byte("resources: []\n")})
-	fake.AddBranch(fleet, "main", map[string][]byte{"clusters/wc/wc-out-of-band/kustomization.yaml": []byte("resources: []\n")})
-	_, err := committer(local, fake).Commit(asPerson(), servingRequest(target))
-	require.ErrorIs(t, err, backend.ErrForbidden)
-	assert.Contains(t, err.Error(), "apply LLMInferenceService model-serving/qwen3")
-	assert.Empty(t, fake.PullRequests())
+	for _, removal := range []bool{false, true} {
+		local, target := remoteClusters(wcKustomization("wc-out-of-band", "wc-kubeconfig"))
+		fake := forgetest.NewRemote()
+		fake.AddBranch(repo, "main", map[string][]byte{"platform/kustomization.yaml": []byte("resources: []\n")})
+		req := servingRequest(target)
+		want := "apply LLMInferenceService model-serving/qwen3"
+		refuse(t, target, "patch", servingGVR)
+		fleetFiles := map[string][]byte{"clusters/wc/wc-out-of-band/kustomization.yaml": []byte("resources: []\n")}
+		if removal {
+			req.Remove, req.Write, req.Also, req.Verb, req.Tool = req.Write, nil, nil, "unserve", "unload_model"
+			want = "prune LLMInferenceService model-serving/qwen3"
+			refuse(t, target, "delete", servingGVR)
+			fleetFiles = map[string][]byte{
+				"clusters/wc/wc-out-of-band/kustomization.yaml":                           []byte("resources:\n- model-manager\n"),
+				"clusters/wc/wc-out-of-band/model-manager/kustomization.yaml":             []byte("resources:\n- qwen3-llminferenceservice.yaml\n"),
+				"clusters/wc/wc-out-of-band/model-manager/qwen3-llminferenceservice.yaml": []byte("kind: LLMInferenceService\n"),
+			}
+		}
+		fake.AddBranch(fleet, "main", fleetFiles)
+		_, err := committer(local, fake).Commit(asPerson(), req)
+		require.ErrorIs(t, err, backend.ErrForbidden, "removal %t", removal)
+		assert.Contains(t, err.Error(), want)
+		assert.Empty(t, fake.PullRequests())
+	}
 }
 
 func setFluxPrune(t *testing.T, dyn dynamic.Interface, prune bool) {
@@ -97,4 +113,51 @@ func setFluxPrune(t *testing.T, dyn dynamic.Interface, prune bool) {
 	require.NoError(t, unstructured.SetNestedField(ks.Object, prune, "spec", "prune"))
 	_, err = res.Update(t.Context(), ks, metav1.UpdateOptions{})
 	require.NoError(t, err)
+}
+
+// TestCommitChecksOnlyWhatThePullRequestChanges: the merge applies only the
+// files the pull request adds or updates and prunes only the files it
+// removes. A Secret whose file git already carries stays as it is (unchanged),
+// and a placeholder Secret git never held has no file to remove (missing), so
+// a caller the cluster would not let write or delete Secrets still gets the
+// pull request.
+func TestCommitChecksOnlyWhatThePullRequestChanges(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		files map[string][]byte
+		req   Request
+		verb  string
+	}{
+		{
+			name: "a Secret whose file is unchanged",
+			files: map[string][]byte{
+				"platform/kustomization.yaml":                      []byte("resources:\n- model-manager\n"),
+				"platform/model-manager/kustomization.yaml":        []byte("resources:\n- x.yaml\n- x-api-key-secret.enc.yaml\n"),
+				"platform/model-manager/x.yaml":                    []byte("kind: ModelConfig\n"),
+				"platform/model-manager/x-api-key-secret.enc.yaml": []byte("kind: Secret\n"),
+			},
+			req:  Request{Namespace: "kagent", Write: []*unstructured.Unstructured{modelConfig("x"), obj("v1", "Secret", "kagent", "x-api-key", nil, nil)}, Verb: "wire", Subject: "x"},
+			verb: "patch",
+		},
+		{
+			name: "a placeholder Secret git never held",
+			files: map[string][]byte{
+				"platform/kustomization.yaml":               []byte("resources:\n- model-manager\n"),
+				"platform/model-manager/kustomization.yaml": []byte("resources:\n- x.yaml\n"),
+				"platform/model-manager/x.yaml":             []byte("kind: ModelConfig\n"),
+			},
+			req:  Request{Namespace: "kagent", Remove: []*unstructured.Unstructured{modelConfig("x"), obj("v1", "Secret", "kagent", "x-api-key", nil, nil)}, Verb: "unwire", Subject: "x"},
+			verb: "delete",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := forgetest.NewRemote()
+			fake.AddBranch(repo, "main", tc.files)
+			dyn := cluster()
+			refuse(t, dyn, tc.verb, schema.GroupVersionResource{Version: "v1", Resource: "secrets"})
+			res, err := committer(dyn, fake).Commit(asPerson(), tc.req)
+			require.NoError(t, err)
+			assert.NotEmpty(t, res.PullRequest)
+		})
+	}
 }

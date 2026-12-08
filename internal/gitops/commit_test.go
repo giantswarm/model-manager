@@ -9,8 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/giantswarm/model-manager/internal/gitops/gitopstest"
-
 	"github.com/giantswarm/gitops-commit/forge"
 	"github.com/giantswarm/gitops-commit/forge/forgetest"
 	"github.com/stretchr/testify/assert"
@@ -26,6 +24,7 @@ import (
 	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/giantswarm/model-manager/internal/backend"
+	"github.com/giantswarm/model-manager/internal/gitops/gitopstest"
 )
 
 var repo = forge.Repository{Owner: "giantswarm", Name: "lab-gitops"}

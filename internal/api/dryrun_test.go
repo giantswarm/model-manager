@@ -7,8 +7,6 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/giantswarm/model-manager/internal/gitops/gitopstest"
-
 	"github.com/giantswarm/gitops-commit/forge/forgetest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -19,6 +17,7 @@ import (
 	"github.com/giantswarm/model-manager/internal/backend"
 	"github.com/giantswarm/model-manager/internal/buildinfo"
 	"github.com/giantswarm/model-manager/internal/gitops"
+	"github.com/giantswarm/model-manager/internal/gitops/gitopstest"
 	"github.com/giantswarm/model-manager/internal/jobs"
 	"github.com/giantswarm/model-manager/internal/service"
 )

@@ -1096,12 +1096,14 @@ structured content, REST `error.pullRequests`); a new call finds it again.
 Before it opens a pull request, and on a dry run, commit mode asks each
 cluster a part lands on whether it accepts that part from the caller: a
 server-side dry run (`dryRun=All`) with the caller's Kubernetes identity,
-through gitops-commit's `dryrun.Checker`. Every object written is applied,
-and every object removed is deleted where its Kustomization prunes. Flux
-applies the merge with its own identity, so the check keeps it from doing for
-the caller what Kubernetes would refuse them. A refusal is `forbidden`, names
-each refused object, and opens no pull request. A remote target's serving
-part is checked on the target with the caller's client there.
+through gitops-commit's `dryrun.Checker`. Every object whose file the pull
+request adds or updates is applied, and every object whose file it removes is
+deleted where its Kustomization prunes; a file it leaves unchanged is not
+checked. Flux applies the merge with its own identity, so the check keeps it
+from doing for the caller what Kubernetes would refuse them. A refusal is
+`forbidden`, names each refused object, and opens no pull request. A remote
+target's serving part is checked on the target with the caller's client
+there.
 
 Commit mode needs the person's GitHub authority, offered with the chart's
 `github.enabled`. With `github.tokenExchange`, the MCPServer forwards the

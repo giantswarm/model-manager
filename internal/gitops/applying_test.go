@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/giantswarm/model-manager/internal/gitops/gitopstest"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -18,6 +16,7 @@ import (
 	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/giantswarm/model-manager/internal/backend"
+	"github.com/giantswarm/model-manager/internal/gitops/gitopstest"
 )
 
 // servingObject is an LLMInferenceService the Kustomization

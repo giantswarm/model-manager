@@ -34,8 +34,8 @@ import (
 // layout: its own kustomization.yaml, the parent's entry).
 const Directory = "model-manager"
 
-// fieldManager is the field manager of model-manager's live writes, which the
-// dry run as the caller applies with.
+// fieldManager is the field manager of the dry run's server-side apply; it
+// is the one model-manager's live writes use (kserve.ManagedByValue).
 const fieldManager = "model-manager"
 
 // The Flux objects commit mode follows to the repository that owns a
@@ -111,9 +111,9 @@ type Committer struct {
 
 // NewCommitter builds a Committer; dyn and disc are the Kubernetes clients of
 // the call on model-manager's own cluster (the caller's own under downstream
-// OAuth): dyn reads the Flux objects, and both check each part as the caller
-// before the pull request. It commits once WithGitHubUser says how to fetch
-// the person's user access token.
+// OAuth): dyn reads the Flux objects, and both dry-run each part that lands
+// there as the caller before the pull request. It commits once WithGitHubUser
+// says how to fetch the person's user access token.
 func NewCommitter(remote RemoteFor, dyn func(ctx context.Context) (dynamic.Interface, error), disc func(ctx context.Context) (discovery.DiscoveryInterface, error)) *Committer {
 	return &Committer{remote: remote, dyn: dyn, discovery: disc}
 }
@@ -366,7 +366,7 @@ func (c *Committer) Commit(ctx context.Context, req Request) (*Result, error) {
 	var changes []forge.Change
 	for _, p := range plans {
 		if p.plan != nil && p.plan.Changed() {
-			if err := c.checkAsCaller(ctx, p); err != nil {
+			if err := c.dryRunAsCaller(ctx, p); err != nil {
 				return nil, err
 			}
 			changes = append(changes, p.plan.Change())
@@ -397,15 +397,18 @@ func (c *Committer) Commit(ctx context.Context, req Request) (*Result, error) {
 	return out, nil
 }
 
-// checkAsCaller asks the cluster p's part lands on whether it accepts the
-// part from the caller (gitops-commit's dryrun.Checker, DryRunAll, the call's
-// clients): every object written is server-side applied, and every object
-// removed deleted where the Kustomization prunes, so RBAC and admission
-// decide as for the same writes in mode apply. Flux applies the merge with
-// its own identity; the check keeps it from doing for the caller what
-// Kubernetes would refuse them. A refusal is backend.ErrForbidden naming each
-// refused object.
-func (c *Committer) checkAsCaller(ctx context.Context, p planned) error {
+// dryRunAsCaller asks the cluster p's part lands on whether it accepts, from
+// the caller, what the merge changes there (gitops-commit's dryrun.Checker,
+// dryRun=All, the call's clients): every object whose file the pull request
+// adds or updates is server-side applied, and every object whose file it
+// removes is deleted where the Kustomization prunes, so RBAC and admission
+// decide as for the same writes in mode apply. A file the plan leaves
+// unchanged, or a removal of a file the base does not carry, changes nothing
+// on the cluster and is not checked. Flux applies the merge with its own
+// identity; the check keeps it from doing for the caller what Kubernetes
+// would refuse them. A refusal is backend.ErrForbidden naming each refused
+// object.
+func (c *Committer) dryRunAsCaller(ctx context.Context, p planned) error {
 	dynFor, discFor := c.dyn, c.discovery
 	if p.part.Cluster != nil {
 		dynFor, discFor = p.part.Cluster.Dynamic, p.part.Cluster.Discovery
@@ -421,7 +424,22 @@ func (c *Committer) checkAsCaller(ctx context.Context, p planned) error {
 	if err != nil {
 		return err
 	}
-	change := manifest.Change{Apply: p.part.Write, Remove: p.part.Remove, Prune: p.loc.prune}
+	actions := make(map[string]layout.Action, len(p.plan.Files))
+	for _, f := range p.plan.Files {
+		actions[f.Path] = f.Action
+	}
+	dir := p.loc.directory()
+	change := manifest.Change{Prune: p.loc.prune}
+	for _, obj := range p.part.Write {
+		if a := actions[fileOf(dir, obj)]; a == layout.Add || a == layout.Update {
+			change.Apply = append(change.Apply, obj)
+		}
+	}
+	for _, obj := range p.part.Remove {
+		if actions[fileOf(dir, obj)] == layout.Remove {
+			change.Remove = append(change.Remove, obj)
+		}
+	}
 	err = dryrun.NewChecker(dyn, disc, fieldManager).Check(ctx, change)
 	if errors.Is(err, dryrun.ErrRefused) {
 		return fmt.Errorf("%w: %v: commit mode opens the pull request only for a change the cluster accepts from you", backend.ErrForbidden, err)

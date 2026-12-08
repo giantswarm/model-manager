@@ -1173,8 +1173,8 @@ type Targeter interface {
 }
 
 // TargetClient is implemented by a backend on a remote target: its clients
-// of the target as the caller, which read a namespace's Flux provenance there
-// and check a commit-mode change there for commit mode.
+// of the target as the caller, with which commit mode reads a namespace's
+// Flux provenance there and dry-runs the change there as the caller.
 type TargetClient interface {
 	TargetDynamic(ctx context.Context) (dynamic.Interface, error)
 	TargetDiscovery(ctx context.Context) (discovery.DiscoveryInterface, error)
