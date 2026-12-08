@@ -941,7 +941,7 @@ With `--enable-oauth` model-manager is an OAuth 2.1 resource server
 MCP endpoint and the REST API: every call needs a bearer token the platform
 identity provider issued — Dex (`OAUTH_PROVIDER=dex`, the default) or Google
 (`OAUTH_PROVIDER=google`). mcp-oauth's `OAUTH_*` variables configure it
-(`oauthconfig.SettingsFromEnv`: `OAUTH_ISSUER`, `OAUTH_DEX_ISSUER_URL`,
+(mcp-oauth's `oauthconfig`: `OAUTH_ISSUER`, `OAUTH_DEX_ISSUER_URL`,
 `OAUTH_DEX_CLIENT_ID`, `OAUTH_DEX_CLIENT_SECRET_FILE`, `OAUTH_DEX_CA_FILE`,
 `OAUTH_TRUSTED_ISSUERS`, …); model-manager turns on client ID metadata
 documents unless `OAUTH_ENABLE_CLIENT_ID_METADATA_DOCUMENTS` says otherwise.

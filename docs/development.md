@@ -35,7 +35,7 @@ make helm-docs      # regenerate helm/model-manager/README.md
 - `internal/api` — REST handlers and MCP tools over the service.
 - `internal/server` — HTTP listener; with `--enable-oauth` the mcp-oauth
   resource server (Dex or Google) in front of REST and MCP. Its settings come
-  from the `OAUTH_*` variables (`oauthconfig.SettingsFromEnv`, read in `cmd`,
+  from the `OAUTH_*` variables (mcp-oauth's `oauthconfig`, read in `cmd`,
   which maps the deprecated flags onto them); provider, storage and cleanup
   construction belongs to `mcp-oauth/oauthconfig`. REST and
   MCP challenges advertise their own protected-resource metadata URLs.
