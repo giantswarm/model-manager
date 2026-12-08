@@ -37,89 +37,89 @@ One backend per name (default: the kind); kserve takes one per serving cluster, 
 
 ```json
 {
-  "type": "object",
+  "additionalProperties": false,
   "properties": {
-    "kind": {
-      "type": "string",
-      "description": "Backend kind: ollama|lmstudio|lemonade|kserve"
-    },
-    "name": {
-      "type": "string",
-      "description": "Backend name (default: the kind); kserve also takes kserve-\u003ccluster\u003e, one backend per serving cluster"
-    },
-    "endpoint": {
-      "type": "string",
-      "description": "Host backend base URL as reached by model-manager (ollama, lmstudio, lemonade)"
-    },
     "agentEndpoint": {
-      "type": "string",
-      "description": "Host backend base URL as reached by agent pods (default: endpoint)"
-    },
-    "source": {
-      "type": "string",
-      "description": "Who registers it: person (default) or cluster-manager"
-    },
-    "credentialsSecret": {
-      "type": "string",
-      "description": "kserve: Secret in the serving namespace holding the Hugging Face token (optional)"
-    },
-    "credentialsKey": {
-      "type": "string",
-      "description": "Key in that Secret (default token)"
-    },
-    "cluster": {
-      "type": "string",
-      "description": "kserve: target cluster name; local (default) is the cluster model-manager runs on"
-    },
-    "organization": {
-      "type": "string",
-      "description": "kserve: target organization, naming Secret org-\u003corganization\u003e/\u003ccluster\u003e-kubeconfig (none: no commit target; Flux-labelled objects not unloaded live)"
+      "description": "Host backend base URL as reached by agent pods (default: endpoint)",
+      "type": "string"
     },
     "apiServer": {
-      "type": "string",
-      "description": "kserve: the target apiserver URL (required unless cluster is local)"
+      "description": "kserve: the target apiserver URL (required unless cluster is local)",
+      "type": "string"
     },
     "caBundle": {
-      "type": "string",
-      "description": "kserve: the target apiserver's CA bundle, PEM (required unless cluster is local)"
+      "description": "kserve: the target apiserver's CA bundle, PEM (required unless cluster is local)",
+      "type": "string"
     },
-    "servingNamespace": {
-      "type": "string",
-      "description": "kserve: the serving namespace on the target (required)"
+    "cluster": {
+      "description": "kserve: target cluster name; local (default) is the cluster model-manager runs on",
+      "type": "string"
     },
-    "discoveryNamespace": {
-      "type": "string",
-      "description": "kserve: namespace of the model-serving discovery ConfigMap (default: the serving namespace)"
+    "credentialsKey": {
+      "description": "Key in that Secret (default token)",
+      "type": "string"
+    },
+    "credentialsSecret": {
+      "description": "kserve: Secret in the serving namespace holding the Hugging Face token (optional)",
+      "type": "string"
     },
     "discoveryName": {
-      "type": "string",
-      "description": "kserve: name of the discovery ConfigMap (default agent-platform-model-serving)"
+      "description": "kserve: name of the discovery ConfigMap (default agent-platform-model-serving)",
+      "type": "string"
     },
-    "gpuPoolTaint": {
-      "type": "string",
-      "description": "kserve: the GPU pool's taint, key[=value][:effect] (nvidia.com/gpu:NoSchedule); replaces the discovery ConfigMap's gpuPool.taint"
-    },
-    "gpuPoolNodeSelector": {
-      "type": "string",
-      "description": "kserve: the GPU pool's node labels, key=value[,key=value] (giantswarm.io/machine-pool=\u003ccluster\u003e-\u003cpool\u003e); replaces the discovery's gpuPool.nodeSelector"
+    "discoveryNamespace": {
+      "description": "kserve: namespace of the model-serving discovery ConfigMap (default: the serving namespace)",
+      "type": "string"
     },
     "dryRun": {
-      "type": "boolean",
-      "description": "Render the document and the ConfigMap without writing (default false)"
+      "description": "Render the document and the ConfigMap without writing (default false)",
+      "type": "boolean"
+    },
+    "endpoint": {
+      "description": "Host backend base URL as reached by model-manager (ollama, lmstudio, lemonade)",
+      "type": "string"
+    },
+    "gpuPoolNodeSelector": {
+      "description": "kserve: the GPU pool's node labels, key=value[,key=value] (giantswarm.io/machine-pool=<cluster>-<pool>); replaces the discovery's gpuPool.nodeSelector",
+      "type": "string"
+    },
+    "gpuPoolTaint": {
+      "description": "kserve: the GPU pool's taint, key[=value][:effect] (nvidia.com/gpu:NoSchedule); replaces the discovery ConfigMap's gpuPool.taint",
+      "type": "string"
+    },
+    "kind": {
+      "description": "Backend kind: ollama|lmstudio|lemonade|kserve",
+      "type": "string"
     },
     "mode": {
-      "type": "string",
       "description": "apply (default): write the ConfigMap as you. commit is not available yet",
       "enum": [
         "apply",
         "commit"
-      ]
+      ],
+      "type": "string"
+    },
+    "name": {
+      "description": "Backend name (default: the kind); kserve also takes kserve-<cluster>, one backend per serving cluster",
+      "type": "string"
+    },
+    "organization": {
+      "description": "kserve: target organization, naming Secret org-<organization>/<cluster>-kubeconfig (none: no commit target; Flux-labelled objects not unloaded live)",
+      "type": "string"
+    },
+    "servingNamespace": {
+      "description": "kserve: the serving namespace on the target (required)",
+      "type": "string"
+    },
+    "source": {
+      "description": "Who registers it: person (default) or cluster-manager",
+      "type": "string"
     }
   },
   "required": [
     "kind"
   ],
-  "additionalProperties": false
+  "type": "object"
 }
 ```
 
@@ -133,21 +133,21 @@ KServe cancellation stops this task's tracking and follow-up wiring. Stop shared
 
 ```json
 {
-  "type": "object",
+  "additionalProperties": false,
   "properties": {
-    "id": {
-      "type": "string",
-      "description": "Job id"
-    },
     "dryRun": {
-      "type": "boolean",
-      "description": "Write nothing; return the plan: the job it would cancel"
+      "description": "Write nothing; return the plan: the job it would cancel",
+      "type": "boolean"
+    },
+    "id": {
+      "description": "Job id",
+      "type": "string"
     }
   },
   "required": [
     "id"
   ],
-  "additionalProperties": false
+  "type": "object"
 }
 ```
 
@@ -161,44 +161,44 @@ Sizes hub weights (OCI presets from the image), adds serving overhead and vLLM's
 
 ```json
 {
-  "type": "object",
+  "additionalProperties": false,
   "properties": {
-    "model": {
-      "type": "string",
-      "description": "Hugging Face repository owner/name (required unless preset is given)"
-    },
     "backend": {
-      "type": "string",
-      "description": "Backend to check on; required when several backends offer fit checks, as list_backends names it; optional with one backend"
+      "description": "Backend to check on; required when several backends offer fit checks, as list_backends names it; optional with one backend",
+      "type": "string"
     },
-    "preset": {
-      "type": "string",
-      "description": "Serving preset (overhead, model id)"
+    "model": {
+      "description": "Hugging Face repository owner/name (required unless preset is given)",
+      "type": "string"
     },
     "node": {
-      "type": "string",
-      "description": "Node to check against; default: the best eligible node"
+      "description": "Node to check against; default: the best eligible node",
+      "type": "string"
+    },
+    "nodes": {
+      "description": "kserve: split, the nodes to split across (default: the first fast link hosting the model); copies, one copy on each, fitting when every copy does",
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
     },
     "placement": {
-      "type": "string",
       "description": "kserve: copies (default; each holds the whole model) or split across one fast link's nodes (each its share); the answer recommends one",
       "enum": [
         "copies",
         "split"
-      ]
-    },
-    "nodes": {
-      "type": [
-        "null",
-        "array"
       ],
-      "items": {
-        "type": "string"
-      },
-      "description": "kserve: split, the nodes to split across (default: the first fast link hosting the model); copies, one copy on each, fitting when every copy does"
+      "type": "string"
+    },
+    "preset": {
+      "description": "Serving preset (overhead, model id)",
+      "type": "string"
     }
   },
-  "additionalProperties": false
+  "type": "object"
 }
 ```
 
@@ -212,37 +212,38 @@ lmstudio answers unsupported (LM Studio removes models only with `lms rm` on the
 
 ```json
 {
-  "type": "object",
+  "additionalProperties": false,
   "properties": {
-    "model": {
-      "type": "string",
-      "description": "Model reference"
-    },
     "backend": {
-      "type": "string",
-      "description": "Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend"
-    },
-    "unwire": {
-      "type": "boolean",
-      "description": "Also remove the ModelConfig (default true)"
+      "description": "Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend",
+      "type": "string"
     },
     "dryRun": {
-      "type": "boolean",
-      "description": "Write nothing; return the plan: whether the model is loaded and the ModelConfig the delete would unwire, or the backend's refusal"
+      "description": "Write nothing; return the plan: whether the model is loaded and the ModelConfig the delete would unwire, or the backend's refusal",
+      "type": "boolean"
     },
     "mode": {
-      "type": "string",
       "description": "apply only: mode commit answers unsupported, naming what to do instead",
       "enum": [
         "apply",
         "commit"
-      ]
+      ],
+      "type": "string"
+    },
+    "model": {
+      "description": "Model reference",
+      "type": "string"
+    },
+    "unwire": {
+      "default": true,
+      "description": "Also remove the ModelConfig (default true)",
+      "type": "boolean"
     }
   },
   "required": [
     "model"
   ],
-  "additionalProperties": false
+  "type": "object"
 }
 ```
 
@@ -256,14 +257,14 @@ Clients must honor the capability flags.
 
 ```json
 {
-  "type": "object",
+  "additionalProperties": false,
   "properties": {
     "backend": {
-      "type": "string",
-      "description": "Backend to describe, as list_backends names it; optional with one backend"
+      "description": "Backend to describe, as list_backends names it; optional with one backend",
+      "type": "string"
     }
   },
-  "additionalProperties": false
+  "type": "object"
 }
 ```
 
@@ -275,8 +276,8 @@ Report this server's build, its tool names, the configured backends and, with ag
 
 ```json
 {
-  "type": "object",
-  "additionalProperties": false
+  "additionalProperties": false,
+  "type": "object"
 }
 ```
 
@@ -290,17 +291,17 @@ Other callers' task IDs return not_found; Kubernetes resource access is checked 
 
 ```json
 {
-  "type": "object",
+  "additionalProperties": false,
   "properties": {
     "id": {
-      "type": "string",
-      "description": "Job id from pull_model"
+      "description": "Job id from pull_model",
+      "type": "string"
     }
   },
   "required": [
     "id"
   ],
-  "additionalProperties": false
+  "type": "object"
 }
 ```
 
@@ -314,21 +315,21 @@ KServe inventory may write Jobs and indexes.
 
 ```json
 {
-  "type": "object",
+  "additionalProperties": false,
   "properties": {
-    "model": {
-      "type": "string",
-      "description": "Model reference, e.g. smollm2:135m or hf.co/org/repo:Q4_K_M"
-    },
     "backend": {
-      "type": "string",
-      "description": "Backend holding the model; else resolved across backends (conflict when several hold it), as list_backends names it; optional with one backend"
+      "description": "Backend holding the model; else resolved across backends (conflict when several hold it), as list_backends names it; optional with one backend",
+      "type": "string"
+    },
+    "model": {
+      "description": "Model reference, e.g. smollm2:135m or hf.co/org/repo:Q4_K_M",
+      "type": "string"
     }
   },
   "required": [
     "model"
   ],
-  "additionalProperties": false
+  "type": "object"
 }
 ```
 
@@ -342,8 +343,8 @@ Call it first: most tools take an optional backend. An empty list comes with bac
 
 ```json
 {
-  "type": "object",
-  "additionalProperties": false
+  "additionalProperties": false,
+  "type": "object"
 }
 ```
 
@@ -357,14 +358,14 @@ Tasks are bound to the validated user, client and actor. Kubernetes tasks requir
 
 ```json
 {
-  "type": "object",
+  "additionalProperties": false,
   "properties": {
     "backend": {
-      "type": "string",
-      "description": "Backend to list jobs of, as list_backends names it; optional with one backend"
+      "description": "Backend to list jobs of, as list_backends names it; optional with one backend",
+      "type": "string"
     }
   },
-  "additionalProperties": false
+  "type": "object"
 }
 ```
 
@@ -378,14 +379,14 @@ On kserve, a managed served model without a ModelConfig is wired as you (wiring.
 
 ```json
 {
-  "type": "object",
+  "additionalProperties": false,
   "properties": {
     "backend": {
-      "type": "string",
-      "description": "Backend to list, as list_backends names it; optional with one backend"
+      "description": "Backend to list, as list_backends names it; optional with one backend",
+      "type": "string"
     }
   },
-  "additionalProperties": false
+  "type": "object"
 }
 ```
 
@@ -399,14 +400,14 @@ Without backend every backend is listed; one that fails to answer is reported un
 
 ```json
 {
-  "type": "object",
+  "additionalProperties": false,
   "properties": {
     "backend": {
-      "type": "string",
-      "description": "Backend to list, as list_backends names it; optional with one backend"
+      "description": "Backend to list, as list_backends names it; optional with one backend",
+      "type": "string"
     }
   },
-  "additionalProperties": false
+  "type": "object"
 }
 ```
 
@@ -420,14 +421,14 @@ kserve: accelerator nodes only; eligible and eligibilityReason say whether a mod
 
 ```json
 {
-  "type": "object",
+  "additionalProperties": false,
   "properties": {
     "backend": {
-      "type": "string",
-      "description": "Backend to list nodes of, as list_backends names it; optional with one backend"
+      "description": "Backend to list nodes of, as list_backends names it; optional with one backend",
+      "type": "string"
     }
   },
-  "additionalProperties": false
+  "type": "object"
 }
 ```
 
@@ -441,14 +442,14 @@ A preset states no API interfaces; list_loaded_models reads them from the runnin
 
 ```json
 {
-  "type": "object",
+  "additionalProperties": false,
   "properties": {
     "backend": {
-      "type": "string",
-      "description": "Backend to list presets of, as list_backends names it; optional with one backend"
+      "description": "Backend to list presets of, as list_backends names it; optional with one backend",
+      "type": "string"
     }
   },
-  "additionalProperties": false
+  "type": "object"
 }
 ```
 
@@ -462,76 +463,76 @@ kserve: refused with unavailable, nothing created, without the llm-d control pla
 
 ```json
 {
-  "type": "object",
+  "additionalProperties": false,
   "properties": {
-    "model": {
-      "type": "string",
-      "description": "Model reference (required unless preset is given)"
-    },
     "backend": {
-      "type": "string",
-      "description": "Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend"
+      "description": "Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend",
+      "type": "string"
     },
-    "keepAlive": {
-      "type": "string",
-      "description": "Keep the model loaded this long after the last request: ollama a duration (10m) or -1 forever; lemonade only -1 (pins it); lmstudio ignores it"
-    },
-    "preset": {
-      "type": "string",
-      "description": "kserve: serving preset to compose the LLMInferenceService from; default: the single preset serving the model"
-    },
-    "node": {
-      "type": "string",
-      "description": "kserve: pin the workload to this node"
-    },
-    "placement": {
-      "type": "string",
-      "description": "kserve: copies (default: one per node in nodes, else on node or the fit check's pick) or split: one model across one fast link's nodes",
-      "enum": [
-        "copies",
-        "split"
-      ]
-    },
-    "nodes": {
-      "type": [
-        "null",
-        "array"
-      ],
-      "items": {
-        "type": "string"
-      },
-      "description": "kserve: split, the nodes in rank order, the first serving the API (default: the first fast link hosting the model); copies, one copy on each"
-    },
-    "tracing": {
-      "type": "boolean",
-      "description": "kserve: export the served model's traces under the caller's trace (default false: costs throughput); switching on a served preset answers conflict"
+    "branch": {
+      "description": "mode commit: the base branch of repository",
+      "type": "string"
     },
     "dryRun": {
-      "type": "boolean",
-      "description": "Write nothing; return the plan: the fit verdict, the serving object it would create or where it serves already, and the ModelConfig it would wire"
+      "description": "Write nothing; return the plan: the fit verdict, the serving object it would create or where it serves already, and the ModelConfig it would wire",
+      "type": "boolean"
+    },
+    "keepAlive": {
+      "description": "Keep the model loaded this long after the last request: ollama a duration (10m) or -1 forever; lemonade only -1 (pins it); lmstudio ignores it",
+      "type": "string"
     },
     "mode": {
-      "type": "string",
       "description": "apply (default): write live as you (gitops_owned where Flux applies it from git). commit: open a pull request as you in its GitOps repository",
       "enum": [
         "apply",
         "commit"
+      ],
+      "type": "string"
+    },
+    "model": {
+      "description": "Model reference (required unless preset is given)",
+      "type": "string"
+    },
+    "node": {
+      "description": "kserve: pin the workload to this node",
+      "type": "string"
+    },
+    "nodes": {
+      "description": "kserve: split, the nodes in rank order, the first serving the API (default: the first fast link hosting the model); copies, one copy on each",
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
       ]
     },
-    "repository": {
-      "type": "string",
-      "description": "mode commit: owner/name where Flux provenance gives none; else it, branch and path must name the target found (remote kserve: serving object only)"
-    },
-    "branch": {
-      "type": "string",
-      "description": "mode commit: the base branch of repository"
-    },
     "path": {
-      "type": "string",
-      "description": "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under \u003cpath\u003e/model-manager/"
+      "description": "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under <path>/model-manager/",
+      "type": "string"
+    },
+    "placement": {
+      "description": "kserve: copies (default: one per node in nodes, else on node or the fit check's pick) or split: one model across one fast link's nodes",
+      "enum": [
+        "copies",
+        "split"
+      ],
+      "type": "string"
+    },
+    "preset": {
+      "description": "kserve: serving preset to compose the LLMInferenceService from; default: the single preset serving the model",
+      "type": "string"
+    },
+    "repository": {
+      "description": "mode commit: owner/name where Flux provenance gives none; else it, branch and path must name the target found (remote kserve: serving object only)",
+      "type": "string"
+    },
+    "tracing": {
+      "description": "kserve: export the served model's traces under the caller's trace (default false: costs throughput); switching on a served preset answers conflict",
+      "type": "boolean"
     }
   },
-  "additionalProperties": false
+  "type": "object"
 }
 ```
 
@@ -545,48 +546,45 @@ The reference is an Ollama tag or hf.co/… GGUF (ollama), a Lemonade catalog na
 
 ```json
 {
-  "type": "object",
+  "additionalProperties": false,
   "properties": {
-    "model": {
-      "type": "string",
-      "description": "Model reference to pull"
-    },
     "backend": {
-      "type": "string",
-      "description": "Backend to pull on; default: the first configured, as list_backends names it; optional with one backend"
-    },
-    "wire": {
-      "type": [
-        "null",
-        "boolean"
-      ],
-      "description": "Create a kagent ModelConfig when the pull completes (ollama, lemonade, lmstudio; default: the server's autoWire setting)"
-    },
-    "preset": {
-      "type": "string",
-      "description": "kserve: the serving preset the download is for, whose serving object mounts the cache; default: the one preset serving the model"
-    },
-    "node": {
-      "type": "string",
-      "description": "kserve: node whose cache receives the download; default: the cache node or the node with the largest budget"
+      "description": "Backend to pull on; default: the first configured, as list_backends names it; optional with one backend",
+      "type": "string"
     },
     "dryRun": {
-      "type": "boolean",
-      "description": "Write nothing; return the plan: whether the model is there, on kserve the fit verdict and target node, and the ModelConfig it would wire"
+      "description": "Write nothing; return the plan: whether the model is there, on kserve the fit verdict and target node, and the ModelConfig it would wire",
+      "type": "boolean"
     },
     "mode": {
-      "type": "string",
       "description": "apply only: mode commit answers unsupported, naming what to do instead",
       "enum": [
         "apply",
         "commit"
-      ]
+      ],
+      "type": "string"
+    },
+    "model": {
+      "description": "Model reference to pull",
+      "type": "string"
+    },
+    "node": {
+      "description": "kserve: node whose cache receives the download; default: the cache node or the node with the largest budget",
+      "type": "string"
+    },
+    "preset": {
+      "description": "kserve: the serving preset the download is for, whose serving object mounts the cache; default: the one preset serving the model",
+      "type": "string"
+    },
+    "wire": {
+      "description": "Create a kagent ModelConfig when the pull completes (ollama, lemonade, lmstudio; default: the server's autoWire setting)",
+      "type": "boolean"
     }
   },
   "required": [
     "model"
   ],
-  "additionalProperties": false
+  "type": "object"
 }
 ```
 
@@ -600,30 +598,30 @@ Refused with conflict, nothing removed, while a ModelConfig of the backend no mo
 
 ```json
 {
-  "type": "object",
+  "additionalProperties": false,
   "properties": {
-    "name": {
-      "type": "string",
-      "description": "Backend name as list_backends shows it (kserve, kserve-\u003ccluster\u003e, ollama, ...); required unless kind is given"
+    "dryRun": {
+      "description": "Report the ConfigMap and ModelConfigs that would be removed (default false)",
+      "type": "boolean"
     },
     "kind": {
-      "type": "string",
-      "description": "Backend kind, the name of a backend registered under its kind (ollama|lmstudio|lemonade|kserve)"
-    },
-    "dryRun": {
-      "type": "boolean",
-      "description": "Report the ConfigMap and ModelConfigs that would be removed (default false)"
+      "description": "Backend kind, the name of a backend registered under its kind (ollama|lmstudio|lemonade|kserve)",
+      "type": "string"
     },
     "mode": {
-      "type": "string",
       "description": "apply (default): delete as you. commit is not available yet",
       "enum": [
         "apply",
         "commit"
-      ]
+      ],
+      "type": "string"
+    },
+    "name": {
+      "description": "Backend name as list_backends shows it (kserve, kserve-<cluster>, ollama, ...); required unless kind is given",
+      "type": "string"
     }
   },
-  "additionalProperties": false
+  "type": "object"
 }
 ```
 
@@ -637,25 +635,26 @@ Run check_fit before pulling.
 
 ```json
 {
-  "type": "object",
+  "additionalProperties": false,
   "properties": {
-    "query": {
-      "type": "string",
-      "description": "Search text"
-    },
     "backend": {
-      "type": "string",
-      "description": "Backend whose hub to search, as list_backends names it; optional with one backend"
+      "description": "Backend whose hub to search, as list_backends names it; optional with one backend",
+      "type": "string"
     },
     "limit": {
-      "type": "integer",
-      "description": "Maximum results (default 20, max 50)"
+      "description": "Maximum results (default 20, max 50)",
+      "format": "int64",
+      "type": "integer"
+    },
+    "query": {
+      "description": "Search text",
+      "type": "string"
     }
   },
   "required": [
     "query"
   ],
-  "additionalProperties": false
+  "type": "object"
 }
 ```
 
@@ -669,37 +668,37 @@ Every task observing the download fails with download stopped; cancel_job only d
 
 ```json
 {
-  "type": "object",
+  "additionalProperties": false,
   "properties": {
-    "model": {
-      "type": "string",
-      "description": "Repository (owner/name[:revision]) or preset name, as pull_model took it"
-    },
     "backend": {
-      "type": "string",
-      "description": "Backend running the download, as list_backends names it; optional with one backend"
-    },
-    "preset": {
-      "type": "string",
-      "description": "Only the download for this preset"
-    },
-    "node": {
-      "type": "string",
-      "description": "Only the download to this node's cache; required when the model downloads to several"
-    },
-    "uid": {
-      "type": "string",
-      "description": "Stop only the download Job with this uid (a job's object.uid)"
+      "description": "Backend running the download, as list_backends names it; optional with one backend",
+      "type": "string"
     },
     "dryRun": {
-      "type": "boolean",
-      "description": "Write nothing; return the plan: the download Job it would delete, with the cluster checking your delete permission"
+      "description": "Write nothing; return the plan: the download Job it would delete, with the cluster checking your delete permission",
+      "type": "boolean"
+    },
+    "model": {
+      "description": "Repository (owner/name[:revision]) or preset name, as pull_model took it",
+      "type": "string"
+    },
+    "node": {
+      "description": "Only the download to this node's cache; required when the model downloads to several",
+      "type": "string"
+    },
+    "preset": {
+      "description": "Only the download for this preset",
+      "type": "string"
+    },
+    "uid": {
+      "description": "Stop only the download Job with this uid (a job's object.uid)",
+      "type": "string"
     }
   },
   "required": [
     "model"
   ],
-  "additionalProperties": false
+  "type": "object"
 }
 ```
 
@@ -713,45 +712,45 @@ On kserve only a ModelConfig this model-manager created is unwired; any other is
 
 ```json
 {
-  "type": "object",
+  "additionalProperties": false,
   "properties": {
-    "model": {
-      "type": "string",
-      "description": "Model reference"
-    },
     "backend": {
-      "type": "string",
-      "description": "Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend"
+      "description": "Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend",
+      "type": "string"
+    },
+    "branch": {
+      "description": "mode commit: the base branch of repository",
+      "type": "string"
     },
     "dryRun": {
-      "type": "boolean",
-      "description": "Write nothing; return the plan: on kserve the serving objects it would delete and the ModelConfig to unwire, elsewhere whether it is loaded"
+      "description": "Write nothing; return the plan: on kserve the serving objects it would delete and the ModelConfig to unwire, elsewhere whether it is loaded",
+      "type": "boolean"
     },
     "mode": {
-      "type": "string",
       "description": "apply (default): write live as you (gitops_owned where Flux applies it from git). commit: open a pull request as you in its GitOps repository",
       "enum": [
         "apply",
         "commit"
-      ]
+      ],
+      "type": "string"
     },
-    "repository": {
-      "type": "string",
-      "description": "mode commit: owner/name where Flux provenance gives none; else it, branch and path must name the target found (remote kserve: serving object only)"
-    },
-    "branch": {
-      "type": "string",
-      "description": "mode commit: the base branch of repository"
+    "model": {
+      "description": "Model reference",
+      "type": "string"
     },
     "path": {
-      "type": "string",
-      "description": "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under \u003cpath\u003e/model-manager/"
+      "description": "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under <path>/model-manager/",
+      "type": "string"
+    },
+    "repository": {
+      "description": "mode commit: owner/name where Flux provenance gives none; else it, branch and path must name the target found (remote kserve: serving object only)",
+      "type": "string"
     }
   },
   "required": [
     "model"
   ],
-  "additionalProperties": false
+  "type": "object"
 }
 ```
 
@@ -765,45 +764,45 @@ Also removes a leftover without an instance label (written before model-manager 
 
 ```json
 {
-  "type": "object",
+  "additionalProperties": false,
   "properties": {
-    "model": {
-      "type": "string",
-      "description": "Model reference"
-    },
     "backend": {
-      "type": "string",
-      "description": "Backend the ModelConfig belongs to; else found among the wired ones (conflict when ambiguous), as list_backends names it; optional with one backend"
+      "description": "Backend the ModelConfig belongs to; else found among the wired ones (conflict when ambiguous), as list_backends names it; optional with one backend",
+      "type": "string"
+    },
+    "branch": {
+      "description": "mode commit: the base branch of repository",
+      "type": "string"
     },
     "dryRun": {
-      "type": "boolean",
-      "description": "Write nothing; return the plan: the ModelConfig and Secret it would delete and the Flux object applying the ModelConfig from git"
+      "description": "Write nothing; return the plan: the ModelConfig and Secret it would delete and the Flux object applying the ModelConfig from git",
+      "type": "boolean"
     },
     "mode": {
-      "type": "string",
       "description": "apply (default): write live as you (gitops_owned where Flux applies it from git). commit: open a pull request as you in its GitOps repository",
       "enum": [
         "apply",
         "commit"
-      ]
+      ],
+      "type": "string"
     },
-    "repository": {
-      "type": "string",
-      "description": "mode commit: owner/name where Flux provenance gives none; else it, branch and path must name the target found (remote kserve: serving object only)"
-    },
-    "branch": {
-      "type": "string",
-      "description": "mode commit: the base branch of repository"
+    "model": {
+      "description": "Model reference",
+      "type": "string"
     },
     "path": {
-      "type": "string",
-      "description": "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under \u003cpath\u003e/model-manager/"
+      "description": "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under <path>/model-manager/",
+      "type": "string"
+    },
+    "repository": {
+      "description": "mode commit: owner/name where Flux provenance gives none; else it, branch and path must name the target found (remote kserve: serving object only)",
+      "type": "string"
     }
   },
   "required": [
     "model"
   ],
-  "additionalProperties": false
+  "type": "object"
 }
 ```
 
@@ -817,56 +816,56 @@ The backend decides how the ModelConfig authenticates (a kserve model on the mod
 
 ```json
 {
-  "type": "object",
+  "additionalProperties": false,
   "properties": {
-    "model": {
-      "type": "string",
-      "description": "Model reference"
-    },
-    "backend": {
-      "type": "string",
-      "description": "Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend"
-    },
     "apiKeyPassthrough": {
-      "type": "boolean",
-      "description": "Forward the Bearer token of the agent's request as the API key, for an endpoint that admits the person's token (the models Gateway); no Secret"
+      "description": "Forward the Bearer token of the agent's request as the API key, for an endpoint that admits the person's token (the models Gateway); no Secret",
+      "type": "boolean"
     },
     "apiKeySecret": {
-      "type": "string",
-      "description": "Name of an existing Secret in the kagent namespace holding a static API key the endpoint checks; model-manager never creates or deletes it"
+      "description": "Name of an existing Secret in the kagent namespace holding a static API key the endpoint checks; model-manager never creates or deletes it",
+      "type": "string"
     },
     "apiKeySecretKey": {
-      "type": "string",
-      "description": "Key within apiKeySecret holding the API key (default OPENAI_API_KEY)"
+      "description": "Key within apiKeySecret holding the API key (default OPENAI_API_KEY)",
+      "type": "string"
+    },
+    "backend": {
+      "description": "Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend",
+      "type": "string"
+    },
+    "branch": {
+      "description": "mode commit: the base branch of repository",
+      "type": "string"
     },
     "dryRun": {
-      "type": "boolean",
-      "description": "Write nothing; return the plan: the manifests, the Flux object applying the ModelConfig from git, another owner's ModelConfig wiring it"
+      "description": "Write nothing; return the plan: the manifests, the Flux object applying the ModelConfig from git, another owner's ModelConfig wiring it",
+      "type": "boolean"
     },
     "mode": {
-      "type": "string",
       "description": "apply (default): write live as you (gitops_owned where Flux applies it from git). commit: open a pull request as you in its GitOps repository",
       "enum": [
         "apply",
         "commit"
-      ]
+      ],
+      "type": "string"
     },
-    "repository": {
-      "type": "string",
-      "description": "mode commit: owner/name where Flux provenance gives none; else it, branch and path must name the target found (remote kserve: serving object only)"
-    },
-    "branch": {
-      "type": "string",
-      "description": "mode commit: the base branch of repository"
+    "model": {
+      "description": "Model reference",
+      "type": "string"
     },
     "path": {
-      "type": "string",
-      "description": "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under \u003cpath\u003e/model-manager/"
+      "description": "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under <path>/model-manager/",
+      "type": "string"
+    },
+    "repository": {
+      "description": "mode commit: owner/name where Flux provenance gives none; else it, branch and path must name the target found (remote kserve: serving object only)",
+      "type": "string"
     }
   },
   "required": [
     "model"
   ],
-  "additionalProperties": false
+  "type": "object"
 }
 ```

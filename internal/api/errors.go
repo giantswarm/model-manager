@@ -213,7 +213,9 @@ func newProblem(ctx context.Context, err error) *problem {
 
 // There is one huma API per process: its own errors (a refused body or
 // parameter, a response it could not write) are problems too, so the
-// document and the answers name one error type.
+// document and the answers name one error type. A failed request is logged
+// where huma answers it (NewErrorWithContext); NewError also builds the
+// error schema of every operation huma registers, which is no failure.
 func init() {
 	huma.NewError = func(status int, message string, errs ...error) huma.StatusError {
 		return humaProblem(context.Background(), status, message, errs)
@@ -222,7 +224,11 @@ func init() {
 		if ctx == nil {
 			return huma.NewError(status, message, errs...)
 		}
-		return humaProblem(ctx.Context(), status, message, errs)
+		p := humaProblem(ctx.Context(), status, message, errs)
+		if p.Status >= http.StatusInternalServerError {
+			slog.ErrorContext(ctx.Context(), "request failed", "status", p.Status, "code", p.Code, "error", message)
+		}
+		return p
 	}
 }
 
@@ -241,11 +247,7 @@ func humaProblem(ctx context.Context, status int, message string, errs []error) 
 		}
 		refused.Errors = append(refused.Errors, &huma.ErrorDetail{Message: detail.Message, Location: detail.Location})
 	}
-	p := newProblem(ctx, refused)
-	if p.Status >= http.StatusInternalServerError {
-		slog.ErrorContext(ctx, "request failed", "status", p.Status, "code", p.Code, "error", refused.Detail)
-	}
-	return p
+	return newProblem(ctx, refused)
 }
 
 func (p *problem) Error() string { return p.Detail }

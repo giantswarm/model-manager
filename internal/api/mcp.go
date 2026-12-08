@@ -13,10 +13,8 @@ import (
 	"github.com/mark3labs/mcp-go/mcp"
 	mcpserver "github.com/mark3labs/mcp-go/server"
 
-	"github.com/giantswarm/model-manager/internal/backend"
 	"github.com/giantswarm/model-manager/internal/buildinfo"
 	"github.com/giantswarm/model-manager/internal/gitops"
-	"github.com/giantswarm/model-manager/internal/jobs"
 	"github.com/giantswarm/model-manager/internal/service"
 )
 
@@ -90,7 +88,6 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 	o := newOperations(svc, build, opts...)
 	s := mcpserver.NewMCPServer("model-manager", build.Version, append(tracingOptions(),
 		policymcpgo.New(o.policy),
-		mcpserver.WithInputSchemaValidation(),
 		mcpserver.WithOutputSchemaValidation(),
 		brandmcpgo.WithGiantSwarmIcon(),
 		mcpserver.WithToolCapabilities(false),
@@ -99,51 +96,37 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 	o.registerBackendTools(s)
 
 	addTool(s, mcp.NewTool(ToolGetInfo,
-		mcp.WithInputSchema[GetInfoInput](),
-		mcp.WithOutputSchema[Info](),
 		describe(ToolGetInfo),
 		readOnly(),
 		mcp.WithOpenWorldHintAnnotation(false),
 	), o.getInfo)
 
 	addTool(s, mcp.NewTool(ToolGetBackend,
-		mcp.WithInputSchema[GetBackendInput](),
-		mcp.WithOutputSchema[service.BackendResponse](),
 		describe(ToolGetBackend),
 		readOnly(),
 	), o.getBackend)
 
 	addTool(s, mcp.NewTool(ToolListBackends,
-		mcp.WithInputSchema[ListBackendsInput](),
-		mcp.WithOutputSchema[ListBackendsOutput](),
 		describe(ToolListBackends),
 		readOnly(),
 	), o.listBackends)
 
 	addTool(s, mcp.NewTool(ToolListModels,
-		mcp.WithInputSchema[ListModelsInput](),
-		mcp.WithOutputSchema[ListModelsOutput](),
 		describe(ToolListModels),
 		inventoryOperation(),
 	), o.listModels)
 
 	addTool(s, mcp.NewTool(ToolGetModel,
-		mcp.WithInputSchema[GetModelInput](),
-		mcp.WithOutputSchema[service.ModelView](),
 		describe(ToolGetModel),
 		inventoryOperation(),
 	), o.getModel)
 
 	addTool(s, mcp.NewTool(ToolListLoadedModels,
-		mcp.WithInputSchema[ListLoadedModelsInput](),
-		mcp.WithOutputSchema[ListLoadedModelsOutput](),
 		describe(ToolListLoadedModels),
 		inventoryOperation(),
 	), o.listLoadedModels)
 
 	addTool(s, mcp.NewTool(ToolPullModel,
-		mcp.WithInputSchema[PullModelInput](),
-		mcp.WithOutputSchema[PullModelOutput](),
 		describe(ToolPullModel),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(true),
@@ -152,8 +135,6 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 	), o.pullModel)
 
 	addTool(s, mcp.NewTool(ToolLoadModel,
-		mcp.WithInputSchema[LoadModelInput](),
-		mcp.WithOutputSchema[LoadModelOutput](),
 		describe(ToolLoadModel),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(true),
@@ -162,36 +143,26 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 	), o.loadModel)
 
 	addTool(s, mcp.NewTool(ToolListPresets,
-		mcp.WithInputSchema[ListPresetsInput](),
-		mcp.WithOutputSchema[ListPresetsOutput](),
 		describe(ToolListPresets),
 		readOnly(),
 	), o.listPresets)
 
 	addTool(s, mcp.NewTool(ToolSearchModels,
-		mcp.WithInputSchema[SearchModelsInput](),
-		mcp.WithOutputSchema[SearchModelsOutput](),
 		describe(ToolSearchModels),
 		readOnly(),
 	), o.searchModels)
 
 	addTool(s, mcp.NewTool(ToolCheckFit,
-		mcp.WithInputSchema[CheckFitInput](),
-		mcp.WithOutputSchema[backend.FitResult](),
 		describe(ToolCheckFit),
 		inventoryOperation(),
 	), o.checkFit)
 
 	addTool(s, mcp.NewTool(ToolListNodes,
-		mcp.WithInputSchema[ListNodesInput](),
-		mcp.WithOutputSchema[ListNodesOutput](),
 		describe(ToolListNodes),
 		inventoryOperation(),
 	), o.listNodes)
 
 	addTool(s, mcp.NewTool(ToolUnloadModel,
-		mcp.WithInputSchema[UnloadModelInput](),
-		mcp.WithOutputSchema[UnloadModelOutput](),
 		describe(ToolUnloadModel),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(true),
@@ -200,8 +171,6 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 	), o.unloadModel)
 
 	addTool(s, mcp.NewTool(ToolDeleteModel,
-		mcp.WithInputSchema[DeleteModelInput](),
-		mcp.WithOutputSchema[DeleteModelOutput](),
 		describe(ToolDeleteModel),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(true),
@@ -210,8 +179,6 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 	), o.deleteModel)
 
 	addTool(s, mcp.NewTool(ToolWireModel,
-		mcp.WithInputSchema[WireModelInput](),
-		mcp.WithOutputSchema[WireModelOutput](),
 		describe(ToolWireModel),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(true),
@@ -220,8 +187,6 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 	), o.wireModel)
 
 	addTool(s, mcp.NewTool(ToolUnwireModel,
-		mcp.WithInputSchema[UnwireModelInput](),
-		mcp.WithOutputSchema[UnwireModelOutput](),
 		describe(ToolUnwireModel),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(true),
@@ -230,22 +195,16 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 	), o.unwireModel)
 
 	addTool(s, mcp.NewTool(ToolListJobs,
-		mcp.WithInputSchema[ListJobsInput](),
-		mcp.WithOutputSchema[ListJobsOutput](),
 		describe(ToolListJobs),
 		readOnly(),
 	), o.listJobs)
 
 	addTool(s, mcp.NewTool(ToolGetJob,
-		mcp.WithInputSchema[GetJobInput](),
-		mcp.WithOutputSchema[jobs.Job](),
 		describe(ToolGetJob),
 		readOnly(),
 	), o.getJob)
 
 	addTool(s, mcp.NewTool(ToolCancelJob,
-		mcp.WithInputSchema[CancelJobInput](),
-		mcp.WithOutputSchema[CancelJobOutput](),
 		describe(ToolCancelJob),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(true),
@@ -254,8 +213,6 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 	), o.cancelJob)
 
 	addTool(s, mcp.NewTool(ToolStopDownload,
-		mcp.WithInputSchema[StopDownloadInput](),
-		mcp.WithOutputSchema[StopDownloadOutput](),
 		describe(ToolStopDownload),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(true),
@@ -266,19 +223,27 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 	return s
 }
 
-// addTool registers an operation as a typed tool: mcp-go binds the arguments
-// to I, which its input schema validation has checked. A refusal answers
-// errResult, so the tool keeps its code and structured error content, and a
-// result is O as structured content with its compact JSON as the text copy:
-// the result size limit counts both.
+// addTool registers an operation as a tool whose input and output schemas
+// are the operation's types as huma generates them for the REST document
+// (schemaOf). Its arguments are validated against that schema by huma and
+// decoded into I. A refusal answers errResult, so the tool keeps its code
+// and structured error content, and a result is O as structured content
+// with its compact JSON as the text copy: the result size limit counts both.
 func addTool[I, O any](s *mcpserver.MCPServer, tool mcp.Tool, run func(context.Context, I) (*O, error)) {
-	s.AddTool(tool, mcp.NewTypedToolHandler(func(ctx context.Context, _ mcp.CallToolRequest, in I) (*mcp.CallToolResult, error) {
+	input := schemaOf[I]()
+	mcp.WithRawInputSchema(input.raw)(&tool)
+	mcp.WithRawOutputSchema(schemaOf[O]().raw)(&tool)
+	s.AddTool(tool, func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		in, err := bind[I](input, request)
+		if err != nil {
+			return errResult(ctx, err), nil
+		}
 		out, err := run(ctx, in)
 		if err != nil {
 			return errResult(ctx, err), nil
 		}
 		return mcp.NewToolResultStructuredOnly(out), nil
-	}))
+	})
 }
 
 // statusGrantRequired is muster's provider App contract: a tool result whose
@@ -301,7 +266,7 @@ func errResult(ctx context.Context, err error) *mcp.CallToolResult {
 	if status >= http.StatusInternalServerError {
 		slog.ErrorContext(ctx, "tool call failed", "code", detail.Code, "error", err)
 	}
-	message := strings.TrimPrefix(detail.Message, detail.Code+": ")
+	message := withoutCode(detail.Message, detail.Code)
 	res := mcp.NewToolResultError(detail.Code + ": " + message)
 	if len(detail.PullRequests) > 0 {
 		// The pull requests a refused commit opened stay open: the caller
@@ -309,6 +274,16 @@ func errResult(ctx context.Context, err error) *mcp.CallToolResult {
 		return withStructured(res, map[string]any{"status": detail.Code, "message": message, "pullRequests": detail.PullRequests})
 	}
 	return res
+}
+
+// withoutCode is message without a leading code: a sentinel's text spells
+// its code in words (backend.ErrInvalid is "invalid request:" for
+// invalid_request), which the answer already starts with.
+func withoutCode(message, code string) string {
+	for _, prefix := range []string{code + ": ", strings.ReplaceAll(code, "_", " ") + ": "} {
+		message = strings.TrimPrefix(message, prefix)
+	}
+	return message
 }
 
 // withStructured adds structured to res, as structured content and as its

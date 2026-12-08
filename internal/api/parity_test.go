@@ -137,6 +137,7 @@ func TestOperationsAreTheSameOnBothTransports(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			encoded, err := json.Marshal(tools[name].Tool)
 			require.NoError(t, err)
+			require.NotContains(t, string(encoded), `"$ref"`, "the tool's schemas are self-contained")
 			var listed struct {
 				Input  jsonSchema `json:"inputSchema"`
 				Output jsonSchema `json:"outputSchema"`

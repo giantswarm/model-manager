@@ -15,13 +15,9 @@ import (
 
 // operations are the service functions both transports register: an MCP tool
 // and a REST route of one operation call the same function with the same
-// input type and answer its output type.
-//
-// Input fields carry two sets of struct tags with the same text, because the
-// two schema generators read different ones: huma reads doc and enum, mcp-go
-// (google/jsonschema-go plus its own tag pass) reads jsonschema_description
-// and jsonschema enum=.
-// TestOperationsAreTheSameOnBothTransports keeps them equal.
+// input type and answer its output type. Both transports state the schema
+// huma generates from the types' doc, enum, default and required tags
+// (schemaOf).
 type operations struct {
 	policy toolpolicy.Options
 	svc    *service.Service
@@ -58,7 +54,7 @@ const backendFailed = "backend request failed"
 // BackendFailures are the backends an aggregate read could not read, each
 // with backendFailed; the others' results are answered all the same.
 type BackendFailures struct {
-	Errors service.Errors `json:"errors,omitempty" doc:"Backends that failed to answer, by name; the other backends' results are returned" jsonschema_description:"Backends that failed to answer, by name; the other backends' results are returned"`
+	Errors service.Errors `json:"errors,omitempty" doc:"Backends that failed to answer, by name; the other backends' results are returned"`
 }
 
 func failures(errs service.Errors) BackendFailures {
@@ -108,7 +104,7 @@ func (o *operations) getInfo(context.Context, GetInfoInput) (*Info, error) {
 
 // GetBackendInput is get_backend's input.
 type GetBackendInput struct {
-	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend to describe, as list_backends names it; optional with one backend" jsonschema_description:"Backend to describe, as list_backends names it; optional with one backend"`
+	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend to describe, as list_backends names it; optional with one backend"`
 }
 
 func (o *operations) getBackend(ctx context.Context, in GetBackendInput) (*service.BackendResponse, error) {
@@ -148,7 +144,7 @@ func (o *operations) listBackends(ctx context.Context, _ ListBackendsInput) (*Li
 
 // ListModelsInput is list_models' input.
 type ListModelsInput struct {
-	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend to list, as list_backends names it; optional with one backend" jsonschema_description:"Backend to list, as list_backends names it; optional with one backend"`
+	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend to list, as list_backends names it; optional with one backend"`
 }
 
 // ListModelsOutput is list_models' answer.
@@ -169,8 +165,8 @@ func (o *operations) listModels(ctx context.Context, in ListModelsInput) (*ListM
 // path segment, URL-encoded: a reference such as hf.co/org/repo:Q4_K_M
 // carries slashes.
 type GetModelInput struct {
-	Model   string `json:"model" path:"name" doc:"Model reference, e.g. smollm2:135m or hf.co/org/repo:Q4_K_M" jsonschema_description:"Model reference, e.g. smollm2:135m or hf.co/org/repo:Q4_K_M"`
-	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend holding the model; else resolved across backends (conflict when several hold it), as list_backends names it; optional with one backend" jsonschema_description:"Backend holding the model; else resolved across backends (conflict when several hold it), as list_backends names it; optional with one backend"`
+	Model   string `json:"model" path:"name" doc:"Model reference, e.g. smollm2:135m or hf.co/org/repo:Q4_K_M"`
+	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend holding the model; else resolved across backends (conflict when several hold it), as list_backends names it; optional with one backend"`
 }
 
 func (o *operations) getModel(ctx context.Context, in GetModelInput) (*service.ModelView, error) {
@@ -179,7 +175,7 @@ func (o *operations) getModel(ctx context.Context, in GetModelInput) (*service.M
 
 // ListLoadedModelsInput is list_loaded_models' input.
 type ListLoadedModelsInput struct {
-	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend to list, as list_backends names it; optional with one backend" jsonschema_description:"Backend to list, as list_backends names it; optional with one backend"`
+	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend to list, as list_backends names it; optional with one backend"`
 }
 
 // ListLoadedModelsOutput is list_loaded_models' answer.
@@ -198,7 +194,7 @@ func (o *operations) listLoadedModels(ctx context.Context, in ListLoadedModelsIn
 
 // ListPresetsInput is list_presets' input.
 type ListPresetsInput struct {
-	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend to list presets of, as list_backends names it; optional with one backend" jsonschema_description:"Backend to list presets of, as list_backends names it; optional with one backend"`
+	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend to list presets of, as list_backends names it; optional with one backend"`
 }
 
 // ListPresetsOutput is list_presets' answer.
@@ -218,9 +214,9 @@ func (o *operations) listPresets(ctx context.Context, in ListPresetsInput) (*Lis
 // SearchModelsInput is search_models' input. On REST the search text is the
 // q query parameter.
 type SearchModelsInput struct {
-	Query   string `json:"query" query:"q" required:"true" doc:"Search text" jsonschema_description:"Search text"`
-	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend whose hub to search, as list_backends names it; optional with one backend" jsonschema_description:"Backend whose hub to search, as list_backends names it; optional with one backend"`
-	Limit   int    `json:"limit,omitempty" query:"limit" doc:"Maximum results (default 20, max 50)" jsonschema_description:"Maximum results (default 20, max 50)"`
+	Query   string `json:"query" query:"q" required:"true" doc:"Search text"`
+	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend whose hub to search, as list_backends names it; optional with one backend"`
+	Limit   int    `json:"limit,omitempty" query:"limit" doc:"Maximum results (default 20, max 50)"`
 }
 
 // SearchModelsOutput is search_models' answer.
@@ -243,12 +239,12 @@ func (o *operations) searchModels(ctx context.Context, in SearchModelsInput) (*S
 
 // CheckFitInput is check_fit's input.
 type CheckFitInput struct {
-	Model     string   `json:"model,omitempty" doc:"Hugging Face repository owner/name (required unless preset is given)" jsonschema_description:"Hugging Face repository owner/name (required unless preset is given)"`
-	Backend   string   `json:"backend,omitempty" doc:"Backend to check on; required when several backends offer fit checks, as list_backends names it; optional with one backend" jsonschema_description:"Backend to check on; required when several backends offer fit checks, as list_backends names it; optional with one backend"`
-	Preset    string   `json:"preset,omitempty" doc:"Serving preset (overhead, model id)" jsonschema_description:"Serving preset (overhead, model id)"`
-	Node      string   `json:"node,omitempty" doc:"Node to check against; default: the best eligible node" jsonschema_description:"Node to check against; default: the best eligible node"`
-	Placement string   `json:"placement,omitempty" enum:"copies,split" jsonschema:"enum=copies,enum=split" doc:"kserve: copies (default; each holds the whole model) or split across one fast link's nodes (each its share); the answer recommends one" jsonschema_description:"kserve: copies (default; each holds the whole model) or split across one fast link's nodes (each its share); the answer recommends one"`
-	Nodes     []string `json:"nodes,omitempty" doc:"kserve: split, the nodes to split across (default: the first fast link hosting the model); copies, one copy on each, fitting when every copy does" jsonschema_description:"kserve: split, the nodes to split across (default: the first fast link hosting the model); copies, one copy on each, fitting when every copy does"`
+	Model     string   `json:"model,omitempty" doc:"Hugging Face repository owner/name (required unless preset is given)"`
+	Backend   string   `json:"backend,omitempty" doc:"Backend to check on; required when several backends offer fit checks, as list_backends names it; optional with one backend"`
+	Preset    string   `json:"preset,omitempty" doc:"Serving preset (overhead, model id)"`
+	Node      string   `json:"node,omitempty" doc:"Node to check against; default: the best eligible node"`
+	Placement string   `json:"placement,omitempty" enum:"copies,split" doc:"kserve: copies (default; each holds the whole model) or split across one fast link's nodes (each its share); the answer recommends one"`
+	Nodes     []string `json:"nodes,omitempty" doc:"kserve: split, the nodes to split across (default: the first fast link hosting the model); copies, one copy on each, fitting when every copy does"`
 }
 
 func (o *operations) checkFit(ctx context.Context, in CheckFitInput) (*backend.FitResult, error) {
@@ -257,7 +253,7 @@ func (o *operations) checkFit(ctx context.Context, in CheckFitInput) (*backend.F
 
 // ListNodesInput is list_nodes' input.
 type ListNodesInput struct {
-	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend to list nodes of, as list_backends names it; optional with one backend" jsonschema_description:"Backend to list nodes of, as list_backends names it; optional with one backend"`
+	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend to list nodes of, as list_backends names it; optional with one backend"`
 }
 
 // ListNodesOutput is list_nodes' answer.
@@ -276,7 +272,7 @@ func (o *operations) listNodes(ctx context.Context, in ListNodesInput) (*ListNod
 
 // ListJobsInput is list_jobs' input.
 type ListJobsInput struct {
-	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend to list jobs of, as list_backends names it; optional with one backend" jsonschema_description:"Backend to list jobs of, as list_backends names it; optional with one backend"`
+	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend to list jobs of, as list_backends names it; optional with one backend"`
 }
 
 // ListJobsOutput is list_jobs' answer.
@@ -294,7 +290,7 @@ func (o *operations) listJobs(ctx context.Context, in ListJobsInput) (*ListJobsO
 
 // GetJobInput is get_job's input.
 type GetJobInput struct {
-	ID string `json:"id" path:"id" doc:"Job id from pull_model" jsonschema_description:"Job id from pull_model"`
+	ID string `json:"id" path:"id" doc:"Job id from pull_model"`
 }
 
 func (o *operations) getJob(ctx context.Context, in GetJobInput) (*jobs.Job, error) {

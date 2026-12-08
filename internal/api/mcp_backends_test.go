@@ -211,10 +211,10 @@ func TestZeroBackendsCheckFitAnswersThePresetCatalog(t *testing.T) {
 	// presets; a request naming neither model nor preset is invalid.
 	text, isErr = callTool(t, f.srv, ToolCheckFit, map[string]any{"preset": "nope"})
 	assert.True(t, isErr)
-	assert.Contains(t, text, `not_found: model not found: preset "nope" not found (available: qwen3)`)
+	assert.Contains(t, text, `not_found: preset "nope" not found (available: qwen3)`)
 	text, isErr = callTool(t, f.srv, ToolCheckFit, nil)
 	assert.True(t, isErr)
-	assert.Contains(t, text, "invalid_request: invalid request: model or preset is required")
+	assert.Contains(t, text, "invalid_request: model or preset is required")
 
 	// Nothing published, or a catalog that could not be read, is the
 	// no_backend answer naming why.
@@ -236,7 +236,7 @@ func TestZeroBackendsCheckFitAnswersThePresetCatalog(t *testing.T) {
 	require.NoError(t, f.svc.RegisterDocument(fb, backend.SourcePerson, "model-backend-kserve"))
 	text, isErr = callTool(t, f.srv, ToolCheckFit, map[string]any{"preset": "qwen3"})
 	assert.True(t, isErr)
-	assert.Contains(t, text, "unsupported: operation not supported: fit check on kserve", "the fake offers no FitChecker: the backend answered, not the catalog")
+	assert.Contains(t, text, "unsupported: fit check on kserve", "the fake offers no FitChecker: the backend answered, not the catalog")
 }
 
 func TestAddBackendDryRunAndApply(t *testing.T) {
@@ -348,12 +348,12 @@ func TestAddBackendRefusals(t *testing.T) {
 
 	text, isErr := callTool(t, f.srv, ToolAddBackend, map[string]any{"kind": "ollama", "endpoint": "http://x", "mode": "commit"})
 	assert.True(t, isErr)
-	assert.Contains(t, text, "unsupported: operation not supported: mode commit")
+	assert.Contains(t, text, "unsupported: mode commit on add_backend")
 	assert.Contains(t, text, "use mode apply")
 
 	text, isErr = callTool(t, f.srv, ToolAddBackend, map[string]any{"kind": "ollama"})
 	assert.True(t, isErr)
-	assert.Contains(t, text, "invalid_request: invalid request: spec.endpoint: required for ollama")
+	assert.Contains(t, text, "invalid_request: spec.endpoint: required for ollama")
 
 	text, isErr = callTool(t, f.srv, ToolAddBackend, map[string]any{"kind": "kserve", "cluster": "gpu01", "servingNamespace": "ns"})
 	assert.True(t, isErr)
@@ -401,7 +401,7 @@ func TestRemoveBackendDropsModelConfigs(t *testing.T) {
 
 	text, isErr = callTool(t, f.srv, ToolRemoveBackend, map[string]any{"kind": "kserve"})
 	assert.True(t, isErr)
-	assert.Contains(t, text, "not_found")
+	assert.Regexp(t, `^not_found: no kserve backend document in \S+$`, text, "names the backend, not a model")
 }
 
 // A ModelConfig of the backend without a recorded creator would outlive the

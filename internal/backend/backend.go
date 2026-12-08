@@ -52,11 +52,12 @@ func (n Name) Kind() Name {
 // Sentinel errors drivers return so the API layer can map them to status
 // codes without knowing the driver.
 var (
-	// ErrNotFound means the referenced model does not exist on the backend.
-	ErrNotFound = errors.New("model not found")
+	// ErrNotFound means the referenced object (a model, a preset, a
+	// backend's document, a download) does not exist; the message names it.
+	ErrNotFound = errors.New("not found")
 	// ErrUnsupported means the backend (or the deployment) does not offer the
 	// operation; the matching capability flag is false.
-	ErrUnsupported = errors.New("operation not supported")
+	ErrUnsupported = errors.New("unsupported")
 	// ErrForbidden means the caller may not do this, whatever the cluster's
 	// RBAC says (an agent acting for a person asking for the person's
 	// GitHub user access token).
@@ -67,7 +68,7 @@ var (
 	ErrInvalid = errors.New("invalid request")
 	// ErrUnfit means the model does not fit the memory budget of any eligible
 	// node (fit check refused a pull or a load); the message says why.
-	ErrUnfit = errors.New("model does not fit")
+	ErrUnfit = errors.New("does not fit")
 	// ErrUnavailable means the backend cannot serve the operation on this
 	// cluster as it stands — its serving control plane is not installed —
 	// and nothing was created; the message says what is missing.
