@@ -21,10 +21,10 @@ import (
 // CommitTarget is the mode of a write that can commit and the explicit
 // target of its pull request.
 type CommitTarget struct {
-	Mode       string `json:"mode,omitempty" enum:"apply,commit" jsonschema:"enum=apply,enum=commit" doc:"apply (default): write live as you (gitops_owned where Flux applies it from git). commit: open a pull request as you in its GitOps repository" jsonschema_description:"apply (default): write live as you (gitops_owned where Flux applies it from git). commit: open a pull request as you in its GitOps repository"`
-	Repository string `json:"repository,omitempty" doc:"mode commit: owner/name where Flux provenance gives none; else it, branch and path must name the target found (remote kserve: serving object only)" jsonschema_description:"mode commit: owner/name where Flux provenance gives none; else it, branch and path must name the target found (remote kserve: serving object only)"`
-	Branch     string `json:"branch,omitempty" doc:"mode commit: the base branch of repository" jsonschema_description:"mode commit: the base branch of repository"`
-	Path       string `json:"path,omitempty" doc:"mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under <path>/model-manager/" jsonschema_description:"mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under <path>/model-manager/"`
+	Mode       string `json:"mode,omitempty" enum:"apply,commit" doc:"apply (default): write live as you (gitops_owned where Flux applies it from git). commit: open a pull request as you in its GitOps repository"`
+	Repository string `json:"repository,omitempty" doc:"mode commit: owner/name where Flux provenance gives none; else it, branch and path must name the target found (remote kserve: serving object only)"`
+	Branch     string `json:"branch,omitempty" doc:"mode commit: the base branch of repository"`
+	Path       string `json:"path,omitempty" doc:"mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under <path>/model-manager/"`
 }
 
 func (c CommitTarget) target() gitops.Target {
@@ -70,13 +70,13 @@ func commitNext(c *gitops.Result, dryRun bool) string {
 
 // PullModelInput is pull_model's input.
 type PullModelInput struct {
-	Model   string `json:"model" doc:"Model reference to pull" jsonschema_description:"Model reference to pull"`
-	Backend string `json:"backend,omitempty" doc:"Backend to pull on; default: the first configured, as list_backends names it; optional with one backend" jsonschema_description:"Backend to pull on; default: the first configured, as list_backends names it; optional with one backend"`
-	Wire    *bool  `json:"wire,omitempty" doc:"Create a kagent ModelConfig when the pull completes (ollama, lemonade, lmstudio; default: the server's autoWire setting)" jsonschema_description:"Create a kagent ModelConfig when the pull completes (ollama, lemonade, lmstudio; default: the server's autoWire setting)"`
-	Preset  string `json:"preset,omitempty" doc:"kserve: the serving preset the download is for, whose serving object mounts the cache; default: the one preset serving the model" jsonschema_description:"kserve: the serving preset the download is for, whose serving object mounts the cache; default: the one preset serving the model"`
-	Node    string `json:"node,omitempty" doc:"kserve: node whose cache receives the download; default: the cache node or the node with the largest budget" jsonschema_description:"kserve: node whose cache receives the download; default: the cache node or the node with the largest budget"`
-	DryRun  bool   `json:"dryRun,omitempty" doc:"Write nothing; return the plan: whether the model is there, on kserve the fit verdict and target node, and the ModelConfig it would wire" jsonschema_description:"Write nothing; return the plan: whether the model is there, on kserve the fit verdict and target node, and the ModelConfig it would wire"`
-	Mode    string `json:"mode,omitempty" enum:"apply,commit" jsonschema:"enum=apply,enum=commit" doc:"apply only: mode commit answers unsupported, naming what to do instead" jsonschema_description:"apply only: mode commit answers unsupported, naming what to do instead"`
+	Model   string `json:"model" doc:"Model reference to pull"`
+	Backend string `json:"backend,omitempty" doc:"Backend to pull on; default: the first configured, as list_backends names it; optional with one backend"`
+	Wire    *bool  `json:"wire,omitempty" doc:"Create a kagent ModelConfig when the pull completes (ollama, lemonade, lmstudio; default: the server's autoWire setting)"`
+	Preset  string `json:"preset,omitempty" doc:"kserve: the serving preset the download is for, whose serving object mounts the cache; default: the one preset serving the model"`
+	Node    string `json:"node,omitempty" doc:"kserve: node whose cache receives the download; default: the cache node or the node with the largest budget"`
+	DryRun  bool   `json:"dryRun,omitempty" doc:"Write nothing; return the plan: whether the model is there, on kserve the fit verdict and target node, and the ModelConfig it would wire"`
+	Mode    string `json:"mode,omitempty" enum:"apply,commit" doc:"apply only: mode commit answers unsupported, naming what to do instead"`
 }
 
 // PullModelOutput is pull_model's answer: the pull job and whether this call
@@ -112,15 +112,15 @@ func (o *operations) pullModel(ctx context.Context, in PullModelInput) (*PullMod
 
 // LoadModelInput is load_model's input.
 type LoadModelInput struct {
-	Model     string   `json:"model,omitempty" doc:"Model reference (required unless preset is given)" jsonschema_description:"Model reference (required unless preset is given)"`
-	Backend   string   `json:"backend,omitempty" doc:"Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend" jsonschema_description:"Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend"`
-	KeepAlive string   `json:"keepAlive,omitempty" doc:"Keep the model loaded this long after the last request: ollama a duration (10m) or -1 forever; lemonade only -1 (pins it); lmstudio ignores it" jsonschema_description:"Keep the model loaded this long after the last request: ollama a duration (10m) or -1 forever; lemonade only -1 (pins it); lmstudio ignores it"`
-	Preset    string   `json:"preset,omitempty" doc:"kserve: serving preset to compose the LLMInferenceService from; default: the single preset serving the model" jsonschema_description:"kserve: serving preset to compose the LLMInferenceService from; default: the single preset serving the model"`
-	Node      string   `json:"node,omitempty" doc:"kserve: pin the workload to this node" jsonschema_description:"kserve: pin the workload to this node"`
-	Placement string   `json:"placement,omitempty" enum:"copies,split" jsonschema:"enum=copies,enum=split" doc:"kserve: copies (default: one per node in nodes, else on node or the fit check's pick) or split: one model across one fast link's nodes" jsonschema_description:"kserve: copies (default: one per node in nodes, else on node or the fit check's pick) or split: one model across one fast link's nodes"`
-	Nodes     []string `json:"nodes,omitempty" doc:"kserve: split, the nodes in rank order, the first serving the API (default: the first fast link hosting the model); copies, one copy on each" jsonschema_description:"kserve: split, the nodes in rank order, the first serving the API (default: the first fast link hosting the model); copies, one copy on each"`
-	Tracing   bool     `json:"tracing,omitempty" doc:"kserve: export the served model's traces under the caller's trace (default false: costs throughput); switching on a served preset answers conflict" jsonschema_description:"kserve: export the served model's traces under the caller's trace (default false: costs throughput); switching on a served preset answers conflict"`
-	DryRun    bool     `json:"dryRun,omitempty" doc:"Write nothing; return the plan: the fit verdict, the serving object it would create or where it serves already, and the ModelConfig it would wire" jsonschema_description:"Write nothing; return the plan: the fit verdict, the serving object it would create or where it serves already, and the ModelConfig it would wire"`
+	Model     string   `json:"model,omitempty" doc:"Model reference (required unless preset is given)"`
+	Backend   string   `json:"backend,omitempty" doc:"Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend"`
+	KeepAlive string   `json:"keepAlive,omitempty" doc:"Keep the model loaded this long after the last request: ollama a duration (10m) or -1 forever; lemonade only -1 (pins it); lmstudio ignores it"`
+	Preset    string   `json:"preset,omitempty" doc:"kserve: serving preset to compose the LLMInferenceService from; default: the single preset serving the model"`
+	Node      string   `json:"node,omitempty" doc:"kserve: pin the workload to this node"`
+	Placement string   `json:"placement,omitempty" enum:"copies,split" doc:"kserve: copies (default: one per node in nodes, else on node or the fit check's pick) or split: one model across one fast link's nodes"`
+	Nodes     []string `json:"nodes,omitempty" doc:"kserve: split, the nodes in rank order, the first serving the API (default: the first fast link hosting the model); copies, one copy on each"`
+	Tracing   bool     `json:"tracing,omitempty" doc:"kserve: export the served model's traces under the caller's trace (default false: costs throughput); switching on a served preset answers conflict"`
+	DryRun    bool     `json:"dryRun,omitempty" doc:"Write nothing; return the plan: the fit verdict, the serving object it would create or where it serves already, and the ModelConfig it would wire"`
 	CommitTarget
 }
 
@@ -189,9 +189,9 @@ func splitCommit(plan *service.OpPlan, dryRun bool, serving string) (*service.Op
 
 // UnloadModelInput is unload_model's input.
 type UnloadModelInput struct {
-	Model   string `json:"model" doc:"Model reference" jsonschema_description:"Model reference"`
-	Backend string `json:"backend,omitempty" doc:"Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend" jsonschema_description:"Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend"`
-	DryRun  bool   `json:"dryRun,omitempty" doc:"Write nothing; return the plan: on kserve the serving objects it would delete and the ModelConfig to unwire, elsewhere whether it is loaded" jsonschema_description:"Write nothing; return the plan: on kserve the serving objects it would delete and the ModelConfig to unwire, elsewhere whether it is loaded"`
+	Model   string `json:"model" doc:"Model reference"`
+	Backend string `json:"backend,omitempty" doc:"Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend"`
+	DryRun  bool   `json:"dryRun,omitempty" doc:"Write nothing; return the plan: on kserve the serving objects it would delete and the ModelConfig to unwire, elsewhere whether it is loaded"`
 	CommitTarget
 }
 
@@ -258,11 +258,11 @@ func (o *operations) unloadModel(ctx context.Context, in UnloadModelInput) (*Unl
 // one path segment, URL-encoded, and the other members are query
 // parameters.
 type DeleteModelInput struct {
-	Model   string `json:"model" path:"name" doc:"Model reference" jsonschema_description:"Model reference"`
-	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend" jsonschema_description:"Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend"`
-	Unwire  bool   `json:"unwire,omitempty" query:"unwire" default:"true" doc:"Also remove the ModelConfig (default true)" jsonschema_description:"Also remove the ModelConfig (default true)"`
-	DryRun  bool   `json:"dryRun,omitempty" query:"dryRun" doc:"Write nothing; return the plan: whether the model is loaded and the ModelConfig the delete would unwire, or the backend's refusal" jsonschema_description:"Write nothing; return the plan: whether the model is loaded and the ModelConfig the delete would unwire, or the backend's refusal"`
-	Mode    string `json:"mode,omitempty" query:"mode" enum:"apply,commit" jsonschema:"enum=apply,enum=commit" doc:"apply only: mode commit answers unsupported, naming what to do instead" jsonschema_description:"apply only: mode commit answers unsupported, naming what to do instead"`
+	Model   string `json:"model" path:"name" doc:"Model reference"`
+	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend"`
+	Unwire  bool   `json:"unwire,omitempty" query:"unwire" default:"true" doc:"Also remove the ModelConfig (default true)"`
+	DryRun  bool   `json:"dryRun,omitempty" query:"dryRun" doc:"Write nothing; return the plan: whether the model is loaded and the ModelConfig the delete would unwire, or the backend's refusal"`
+	Mode    string `json:"mode,omitempty" query:"mode" enum:"apply,commit" doc:"apply only: mode commit answers unsupported, naming what to do instead"`
 }
 
 // UnmarshalJSON defaults unwire to true, as the REST default tag does.
@@ -307,12 +307,12 @@ func (o *operations) deleteModel(ctx context.Context, in DeleteModelInput) (*Del
 
 // WireModelInput is wire_model's input.
 type WireModelInput struct {
-	Model             string `json:"model" doc:"Model reference" jsonschema_description:"Model reference"`
-	Backend           string `json:"backend,omitempty" doc:"Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend" jsonschema_description:"Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend"`
-	APIKeyPassthrough bool   `json:"apiKeyPassthrough,omitempty" doc:"Forward the Bearer token of the agent's request as the API key, for an endpoint that admits the person's token (the models Gateway); no Secret" jsonschema_description:"Forward the Bearer token of the agent's request as the API key, for an endpoint that admits the person's token (the models Gateway); no Secret"`
-	APIKeySecret      string `json:"apiKeySecret,omitempty" doc:"Name of an existing Secret in the kagent namespace holding a static API key the endpoint checks; model-manager never creates or deletes it" jsonschema_description:"Name of an existing Secret in the kagent namespace holding a static API key the endpoint checks; model-manager never creates or deletes it"`
-	APIKeySecretKey   string `json:"apiKeySecretKey,omitempty" doc:"Key within apiKeySecret holding the API key (default OPENAI_API_KEY)" jsonschema_description:"Key within apiKeySecret holding the API key (default OPENAI_API_KEY)"`
-	DryRun            bool   `json:"dryRun,omitempty" doc:"Write nothing; return the plan: the manifests, the Flux object applying the ModelConfig from git, another owner's ModelConfig wiring it" jsonschema_description:"Write nothing; return the plan: the manifests, the Flux object applying the ModelConfig from git, another owner's ModelConfig wiring it"`
+	Model             string `json:"model" doc:"Model reference"`
+	Backend           string `json:"backend,omitempty" doc:"Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend"`
+	APIKeyPassthrough bool   `json:"apiKeyPassthrough,omitempty" doc:"Forward the Bearer token of the agent's request as the API key, for an endpoint that admits the person's token (the models Gateway); no Secret"`
+	APIKeySecret      string `json:"apiKeySecret,omitempty" doc:"Name of an existing Secret in the kagent namespace holding a static API key the endpoint checks; model-manager never creates or deletes it"`
+	APIKeySecretKey   string `json:"apiKeySecretKey,omitempty" doc:"Key within apiKeySecret holding the API key (default OPENAI_API_KEY)"`
+	DryRun            bool   `json:"dryRun,omitempty" doc:"Write nothing; return the plan: the manifests, the Flux object applying the ModelConfig from git, another owner's ModelConfig wiring it"`
 	CommitTarget
 }
 
@@ -369,9 +369,9 @@ func commitViewNext(view *service.CommitView, dryRun bool) string {
 
 // UnwireModelInput is unwire_model's input.
 type UnwireModelInput struct {
-	Model   string `json:"model" doc:"Model reference" jsonschema_description:"Model reference"`
-	Backend string `json:"backend,omitempty" doc:"Backend the ModelConfig belongs to; else found among the wired ones (conflict when ambiguous), as list_backends names it; optional with one backend" jsonschema_description:"Backend the ModelConfig belongs to; else found among the wired ones (conflict when ambiguous), as list_backends names it; optional with one backend"`
-	DryRun  bool   `json:"dryRun,omitempty" doc:"Write nothing; return the plan: the ModelConfig and Secret it would delete and the Flux object applying the ModelConfig from git" jsonschema_description:"Write nothing; return the plan: the ModelConfig and Secret it would delete and the Flux object applying the ModelConfig from git"`
+	Model   string `json:"model" doc:"Model reference"`
+	Backend string `json:"backend,omitempty" doc:"Backend the ModelConfig belongs to; else found among the wired ones (conflict when ambiguous), as list_backends names it; optional with one backend"`
+	DryRun  bool   `json:"dryRun,omitempty" doc:"Write nothing; return the plan: the ModelConfig and Secret it would delete and the Flux object applying the ModelConfig from git"`
 	CommitTarget
 }
 
@@ -419,8 +419,8 @@ func (o *operations) unwireModel(ctx context.Context, in UnwireModelInput) (*Unw
 // CancelJobInput is cancel_job's input; on REST dryRun is a query
 // parameter.
 type CancelJobInput struct {
-	ID     string `json:"id" path:"id" doc:"Job id" jsonschema_description:"Job id"`
-	DryRun bool   `json:"dryRun,omitempty" query:"dryRun" doc:"Write nothing; return the plan: the job it would cancel" jsonschema_description:"Write nothing; return the plan: the job it would cancel"`
+	ID     string `json:"id" path:"id" doc:"Job id"`
+	DryRun bool   `json:"dryRun,omitempty" query:"dryRun" doc:"Write nothing; return the plan: the job it would cancel"`
 }
 
 // CancelJobOutput is cancel_job's answer: the job, cancelled unless a dry
@@ -444,12 +444,12 @@ func (o *operations) cancelJob(ctx context.Context, in CancelJobInput) (*CancelJ
 
 // StopDownloadInput is stop_download's input.
 type StopDownloadInput struct {
-	Model   string `json:"model" doc:"Repository (owner/name[:revision]) or preset name, as pull_model took it" jsonschema_description:"Repository (owner/name[:revision]) or preset name, as pull_model took it"`
-	Backend string `json:"backend,omitempty" doc:"Backend running the download, as list_backends names it; optional with one backend" jsonschema_description:"Backend running the download, as list_backends names it; optional with one backend"`
-	Preset  string `json:"preset,omitempty" doc:"Only the download for this preset" jsonschema_description:"Only the download for this preset"`
-	Node    string `json:"node,omitempty" doc:"Only the download to this node's cache; required when the model downloads to several" jsonschema_description:"Only the download to this node's cache; required when the model downloads to several"`
-	UID     string `json:"uid,omitempty" doc:"Stop only the download Job with this uid (a job's object.uid)" jsonschema_description:"Stop only the download Job with this uid (a job's object.uid)"`
-	DryRun  bool   `json:"dryRun,omitempty" doc:"Write nothing; return the plan: the download Job it would delete, with the cluster checking your delete permission" jsonschema_description:"Write nothing; return the plan: the download Job it would delete, with the cluster checking your delete permission"`
+	Model   string `json:"model" doc:"Repository (owner/name[:revision]) or preset name, as pull_model took it"`
+	Backend string `json:"backend,omitempty" doc:"Backend running the download, as list_backends names it; optional with one backend"`
+	Preset  string `json:"preset,omitempty" doc:"Only the download for this preset"`
+	Node    string `json:"node,omitempty" doc:"Only the download to this node's cache; required when the model downloads to several"`
+	UID     string `json:"uid,omitempty" doc:"Stop only the download Job with this uid (a job's object.uid)"`
+	DryRun  bool   `json:"dryRun,omitempty" doc:"Write nothing; return the plan: the download Job it would delete, with the cluster checking your delete permission"`
 }
 
 // StopDownloadOutput is stop_download's answer: the download Job deleted, or
@@ -482,24 +482,24 @@ func (o *operations) noStore() error {
 
 // AddBackendInput is add_backend's input.
 type AddBackendInput struct {
-	Kind                string `json:"kind" doc:"Backend kind: ollama|lmstudio|lemonade|kserve" jsonschema_description:"Backend kind: ollama|lmstudio|lemonade|kserve"`
-	Name                string `json:"name,omitempty" doc:"Backend name (default: the kind); kserve also takes kserve-<cluster>, one backend per serving cluster" jsonschema_description:"Backend name (default: the kind); kserve also takes kserve-<cluster>, one backend per serving cluster"`
-	Endpoint            string `json:"endpoint,omitempty" doc:"Host backend base URL as reached by model-manager (ollama, lmstudio, lemonade)" jsonschema_description:"Host backend base URL as reached by model-manager (ollama, lmstudio, lemonade)"`
-	AgentEndpoint       string `json:"agentEndpoint,omitempty" doc:"Host backend base URL as reached by agent pods (default: endpoint)" jsonschema_description:"Host backend base URL as reached by agent pods (default: endpoint)"`
-	Source              string `json:"source,omitempty" doc:"Who registers it: person (default) or cluster-manager" jsonschema_description:"Who registers it: person (default) or cluster-manager"`
-	CredentialsSecret   string `json:"credentialsSecret,omitempty" doc:"kserve: Secret in the serving namespace holding the Hugging Face token (optional)" jsonschema_description:"kserve: Secret in the serving namespace holding the Hugging Face token (optional)"`
-	CredentialsKey      string `json:"credentialsKey,omitempty" doc:"Key in that Secret (default token)" jsonschema_description:"Key in that Secret (default token)"`
-	Cluster             string `json:"cluster,omitempty" doc:"kserve: target cluster name; local (default) is the cluster model-manager runs on" jsonschema_description:"kserve: target cluster name; local (default) is the cluster model-manager runs on"`
-	Organization        string `json:"organization,omitempty" doc:"kserve: target organization, naming Secret org-<organization>/<cluster>-kubeconfig (none: no commit target; Flux-labelled objects not unloaded live)" jsonschema_description:"kserve: target organization, naming Secret org-<organization>/<cluster>-kubeconfig (none: no commit target; Flux-labelled objects not unloaded live)"`
-	APIServer           string `json:"apiServer,omitempty" doc:"kserve: the target apiserver URL (required unless cluster is local)" jsonschema_description:"kserve: the target apiserver URL (required unless cluster is local)"`
-	CABundle            string `json:"caBundle,omitempty" doc:"kserve: the target apiserver's CA bundle, PEM (required unless cluster is local)" jsonschema_description:"kserve: the target apiserver's CA bundle, PEM (required unless cluster is local)"`
-	ServingNamespace    string `json:"servingNamespace,omitempty" doc:"kserve: the serving namespace on the target (required)" jsonschema_description:"kserve: the serving namespace on the target (required)"`
-	DiscoveryNamespace  string `json:"discoveryNamespace,omitempty" doc:"kserve: namespace of the model-serving discovery ConfigMap (default: the serving namespace)" jsonschema_description:"kserve: namespace of the model-serving discovery ConfigMap (default: the serving namespace)"`
-	DiscoveryName       string `json:"discoveryName,omitempty" doc:"kserve: name of the discovery ConfigMap (default agent-platform-model-serving)" jsonschema_description:"kserve: name of the discovery ConfigMap (default agent-platform-model-serving)"`
-	GPUPoolTaint        string `json:"gpuPoolTaint,omitempty" doc:"kserve: the GPU pool's taint, key[=value][:effect] (nvidia.com/gpu:NoSchedule); replaces the discovery ConfigMap's gpuPool.taint" jsonschema_description:"kserve: the GPU pool's taint, key[=value][:effect] (nvidia.com/gpu:NoSchedule); replaces the discovery ConfigMap's gpuPool.taint"`
-	GPUPoolNodeSelector string `json:"gpuPoolNodeSelector,omitempty" doc:"kserve: the GPU pool's node labels, key=value[,key=value] (giantswarm.io/machine-pool=<cluster>-<pool>); replaces the discovery's gpuPool.nodeSelector" jsonschema_description:"kserve: the GPU pool's node labels, key=value[,key=value] (giantswarm.io/machine-pool=<cluster>-<pool>); replaces the discovery's gpuPool.nodeSelector"`
-	DryRun              bool   `json:"dryRun,omitempty" doc:"Render the document and the ConfigMap without writing (default false)" jsonschema_description:"Render the document and the ConfigMap without writing (default false)"`
-	Mode                string `json:"mode,omitempty" enum:"apply,commit" jsonschema:"enum=apply,enum=commit" doc:"apply (default): write the ConfigMap as you. commit is not available yet" jsonschema_description:"apply (default): write the ConfigMap as you. commit is not available yet"`
+	Kind                string `json:"kind" doc:"Backend kind: ollama|lmstudio|lemonade|kserve"`
+	Name                string `json:"name,omitempty" doc:"Backend name (default: the kind); kserve also takes kserve-<cluster>, one backend per serving cluster"`
+	Endpoint            string `json:"endpoint,omitempty" doc:"Host backend base URL as reached by model-manager (ollama, lmstudio, lemonade)"`
+	AgentEndpoint       string `json:"agentEndpoint,omitempty" doc:"Host backend base URL as reached by agent pods (default: endpoint)"`
+	Source              string `json:"source,omitempty" doc:"Who registers it: person (default) or cluster-manager"`
+	CredentialsSecret   string `json:"credentialsSecret,omitempty" doc:"kserve: Secret in the serving namespace holding the Hugging Face token (optional)"`
+	CredentialsKey      string `json:"credentialsKey,omitempty" doc:"Key in that Secret (default token)"`
+	Cluster             string `json:"cluster,omitempty" doc:"kserve: target cluster name; local (default) is the cluster model-manager runs on"`
+	Organization        string `json:"organization,omitempty" doc:"kserve: target organization, naming Secret org-<organization>/<cluster>-kubeconfig (none: no commit target; Flux-labelled objects not unloaded live)"`
+	APIServer           string `json:"apiServer,omitempty" doc:"kserve: the target apiserver URL (required unless cluster is local)"`
+	CABundle            string `json:"caBundle,omitempty" doc:"kserve: the target apiserver's CA bundle, PEM (required unless cluster is local)"`
+	ServingNamespace    string `json:"servingNamespace,omitempty" doc:"kserve: the serving namespace on the target (required)"`
+	DiscoveryNamespace  string `json:"discoveryNamespace,omitempty" doc:"kserve: namespace of the model-serving discovery ConfigMap (default: the serving namespace)"`
+	DiscoveryName       string `json:"discoveryName,omitempty" doc:"kserve: name of the discovery ConfigMap (default agent-platform-model-serving)"`
+	GPUPoolTaint        string `json:"gpuPoolTaint,omitempty" doc:"kserve: the GPU pool's taint, key[=value][:effect] (nvidia.com/gpu:NoSchedule); replaces the discovery ConfigMap's gpuPool.taint"`
+	GPUPoolNodeSelector string `json:"gpuPoolNodeSelector,omitempty" doc:"kserve: the GPU pool's node labels, key=value[,key=value] (giantswarm.io/machine-pool=<cluster>-<pool>); replaces the discovery's gpuPool.nodeSelector"`
+	DryRun              bool   `json:"dryRun,omitempty" doc:"Render the document and the ConfigMap without writing (default false)"`
+	Mode                string `json:"mode,omitempty" enum:"apply,commit" doc:"apply (default): write the ConfigMap as you. commit is not available yet"`
 }
 
 // ConfigMapRef names a backend document's ConfigMap.
@@ -611,10 +611,10 @@ func documentFrom(in AddBackendInput) (*backend.Document, error) {
 // RemoveBackendInput is remove_backend's input. On REST the name is the
 // path segment and the other members are query parameters.
 type RemoveBackendInput struct {
-	Name   string `json:"name,omitempty" path:"name" doc:"Backend name as list_backends shows it (kserve, kserve-<cluster>, ollama, ...); required unless kind is given" jsonschema_description:"Backend name as list_backends shows it (kserve, kserve-<cluster>, ollama, ...); required unless kind is given"`
-	Kind   string `json:"kind,omitempty" query:"kind" doc:"Backend kind, the name of a backend registered under its kind (ollama|lmstudio|lemonade|kserve)" jsonschema_description:"Backend kind, the name of a backend registered under its kind (ollama|lmstudio|lemonade|kserve)"`
-	DryRun bool   `json:"dryRun,omitempty" query:"dryRun" doc:"Report the ConfigMap and ModelConfigs that would be removed (default false)" jsonschema_description:"Report the ConfigMap and ModelConfigs that would be removed (default false)"`
-	Mode   string `json:"mode,omitempty" query:"mode" enum:"apply,commit" jsonschema:"enum=apply,enum=commit" doc:"apply (default): delete as you. commit is not available yet" jsonschema_description:"apply (default): delete as you. commit is not available yet"`
+	Name   string `json:"name,omitempty" path:"name" doc:"Backend name as list_backends shows it (kserve, kserve-<cluster>, ollama, ...); required unless kind is given"`
+	Kind   string `json:"kind,omitempty" query:"kind" doc:"Backend kind, the name of a backend registered under its kind (ollama|lmstudio|lemonade|kserve)"`
+	DryRun bool   `json:"dryRun,omitempty" query:"dryRun" doc:"Report the ConfigMap and ModelConfigs that would be removed (default false)"`
+	Mode   string `json:"mode,omitempty" query:"mode" enum:"apply,commit" doc:"apply (default): delete as you. commit is not available yet"`
 }
 
 // RemoveBackendOutput is remove_backend's answer. A dry run reports the

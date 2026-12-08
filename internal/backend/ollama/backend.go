@@ -185,7 +185,7 @@ func (b *Backend) GetModel(ctx context.Context, name string) (*backend.Model, er
 			return &m, nil
 		}
 	}
-	return nil, fmt.Errorf("%w: %s", backend.ErrNotFound, name)
+	return nil, fmt.Errorf("%w: model %s", backend.ErrNotFound, name)
 }
 
 // ListLoaded implements backend.Backend (/api/ps).
@@ -340,7 +340,7 @@ func mapErr(err error, name string) error {
 	if errors.As(err, &apiErr) {
 		msg := strings.ToLower(apiErr.Message)
 		if apiErr.Status == http.StatusNotFound || strings.Contains(msg, "not found") || strings.Contains(msg, "file does not exist") {
-			return fmt.Errorf("%w: %s", backend.ErrNotFound, name)
+			return fmt.Errorf("%w: model %s", backend.ErrNotFound, name)
 		}
 	}
 	return err

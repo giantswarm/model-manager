@@ -12,5 +12,5 @@ import (
 func TestMappedNotFoundOmitsUpstreamBody(t *testing.T) {
 	err := mapErr(&APIError{Status: http.StatusNotFound, Message: "private upstream credential"}, "model")
 	require.ErrorIs(t, err, backend.ErrNotFound)
-	require.EqualError(t, err, "model not found: model")
+	require.EqualError(t, err, "not found: model model")
 }
