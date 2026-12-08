@@ -339,9 +339,9 @@ type GitOpsOwner struct {
 	Unconfirmed string `json:"unconfirmed,omitempty"`
 	// Source is the Flux source that is not git ("OCIRepository
 	// flux-giantswarm/models") the Kustomization applies the object from,
-	// which a write's refusal names (gitops.Sourced): read at the refusal, or,
-	// for a kserve serving object, with its owner on the cluster that
-	// confirmed it (gitops.ApplyingOn). Never shown in the views.
+	// which a write's refusal names: read from the Kustomization that
+	// confirmed the owner (gitops.Applying, gitops.ApplyingOn). Never shown in
+	// the views.
 	Source string `json:"-"`
 }
 

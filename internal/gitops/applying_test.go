@@ -177,6 +177,54 @@ func TestApplyingNeedsNoReadOfTheGitRepository(t *testing.T) {
 	assert.Equal(t, &Owner{Kind: KindKustomization, Namespace: "flux-giantswarm", Name: "models"}, owner)
 }
 
+// A GitRepository read that fails on the way (a connection reset, a 504)
+// does not fail the views and live writes of an object its Kustomization
+// lists: they ask who applies it, not where its file lives. Mode commit,
+// which needs the file, still gets the error.
+func TestApplyingAnswersWhenTheGitRepositoryReadFails(t *testing.T) {
+	for name, readErr := range map[string]error{
+		"connection reset": fmt.Errorf("connection reset by peer"),
+		"504":              apierrors.NewTimeoutError("upstream", 0),
+	} {
+		t.Run(name, func(t *testing.T) {
+			ks := kustomization([]string{servingID})
+			ks.Object["spec"].(map[string]any)["sourceRef"] = map[string]any{"kind": "GitRepository", "name": "models"}
+			cluster := fluxCluster(ks)
+			cluster.(*dynamicfake.FakeDynamicClient).PrependReactor("get", "gitrepositories", func(k8stesting.Action) (bool, runtime.Object, error) {
+				return true, nil, readErr
+			})
+			owner, err := Applying(t.Context(), cluster, servingObject())
+			require.NoError(t, err)
+			assert.Equal(t, &Owner{Kind: KindKustomization, Namespace: "flux-giantswarm", Name: "models"}, owner)
+
+			err = Refuse(t.Context(), cluster, servingObject())
+			require.ErrorIs(t, err, backend.ErrGitOpsOwned)
+			assert.Contains(t, err.Error(), "applied from git by Kustomization flux-giantswarm/models")
+
+			_, err = resolve(t.Context(), localReader(cluster), servingObject())
+			require.ErrorContains(t, err, "read the Flux provenance of LLMInferenceService model-serving/tiny", "mode commit needs the file's location")
+		})
+	}
+}
+
+// The source that is not git is read from the Kustomization that confirmed
+// the owner: one read of the Kustomization names it.
+func TestApplyingNamesASourceThatIsNotGitFromOneRead(t *testing.T) {
+	ks := kustomization([]string{servingID})
+	ks.Object["spec"].(map[string]any)["sourceRef"] = map[string]any{"kind": "OCIRepository", "name": "models"}
+	cluster := fluxCluster(ks)
+	err := Refuse(t.Context(), cluster, servingObject())
+	require.ErrorIs(t, err, backend.ErrGitOpsOwned)
+	assert.Contains(t, err.Error(), "from the OCIRepository flux-giantswarm/models, which is not a git source")
+	gets := 0
+	for _, action := range cluster.(*dynamicfake.FakeDynamicClient).Actions() {
+		if action.GetVerb() == "get" && action.GetResource() == KustomizationGVR {
+			gets++
+		}
+	}
+	assert.Equal(t, 1, gets)
+}
+
 func TestRefuseNamesTheKustomizationStillApplying(t *testing.T) {
 	ctx := context.Background()
 	err := Refuse(ctx, fluxCluster(kustomization([]string{servingID})), servingObject())
