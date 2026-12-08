@@ -62,9 +62,17 @@ func Applying(ctx context.Context, dyn dynamic.Interface, obj *unstructured.Unst
 // that confirmed it (sourcedOwner), so RefuseSourced reads nothing. A
 // HelmRelease's labels, and none, read as in Applying.
 func ApplyingOn(ctx context.Context, flux func(context.Context) (dynamic.Interface, error), cluster *Cluster, obj *unstructured.Unstructured) (*Owner, error) {
+	owner, _, err := applyingOn(ctx, flux, cluster, obj)
+	return owner, err
+}
+
+// applyingOn is ApplyingOn, and whether the owner is the one Flux on the
+// remote cluster itself confirms (onCluster), which mode commit finds no
+// target for.
+func applyingOn(ctx context.Context, flux func(context.Context) (dynamic.Interface, error), cluster *Cluster, obj *unstructured.Unstructured) (*Owner, bool, error) {
 	owner := OwnerOf(obj.GetLabels())
 	if owner == nil || owner.Kind != KindKustomization {
-		return owner, nil
+		return owner, false, nil
 	}
 	var through *Owner
 	r, err := readerOn(ctx, flux, cluster)
@@ -75,18 +83,18 @@ func ApplyingOn(ctx context.Context, flux func(context.Context) (dynamic.Interfa
 		through, err = sourcedOwner(ctx, r, obj)
 	}
 	if cluster == nil || confirmed(through) {
-		return through, err
+		return through, false, err
 	}
 	on, onErr := onCluster(ctx, cluster, obj)
 	switch {
 	case confirmed(on):
-		return on, nil
+		return on, true, nil
 	case through != nil:
-		return through, nil
+		return through, false, nil
 	case on != nil:
-		return on, nil
+		return on, true, nil
 	}
-	return nil, cmp.Or(err, onErr)
+	return nil, false, cmp.Or(err, onErr)
 }
 
 // onCluster is the owner that Flux on cluster itself confirms for obj, read
