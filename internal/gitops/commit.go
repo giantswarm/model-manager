@@ -490,17 +490,17 @@ func (c *Committer) inDirectory(ctx context.Context, remote Remote, loc location
 
 // notInDirectory is the refusal of a removal of obj, the part's object, whose
 // file p is not in the location. Its way out is the one the other mode
-// accepts: left behind by a Kustomization that does not prune (kept), or
+// accepts. Left behind by a Kustomization that does not prune (kept), or
 // applied by no Flux (ApplyingOn, mode apply's own check), it is removed in
-// mode apply. An owner either Flux confirms keeps the object in git: a
-// Kustomization that applies through the kubeconfig Secret, or on
-// model-manager's own cluster, from another file of its repository; one that
-// Flux on the remote cluster itself runs, from a repository model-manager
-// finds no target in, which the caller names. Labels a Kustomization cannot
-// confirm are retried. On a remote cluster whose kubeconfig Secret
-// model-manager cannot name, it tells none of them: the way out is the
-// target's organization, and mode apply for an object without Kustomization
-// labels, which mode apply refuses there (ApplyingOn).
+// mode apply. An owner either Flux confirms keeps it in git: removed from the
+// file it is written in, in the location's repository, or, for a
+// Kustomization that Flux on the remote cluster itself runs, in the commit
+// target that Flux follows, named as repository, branch and path where the
+// call is elsewhere. Labels a Kustomization cannot confirm are retried. On a
+// remote cluster whose kubeconfig Secret model-manager cannot name, it tells
+// none of them: the way out is the target's organization, and mode apply for
+// an object without Kustomization labels, which mode apply refuses there
+// (ApplyingOn).
 func (c *Committer) notInDirectory(ctx context.Context, loc location, part Part, obj *unstructured.Unstructured, p string) error {
 	what := fmt.Sprintf("%s %s/%s", obj.GetKind(), obj.GetNamespace(), obj.GetName())
 	if part.Cluster != nil && part.Cluster.KubeConfig == nil {
@@ -521,7 +521,7 @@ func (c *Committer) notInDirectory(ctx context.Context, loc location, part Part,
 	if left != nil {
 		return fmt.Errorf("%w: %s is no longer in git (no %s on %s), and %s does not prune it (spec.prune false, or kustomize.toolkit.fluxcd.io/prune: disabled on the object): its file's removal left the object on the installation, dropped from the Kustomization's inventory — repeat the call in mode apply, and model-manager removes it live", backend.ErrConflict, what, p, loc.Branch, left)
 	}
-	owner, onTarget, err := applyingOn(ctx, c.dyn, part.Cluster, obj)
+	owner, onCluster, err := applyingOn(ctx, c.dyn, part.Cluster, obj)
 	switch {
 	case err != nil:
 		return err
@@ -533,10 +533,13 @@ func (c *Committer) notInDirectory(ctx context.Context, loc location, part Part,
 		return fmt.Errorf("%w: %s is not in %s (no %s on %s), and %s: call again once Flux applied that Kustomization", backend.ErrConflict, what, loc.Repository, p, loc.Branch, owner.Unconfirmed)
 	case owner.Source != "":
 		return fmt.Errorf("%w: %s: remove it from that source", backend.ErrConflict, nonGitSource(what, owner))
-	case onTarget:
-		return fmt.Errorf("%w: %s is applied by %s, which Flux on %s runs itself, not through a kubeconfig Secret on model-manager's cluster: model-manager finds no commit target for it — pass repository, branch and path of the repository that Kustomization builds from", backend.ErrConflict, what, owner, part.on())
+	case onCluster != nil && onCluster.noTarget != nil:
+		return fmt.Errorf("%w: %s is applied by %s, which Flux on %s runs itself, and model-manager finds no commit target for it (%v): remove it from the file it is written in", backend.ErrConflict, what, owner, part.on(), onCluster.noTarget)
+	case onCluster != nil && !samePath(onCluster.target.Location, loc.Location):
+		t := onCluster.target
+		return fmt.Errorf("%w: %s is applied by %s, which Flux on %s runs itself from repository %s, branch %s, path %q, not through a kubeconfig Secret on model-manager's cluster, so model-manager does not commit there unasked: pass that repository, branch and path", backend.ErrConflict, what, owner, part.on(), t.Repository, t.Branch, t.Directory)
 	}
-	return fmt.Errorf("%w: %s is applied from git by %s, but not from %s on %s: remove it from the file it is written in", backend.ErrConflict, what, owner, p, loc.Branch)
+	return fmt.Errorf("%w: %s is applied from git by %s, but not from %s in %s on %s: remove it from the file it is written in", backend.ErrConflict, what, owner, p, loc.Repository, loc.Branch)
 }
 
 // firstKind is the kind of the object the part is about: its first.

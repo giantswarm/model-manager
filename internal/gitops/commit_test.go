@@ -278,7 +278,7 @@ func TestCommitRemovalOfAnObjectGitStillDeclaresNamesWhereItIsDeclared(t *testin
 		mc, dyn := keptModelConfig([]string{"kagent_x_kagent.dev_ModelConfig"})
 		_, err := committer(dyn, fake).Commit(asPerson(), Request{Namespace: "kagent", Remove: []*unstructured.Unstructured{mc}, Verb: "unwire", Subject: "x"})
 		require.ErrorIs(t, err, backend.ErrConflict)
-		assert.Contains(t, err.Error(), "ModelConfig kagent/x is applied from git by Kustomization flux-giantswarm/models, but not from platform/model-manager/x.yaml on main: remove it from the file it is written in")
+		assert.Contains(t, err.Error(), "ModelConfig kagent/x is applied from git by Kustomization flux-giantswarm/models, but not from platform/model-manager/x.yaml in giantswarm/lab-gitops on main: remove it from the file it is written in")
 		assert.NotContains(t, err.Error(), "mode apply")
 
 		owner, applyErr := Applying(t.Context(), dyn, mc)
@@ -954,51 +954,81 @@ func TestARemoteRemovalNamesOnlyAKustomizationOfTheTargetThatLeftItBehind(t *tes
 }
 
 // A removal on a remote target of an object that Flux on the target itself
-// applies, from a file outside the target model-manager finds, names that
-// Kustomization and asks for its repository: mode apply refuses the object
-// there too. Named, that repository's file is removed.
-func TestARemoteRemovalOfAnObjectTheTargetsOwnFluxAppliesAsksForItsRepository(t *testing.T) {
+// applies, from a file outside the target model-manager finds, names the
+// commit target that Flux follows: mode apply refuses the object there too.
+// Named, that target's file is removed; where the file is another one of
+// that target, the answer asks to remove it there, not to name the target
+// again.
+func TestARemoteRemovalOfAnObjectTheTargetsOwnFluxAppliesNamesItsCommitTarget(t *testing.T) {
 	own := forge.Repository{Owner: "acme", Name: "wc-own"}
 	isvc := obj("serving.kserve.io/v1alpha2", "LLMInferenceService", "model-serving", "qwen3", map[string]any{LabelKustomizeName: "apps", LabelKustomizeNamespace: "flux-system"}, nil)
-	apps := obj("kustomize.toolkit.fluxcd.io/v1", "Kustomization", "flux-system", "apps", nil, map[string]any{
-		"path": "./apps", "prune": true, "sourceRef": map[string]any{"kind": "GitRepository", "name": "wc-own"},
+	setup := func(url string, files map[string][]byte) (dynamic.Interface, *forgetest.Remote, Request) {
+		apps := obj("kustomize.toolkit.fluxcd.io/v1", "Kustomization", "flux-system", "apps", nil, map[string]any{
+			"path": "./apps", "prune": true, "sourceRef": map[string]any{"kind": "GitRepository", "name": "wc-own"},
+		})
+		apps.Object["status"] = inventory("model-serving_qwen3_serving.kserve.io_LLMInferenceService")
+		target := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
+			namespaceGVR: "NamespaceList", KustomizationGVR: "KustomizationList", GitRepositoryGVR: "GitRepositoryList",
+		},
+			obj("v1", "Namespace", "", "model-serving", labelledBy("wc-apps"), nil),
+			apps,
+			obj("source.toolkit.fluxcd.io/v1", "GitRepository", "flux-system", "wc-own", nil, map[string]any{
+				"url": url, "ref": map[string]any{"branch": "main"},
+			}),
+		)
+		local, _ := remoteClusters(listing(wcKustomization("wc-apps", "wc-kubeconfig"), servingNamespaceID))
+		fake := forgetest.NewRemote()
+		fake.AddBranch(fleet, "main", map[string][]byte{"clusters/wc/wc-apps/kustomization.yaml": []byte("resources: []\n")})
+		fake.AddBranch(own, "main", files)
+		req := servingRequest(target)
+		req.Write, req.Remove, req.Existing, req.Also = nil, []*unstructured.Unstructured{isvc}, isvc, nil
+		return local, fake, req
+	}
+
+	t.Run("its file in model-manager's directory of that target", func(t *testing.T) {
+		local, fake, req := setup("https://github.com/acme/wc-own", map[string][]byte{
+			"apps/model-manager/kustomization.yaml":             []byte("apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n- qwen3-llminferenceservice.yaml\n"),
+			"apps/model-manager/qwen3-llminferenceservice.yaml": []byte("kind: LLMInferenceService\n"),
+		})
+		_, err := committer(local, fake).Commit(asPerson(), req)
+		require.ErrorIs(t, err, backend.ErrConflict)
+		assert.Contains(t, err.Error(), `LLMInferenceService model-serving/qwen3 is applied by Kustomization flux-system/apps, which Flux on cluster wc runs itself from repository acme/wc-own, branch main, path "apps"`)
+		assert.Contains(t, err.Error(), "pass that repository, branch and path")
+		assert.NotContains(t, err.Error(), "written live")
+		assert.Empty(t, fake.PullRequests())
+
+		owner, applyErr := ApplyingOn(t.Context(), func(context.Context) (dynamic.Interface, error) { return local, nil }, req.Cluster, isvc)
+		require.NoError(t, applyErr)
+		assert.NotNil(t, owner, "mode apply refuses the object, so the answer does not send the caller there")
+
+		req.Target = Target{Repository: "acme/wc-own", Branch: "main", Path: "apps"}
+		res, err := committer(local, fake).Commit(asPerson(), req)
+		require.NoError(t, err)
+		assert.NotEmpty(t, res.PullRequest)
+		assert.NotContains(t, fake.Files(own, "model-manager/unload-qwen3"), "apps/model-manager/qwen3-llminferenceservice.yaml")
 	})
-	apps.Object["status"] = inventory("model-serving_qwen3_serving.kserve.io_LLMInferenceService")
-	target := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
-		namespaceGVR: "NamespaceList", KustomizationGVR: "KustomizationList", GitRepositoryGVR: "GitRepositoryList",
-	},
-		obj("v1", "Namespace", "", "model-serving", labelledBy("wc-apps"), nil),
-		apps,
-		obj("source.toolkit.fluxcd.io/v1", "GitRepository", "flux-system", "wc-own", nil, map[string]any{
-			"url": "https://github.com/acme/wc-own", "ref": map[string]any{"branch": "main"},
-		}),
-	)
-	local, _ := remoteClusters(listing(wcKustomization("wc-apps", "wc-kubeconfig"), servingNamespaceID))
-	fake := forgetest.NewRemote()
-	fake.AddBranch(fleet, "main", map[string][]byte{"clusters/wc/wc-apps/kustomization.yaml": []byte("resources: []\n")})
-	fake.AddBranch(own, "main", map[string][]byte{
-		"apps/model-manager/kustomization.yaml":             []byte("apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n- qwen3-llminferenceservice.yaml\n"),
-		"apps/model-manager/qwen3-llminferenceservice.yaml": []byte("kind: LLMInferenceService\n"),
+
+	t.Run("its file elsewhere in that target", func(t *testing.T) {
+		local, fake, req := setup("https://github.com/acme/wc-own", map[string][]byte{
+			"apps/kustomization.yaml": []byte("resources:\n- qwen3.yaml\n"),
+			"apps/qwen3.yaml":         []byte("kind: LLMInferenceService\n"),
+		})
+		req.Target = Target{Repository: "acme/wc-own", Branch: "main", Path: "apps"}
+		_, err := committer(local, fake).Commit(asPerson(), req)
+		require.ErrorIs(t, err, backend.ErrConflict)
+		assert.Contains(t, err.Error(), "LLMInferenceService model-serving/qwen3 is applied from git by Kustomization flux-system/apps, but not from apps/model-manager/qwen3-llminferenceservice.yaml in acme/wc-own on main: remove it from the file it is written in")
+		assert.NotContains(t, err.Error(), "pass that repository")
+		assert.Empty(t, fake.PullRequests())
 	})
-	req := servingRequest(target)
-	req.Write, req.Remove, req.Existing, req.Also = nil, []*unstructured.Unstructured{isvc}, isvc, nil
 
-	_, err := committer(local, fake).Commit(asPerson(), req)
-	require.ErrorIs(t, err, backend.ErrConflict)
-	assert.Contains(t, err.Error(), "LLMInferenceService model-serving/qwen3 is applied by Kustomization flux-system/apps, which Flux on cluster wc runs itself")
-	assert.Contains(t, err.Error(), "pass repository, branch and path")
-	assert.NotContains(t, err.Error(), "written live")
-	assert.Empty(t, fake.PullRequests())
-
-	owner, applyErr := ApplyingOn(t.Context(), func(context.Context) (dynamic.Interface, error) { return local, nil }, req.Cluster, isvc)
-	require.NoError(t, applyErr)
-	assert.NotNil(t, owner, "mode apply refuses the object, so the answer does not send the caller there")
-
-	req.Target = Target{Repository: "acme/wc-own", Branch: "main", Path: "apps"}
-	res, err := committer(local, fake).Commit(asPerson(), req)
-	require.NoError(t, err)
-	assert.NotEmpty(t, res.PullRequest)
-	assert.NotContains(t, fake.Files(own, "model-manager/unload-qwen3"), "apps/model-manager/qwen3-llminferenceservice.yaml")
+	t.Run("built from a repository that is not on GitHub", func(t *testing.T) {
+		local, fake, req := setup("https://gitlab.example/acme/wc-own", nil)
+		_, err := committer(local, fake).Commit(asPerson(), req)
+		require.ErrorIs(t, err, backend.ErrConflict)
+		assert.Contains(t, err.Error(), "LLMInferenceService model-serving/qwen3 is applied by Kustomization flux-system/apps, which Flux on cluster wc runs itself, and model-manager finds no commit target for it (")
+		assert.Contains(t, err.Error(), "remove it from the file it is written in")
+		assert.NotContains(t, err.Error(), "pass that repository")
+	})
 }
 
 // namespaceOn is a cluster holding the Namespace name with labels: a remote

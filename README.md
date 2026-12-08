@@ -1072,8 +1072,9 @@ and its author. Refused: an object Flux applies from a file outside
 `model-manager/` (change it where it is written), one a HelmRelease renders,
 a removal of an object that is not in the directory (written live: the answer
 offers `mode: apply`; listed by a Kustomization from another file: remove it
-there; applied by Flux on the remote target itself: pass that Kustomization's
-`repository`, `branch` and `path`), a removal of an object git no
+there; applied by Flux on the remote target itself: the answer names the
+`repository`, `branch` and `path` that Kustomization builds from, to pass), a
+removal of an object git no
 longer holds that a Kustomization left behind because it does not prune it
 (`prune: false`, or `kustomize.toolkit.fluxcd.io/prune: disabled` on the
 object; the answer names the Kustomization and offers `mode: apply`, which
