@@ -220,11 +220,11 @@ type Cluster struct {
 	Dynamic    func(ctx context.Context) (dynamic.Interface, error)
 }
 
-// Locate is Commit's refusal of req that it decides from the clusters
-// alone, before it reads a repository: where it finds no commit target, or
-// refuses the one it finds. nil where Commit goes on to plan the request.
-// It needs no GitHub authorization.
-func (c *Committer) Locate(ctx context.Context, req Request) error {
+// TargetRefusal is Commit's refusal of req over its commit target, which it
+// decides from the clusters alone, before it reads a repository: it finds
+// no commit target, or refuses the one it finds. nil where Commit goes on
+// to plan the request. It needs no GitHub authorization.
+func (c *Committer) TargetRefusal(ctx context.Context, req Request) error {
 	for i, part := range req.parts() {
 		if _, err := c.locate(ctx, part, req.targetOf(i)); err != nil {
 			return err

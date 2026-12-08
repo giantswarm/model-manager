@@ -1970,23 +1970,27 @@ func (s *Service) PlanBackendRemoval(ctx context.Context, name backend.Name) (Ba
 }
 
 // gitOpsReason is why a ModelConfig that Flux applies blocks its backend's
-// removal, and the way out: unwire it in mode commit where mode commit finds
-// where it goes, else mode commit's own refusal (Committer.Locate), so the
-// reason never sends the caller to a call that refuses. Without mode commit,
-// it names no mode: Flux applies it again after any live removal. A read
-// that failed is an error, not a reason.
+// removal, and the way out. With mode commit it is that mode's own answer
+// to the unwire_model call CommitUnwire makes (Committer.TargetRefusal): the
+// call where it goes ahead, else its refusal, quoted as unwire_model's, so
+// the reason never sends the caller to a call that refuses. Without mode
+// commit it names no mode: Flux applies the ModelConfig again after any live
+// removal. A read that failed is an error, not a reason.
 func (s *Service) gitOpsReason(ctx context.Context, rendered *wiring.Rendered) (string, error) {
 	o := rendered.GitOps
 	if s.commit == nil {
+		if o.Source != "" {
+			return fmt.Sprintf("%s applies it from the %s, which is not a git source; remove it from that source first", o, o.Source), nil
+		}
 		return fmt.Sprintf("%s applies it; remove it where Flux applies it from first (this server offers no mode commit)", o), nil
 	}
-	err := s.commit.Locate(ctx, gitops.Request{Namespace: s.wiring.Namespace, Remove: rendered.Objects, Existing: rendered.Existing})
+	err := s.commit.TargetRefusal(ctx, gitops.Request{Namespace: s.wiring.Namespace, Remove: rendered.Objects, Existing: rendered.Existing})
 	if err == nil {
 		return fmt.Sprintf("%s applies it from git; unwire it in mode commit first", o), nil
 	}
 	for _, refusal := range []error{backend.ErrConflict, backend.ErrInvalid, backend.ErrForbidden} {
 		if errors.Is(err, refusal) {
-			return strings.TrimPrefix(err.Error(), refusal.Error()+": "), nil
+			return "unwire_model in mode commit refuses it: " + strings.TrimPrefix(err.Error(), refusal.Error()+": "), nil
 		}
 	}
 	return "", err

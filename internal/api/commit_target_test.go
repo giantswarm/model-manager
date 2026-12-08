@@ -400,8 +400,8 @@ func TestAModelConfigAppliedFromANonGitSourceIsChangedInThatSource(t *testing.T)
 
 // remove_backend's reason for a ModelConfig Flux applies is mode commit's own
 // answer: "unwire it in mode commit" only where unwire_model in mode commit
-// goes ahead, else the refusal unwire_model in mode commit gives, so the
-// reason never sends the caller to a call that refuses.
+// goes ahead, else the refusal unwire_model in mode commit gives, quoted as
+// its, so the reason never sends the caller to a call that refuses.
 func TestRemoveBackendNamesWhereAModelConfigFluxAppliesIsRemoved(t *testing.T) {
 	ownedBy := func(kind, source string) func(*testing.T, *dynamicfake.FakeDynamicClient) {
 		return func(t *testing.T, client *dynamicfake.FakeDynamicClient) {
@@ -416,6 +416,9 @@ func TestRemoveBackendNamesWhereAModelConfigFluxAppliesIsRemoved(t *testing.T) {
 		name   string
 		owner  func(*testing.T, *dynamicfake.FakeDynamicClient)
 		reason string
+		// target is the commit target that the refusal asks for, with
+		// which unwire_model in mode commit goes ahead; nil where none helps.
+		target map[string]any
 	}{
 		{name: "a Kustomization from a GitRepository", owner: ownedBy("GitRepository", labGitops.Name),
 			reason: "Kustomization flux-giantswarm/owner applies it from git; unwire it in mode commit first"},
@@ -426,7 +429,7 @@ func TestRemoveBackendNamesWhereAModelConfigFluxAppliesIsRemoved(t *testing.T) {
 		{name: "a Kustomization whose GitRepository is gone", owner: ownedBy("GitRepository", "gone"),
 			reason: "no commit target: "},
 		{name: "a Kustomization that has recorded no inventory", owner: func(t *testing.T, client *dynamicfake.FakeDynamicClient) { labelModelConfig(t, client, "pending") },
-			reason: "pass repository, branch and path"},
+			reason: "pass repository, branch and path", target: map[string]any{"repository": labGitops.String(), "branch": "main", "path": "owner"}},
 		{name: "a HelmRelease", owner: func(t *testing.T, client *dynamicfake.FakeDynamicClient) {
 			res := client.Resource(modelConfigGVR).Namespace("kagent")
 			mc, err := res.Get(t.Context(), "qwen3-0-6b", metav1.GetOptions{})
@@ -467,33 +470,52 @@ func TestRemoveBackendNamesWhereAModelConfigFluxAppliesIsRemoved(t *testing.T) {
 			assert.Contains(t, dry.Error, "qwen3:0.6b (ModelConfig kagent/qwen3-0-6b: "+blocking.Reason+"); nothing was removed")
 
 			unwired, unwireErr := callTool(t, srv, ToolUnwireModel, map[string]any{"model": "qwen3:0.6b", "mode": "commit", "dryRun": true})
-			if strings.Contains(blocking.Reason, "mode commit") {
+			refusal, refused := strings.CutPrefix(blocking.Reason, "unwire_model in mode commit refuses it: ")
+			if !refused {
+				assert.Contains(t, blocking.Reason, "; unwire it in mode commit first")
 				assert.False(t, unwireErr, "the reason sends the caller to mode commit, which goes ahead: %s", unwired)
 				return
 			}
 			assert.True(t, unwireErr, "mode commit refuses: %s", unwired)
-			assert.Contains(t, unwired, blocking.Reason, "the reason is mode commit's own refusal")
+			assert.Contains(t, unwired, refusal, "the reason is mode commit's own refusal")
+			if tc.target != nil {
+				args := map[string]any{"model": "qwen3:0.6b", "mode": "commit", "dryRun": true}
+				maps.Copy(args, tc.target)
+				unwired, unwireErr = callTool(t, srv, ToolUnwireModel, args)
+				assert.False(t, unwireErr, "the target the refusal asks for is taken: %s", unwired)
+			}
 		})
 	}
 }
 
 // Without mode commit, remove_backend's reason for a ModelConfig Flux applies
-// names no mode: neither removes it.
+// names no mode, and names the source where it is not git: the ModelConfig is
+// removed there.
 func TestRemoveBackendWithoutCommitModeNamesNoMode(t *testing.T) {
-	client := fluxClient(t, fluxKustomization("flux", labGitops.Name, kagentNamespaceID))
-	_, err := client.Resource(gitops.KustomizationGVR).Namespace("flux-giantswarm").Create(t.Context(), fluxKustomization("owner", labGitops.Name, modelConfigID), metav1.CreateOptions{})
-	require.NoError(t, err)
-	srv := documentBackendServer(t, client, nil)
-	labelModelConfig(t, client, "owner")
+	for _, tc := range []struct{ kind, source, reason string }{
+		{kind: "GitRepository", source: labGitops.Name, reason: "Kustomization flux-giantswarm/owner applies it; remove it where Flux applies it from first (this server offers no mode commit)"},
+		{kind: "OCIRepository", source: "models", reason: "Kustomization flux-giantswarm/owner applies it from the OCIRepository flux-giantswarm/models, which is not a git source; remove it from that source first"},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			client := fluxClient(t, fluxKustomization("flux", labGitops.Name, kagentNamespaceID))
+			owner := fluxKustomization("owner", tc.source, modelConfigID)
+			require.NoError(t, unstructured.SetNestedField(owner.Object, tc.kind, "spec", "sourceRef", "kind"))
+			_, err := client.Resource(gitops.KustomizationGVR).Namespace("flux-giantswarm").Create(t.Context(), owner, metav1.CreateOptions{})
+			require.NoError(t, err)
+			srv := documentBackendServer(t, client, nil)
+			labelModelConfig(t, client, "owner")
 
-	text, isErr := callTool(t, srv, ToolRemoveBackend, map[string]any{"kind": "ollama", "dryRun": true})
-	require.False(t, isErr, text)
-	var dry struct {
-		BlockedBy []service.BlockingModelConfig `json:"blockedBy"`
+			text, isErr := callTool(t, srv, ToolRemoveBackend, map[string]any{"kind": "ollama", "dryRun": true})
+			require.False(t, isErr, text)
+			var dry struct {
+				BlockedBy []service.BlockingModelConfig `json:"blockedBy"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(text), &dry))
+			require.Len(t, dry.BlockedBy, 1)
+			assert.Equal(t, tc.reason, dry.BlockedBy[0].Reason)
+			assert.NotContains(t, dry.BlockedBy[0].Reason, "mode commit first")
+		})
 	}
-	require.NoError(t, json.Unmarshal([]byte(text), &dry))
-	require.Len(t, dry.BlockedBy, 1)
-	assert.Equal(t, "Kustomization flux-giantswarm/owner applies it; remove it where Flux applies it from first (this server offers no mode commit)", dry.BlockedBy[0].Reason)
 }
 
 // documentBackendServer is the MCP server of a model-manager whose wirer
