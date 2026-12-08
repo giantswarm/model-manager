@@ -85,11 +85,14 @@ func TestCommitModeRefusals(t *testing.T) {
 	assert.Contains(t, text, "unsupported: ")
 	assert.Contains(t, text, "github.enabled")
 
-	// The input schema refuses it before the tool runs (SEP-1303), naming
-	// the argument.
+	// The input schema refuses it before the tool runs (SEP-1303), as REST
+	// refuses it in a body: invalid_request, naming the argument.
 	text, isErr = callTool(t, srv, ToolWireModel, map[string]any{"model": "qwen3:0.6b", "mode": "live"})
 	require.True(t, isErr)
-	assert.Contains(t, text, "/mode")
+	assert.Equal(t, `invalid_request: validation failed: arguments.mode: expected value to be one of "apply, commit"`, text)
+	text, isErr = callTool(t, srv, ToolWireModel, map[string]any{"model": "qwen3:0.6b", "bogus": true})
+	require.True(t, isErr)
+	assert.Equal(t, "invalid_request: validation failed: arguments.bogus: unexpected property", text)
 
 	text, _ = callTool(t, srv, ToolGetBackend, nil)
 	assert.Contains(t, text, `"commit":false`)

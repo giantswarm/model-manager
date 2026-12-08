@@ -7,6 +7,22 @@ A section is headed with the version that ships it (`## 1.26.0 - <title>`).
 A pull request that adds notes heads them `## Next - <title>`; the release
 renames each `Next` to its version.
 
+## Next - one schema and one refusal on both transports
+
+Tools state the input and output schemas huma generates for the REST
+document, and huma validates their arguments. An argument the schema refuses
+now answers `invalid_request: validation failed: arguments.<member>: <why>`,
+where it answered mcp-go's `input schema validation failed: ...` without a
+code. `delete_model`'s schema now states `unwire` defaults to true.
+
+Error messages no longer repeat their code: `unsupported: load on ollama`, not
+`unsupported: operation not supported: load on ollama`, and `invalid_request:
+model is required`. A missing object says what is missing:
+`remove_backend` on an unknown backend answers `not_found: no <name> backend
+document in <namespace>`, where it began `model not found:`. REST `detail`
+changes the same way. Codes and statuses are unchanged: clients that switch on
+the code need nothing.
+
 ## Next - REST errors and the generated contract
 
 REST errors are plain RFC 9457 problems. The nested `error` object is gone; its

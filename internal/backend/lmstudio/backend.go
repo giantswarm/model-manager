@@ -182,7 +182,7 @@ func (b *Backend) GetModel(ctx context.Context, name string) (*backend.Model, er
 		out := toModel(folded[0])
 		return &out, nil
 	}
-	return nil, fmt.Errorf("%w: %s", backend.ErrNotFound, name)
+	return nil, fmt.Errorf("%w: model %s", backend.ErrNotFound, name)
 }
 
 // ListLoaded implements backend.Backend: the library entries that have a
@@ -540,7 +540,7 @@ func mapErr(err error, name string) error {
 	case apiErr.Status == http.StatusNotFound,
 		apiErr.Code == "model_not_found", apiErr.Code == "job_not_found",
 		strings.Contains(msg, "not found"):
-		return fmt.Errorf("%w: %s", backend.ErrNotFound, name)
+		return fmt.Errorf("%w: model %s", backend.ErrNotFound, name)
 	case apiErr.Status == http.StatusBadRequest, apiErr.Status == http.StatusUnprocessableEntity,
 		apiErr.Code == "invalid_request", apiErr.Code == "invalid_arguments":
 		return fmt.Errorf("%w: %s", backend.ErrInvalid, name)
