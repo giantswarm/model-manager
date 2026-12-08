@@ -9,6 +9,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/client-go/dynamic"
+
+	"github.com/giantswarm/model-manager/internal/gitops/gitopstest"
 )
 
 func TestCommitClientSelectionErrors(t *testing.T) {
@@ -20,7 +22,7 @@ func TestCommitClientSelectionErrors(t *testing.T) {
 			selectClient := func(context.Context) (dynamic.Interface, error) { return nil, selectionError }
 			request := Request{Namespace: "kagent", Write: []*unstructured.Unstructured{modelConfig("model")}, Verb: "wire", Subject: "model"}
 			if remote {
-				request.Cluster = &Cluster{Name: "workload", KubeConfig: &wcKubeConfig, Dynamic: selectClient}
+				request.Cluster = &Cluster{Name: "workload", KubeConfig: &wcKubeConfig, Dynamic: selectClient, Discovery: gitopstest.DiscoveryFor}
 			} else {
 				committer.dyn = selectClient
 			}

@@ -29,6 +29,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
@@ -1229,6 +1230,16 @@ func (b *Backend) tokenConfigured(ctx context.Context) bool {
 // (backend.TargetClient).
 func (b *Backend) TargetDynamic(ctx context.Context) (dynamic.Interface, error) {
 	return b.dynamic(ctx)
+}
+
+// TargetDiscovery is the backend's discovery client of its target as the
+// caller (backend.TargetClient).
+func (b *Backend) TargetDiscovery(ctx context.Context) (discovery.DiscoveryInterface, error) {
+	cs, err := b.k8s(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return cs.Discovery(), nil
 }
 
 // Target is the cluster the backend acts on (backend.Targeter); nil for the

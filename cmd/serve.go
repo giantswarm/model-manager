@@ -20,6 +20,7 @@ import (
 	"github.com/giantswarm/mcp-toolkit/telemetry/tracing"
 	"github.com/giantswarm/mcp-toolkit/toolpolicy"
 	"github.com/spf13/cobra"
+	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/openapi"
@@ -454,6 +455,12 @@ func runServe(ctx context.Context, o *serveOptions) error {
 				return nil, err
 			}
 			return caller.Dynamic, nil
+		}, func(ctx context.Context) (discovery.DiscoveryInterface, error) {
+			caller, err := clients.For(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return caller.Discovery, nil
 		}).WithGitHubUser(o.githubExchangeAudience, user))
 	}
 

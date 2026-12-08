@@ -16,6 +16,7 @@ import (
 	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/giantswarm/model-manager/internal/backend"
+	"github.com/giantswarm/model-manager/internal/gitops/gitopstest"
 )
 
 // servingObject is an LLMInferenceService the Kustomization
@@ -44,7 +45,7 @@ func kustomization(inventory []string) *unstructured.Unstructured {
 }
 
 func fluxCluster(objs ...runtime.Object) dynamic.Interface {
-	return dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{KustomizationGVR: "KustomizationList"}, objs...)
+	return gitopstest.NewFakeDynamicClient(map[schema.GroupVersionResource]string{KustomizationGVR: "KustomizationList"}, objs...)
 }
 
 func TestApplyingHoldsAKustomizationToItsInventory(t *testing.T) {

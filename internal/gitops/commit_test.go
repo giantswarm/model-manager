@@ -24,6 +24,7 @@ import (
 	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/giantswarm/model-manager/internal/backend"
+	"github.com/giantswarm/model-manager/internal/gitops/gitopstest"
 )
 
 var repo = forge.Repository{Owner: "giantswarm", Name: "lab-gitops"}
@@ -58,7 +59,7 @@ func cluster(extra ...runtime.Object) dynamic.Interface {
 			"url": "https://github.com/giantswarm/lab-gitops", "ref": map[string]any{"branch": "main"},
 		}),
 	}, extra...)
-	return dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
+	return gitopstest.NewFakeDynamicClient(map[schema.GroupVersionResource]string{
 		KustomizationGVR: "KustomizationList", GitRepositoryGVR: "GitRepositoryList", HelmReleaseGVR: "HelmReleaseList", namespaceGVR: "NamespaceList",
 	}, objs...)
 }
@@ -76,7 +77,7 @@ type personKey struct{}
 // context (none: the person has not granted the App).
 func committer(dyn dynamic.Interface, fake *forgetest.Remote, unreachable ...forge.Repository) *Committer {
 	fake.UnreadableRepositories = unreachable
-	return NewCommitter(func(string) (Remote, error) { return fake, nil }, func(context.Context) (dynamic.Interface, error) { return dyn, nil }).
+	return NewCommitter(func(string) (Remote, error) { return fake, nil }, func(context.Context) (dynamic.Interface, error) { return dyn, nil }, gitopstest.DiscoveryFor).
 		WithGitHubUser(testApp, func(ctx context.Context) (*GitHubUserAccessToken, error) {
 			gh, _ := ctx.Value(personKey{}).(*GitHubUserAccessToken)
 			return gh, nil
@@ -176,7 +177,7 @@ func TestCommitWithAFetchedTokenGitHubRefuses(t *testing.T) {
 		t.Run(http.StatusText(status), func(t *testing.T) {
 			fake := forgetest.NewRemote()
 			fake.Fail = map[string]error{forge.OpReadRepository: &forge.AuthError{Op: forge.OpReadRepository, Status: status}}
-			c := NewCommitter(func(string) (Remote, error) { return fake, nil }, func(context.Context) (dynamic.Interface, error) { return cluster(), nil }).WithGitHubUser("model-manager", user)
+			c := NewCommitter(func(string) (Remote, error) { return fake, nil }, func(context.Context) (dynamic.Interface, error) { return cluster(), nil }, gitopstest.DiscoveryFor).WithGitHubUser("model-manager", user)
 
 			_, err := c.Commit(t.Context(), request)
 			require.ErrorIs(t, err, ErrAuthRequired)
@@ -199,7 +200,7 @@ func TestCommitWithAFetchedGrantNamesTheGrantedApp(t *testing.T) {
 	fake.AddBranch(repo, "main", map[string][]byte{"platform/kustomization.yaml": []byte("resources: []\n")})
 	fake.UnreadableRepositories = []forge.Repository{repo}
 	c := NewCommitter(func(string) (Remote, error) { return fake, nil },
-		func(context.Context) (dynamic.Interface, error) { return cluster(), nil }).
+		func(context.Context) (dynamic.Interface, error) { return cluster(), nil }, gitopstest.DiscoveryFor).
 		WithGitHubUser("model-manager", func(context.Context) (*GitHubUserAccessToken, error) {
 			return &GitHubUserAccessToken{Login: "jane", Token: "ghu_grant"}, nil
 		})
@@ -521,7 +522,7 @@ func TestCommitRefusesAnObjectFluxAppliesFromAnotherFile(t *testing.T) {
 func TestCommitTargets(t *testing.T) {
 	fake := forgetest.NewRemote()
 	fake.AddBranch(forge.Repository{Owner: "acme", Name: "fleet"}, "prod", map[string][]byte{})
-	bare := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{namespaceGVR: "NamespaceList"}, obj("v1", "Namespace", "", "kagent", nil, nil))
+	bare := gitopstest.NewFakeDynamicClient(map[schema.GroupVersionResource]string{namespaceGVR: "NamespaceList"}, obj("v1", "Namespace", "", "kagent", nil, nil))
 	c := committer(bare, fake)
 	req := Request{Namespace: "kagent", Write: []*unstructured.Unstructured{modelConfig("x")}, Verb: "wire", Subject: "x", DryRun: true}
 
@@ -664,7 +665,7 @@ func remoteClusters(kustomizations ...runtime.Object) (local, target dynamic.Int
 		}),
 	}, kustomizations...)
 	local = cluster(objs...)
-	target = dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{namespaceGVR: "NamespaceList"},
+	target = gitopstest.NewFakeDynamicClient(map[schema.GroupVersionResource]string{namespaceGVR: "NamespaceList"},
 		obj("v1", "Namespace", "", "model-serving", map[string]any{LabelHelmName: "wc-connectivity", LabelHelmNamespace: "org-lab"}, nil))
 	return local, target
 }
@@ -684,7 +685,7 @@ func servingRequest(target dynamic.Interface) Request {
 	isvc := obj("serving.kserve.io/v1alpha2", "LLMInferenceService", "model-serving", "qwen3", map[string]any{"app.kubernetes.io/managed-by": "model-manager"}, map[string]any{"model": map[string]any{"name": "qwen3"}})
 	return Request{
 		Namespace: "model-serving", Write: []*unstructured.Unstructured{isvc},
-		Cluster: &Cluster{Name: "wc", KubeConfig: &wcKubeConfig, Dynamic: func(context.Context) (dynamic.Interface, error) { return target, nil }},
+		Cluster: &Cluster{Name: "wc", KubeConfig: &wcKubeConfig, Dynamic: func(context.Context) (dynamic.Interface, error) { return target, nil }, Discovery: gitopstest.DiscoveryFor},
 		Also:    []Part{{Namespace: "kagent", Write: []*unstructured.Unstructured{modelConfig("qwen3")}}},
 		Verb:    "serve", Subject: "qwen3", Tool: "load_model", Summary: "Serves qwen3",
 	}
@@ -967,7 +968,7 @@ func TestARemoteRemovalOfAnObjectTheTargetsOwnFluxAppliesNamesItsCommitTarget(t 
 			"path": "./apps", "prune": true, "sourceRef": map[string]any{"kind": "GitRepository", "name": "wc-own"},
 		})
 		apps.Object["status"] = inventory("model-serving_qwen3_serving.kserve.io_LLMInferenceService")
-		target := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
+		target := gitopstest.NewFakeDynamicClient(map[schema.GroupVersionResource]string{
 			namespaceGVR: "NamespaceList", KustomizationGVR: "KustomizationList", GitRepositoryGVR: "GitRepositoryList",
 		},
 			obj("v1", "Namespace", "", "model-serving", labelledBy("wc-apps"), nil),
@@ -1035,7 +1036,7 @@ func TestARemoteRemovalOfAnObjectTheTargetsOwnFluxAppliesNamesItsCommitTarget(t 
 // target's, or one whose Flux labels name an owner that is gone, what
 // disable_model_serving leaves behind.
 func namespaceOn(name string, labels map[string]any) dynamic.Interface {
-	return dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{namespaceGVR: "NamespaceList"},
+	return gitopstest.NewFakeDynamicClient(map[schema.GroupVersionResource]string{namespaceGVR: "NamespaceList"},
 		obj("v1", "Namespace", "", name, labels, nil))
 }
 
