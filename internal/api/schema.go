@@ -121,7 +121,9 @@ func bind[T any](s toolSchema, request mcp.CallToolRequest) (T, error) {
 		value = map[string]any{}
 	}
 	res := &huma.ValidateResult{}
-	huma.Validate(s.registry, s.schema, huma.NewPathBuffer([]byte("arguments"), 0), huma.ModeWriteToServer, value, res)
+	path := huma.NewPathBuffer([]byte{}, 0)
+	path.Push("arguments")
+	huma.Validate(s.registry, s.schema, path, huma.ModeWriteToServer, value, res)
 	if len(res.Errors) > 0 {
 		details := make([]*huma.ErrorDetail, 0, len(res.Errors))
 		for _, err := range res.Errors {
