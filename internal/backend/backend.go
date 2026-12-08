@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/dynamic"
 )
 
@@ -1171,11 +1172,12 @@ type Targeter interface {
 	Target() *Target
 }
 
-// TargetClient is implemented by a backend on a remote target: its client of
-// the target as the caller, which reads a namespace's Flux provenance there
-// for commit mode.
+// TargetClient is implemented by a backend on a remote target: its clients
+// of the target as the caller, which read a namespace's Flux provenance there
+// and check a commit-mode change there for commit mode.
 type TargetClient interface {
 	TargetDynamic(ctx context.Context) (dynamic.Interface, error)
+	TargetDiscovery(ctx context.Context) (discovery.DiscoveryInterface, error)
 }
 
 // TargetOf returns b's target identity, nil when b has none.

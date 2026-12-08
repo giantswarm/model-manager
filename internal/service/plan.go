@@ -357,7 +357,7 @@ func splitForTarget(req *gitops.Request, b backend.Backend, serving, wiring []*u
 	if !ok {
 		return fmt.Errorf("%w: the backend on cluster %s offers no client of its target to read the serving namespace's provenance there", backend.ErrUnsupported, t.Cluster)
 	}
-	req.Cluster = &gitops.Cluster{Name: t.Cluster, KubeConfig: t.KubeConfigSecret(), Dynamic: client.TargetDynamic}
+	req.Cluster = &gitops.Cluster{Name: t.Cluster, KubeConfig: t.KubeConfigSecret(), Dynamic: client.TargetDynamic, Discovery: client.TargetDiscovery}
 	req.Write, req.Remove = put(serving)
 	if len(wiring) > 0 {
 		part := gitops.Part{Namespace: wiring[0].GetNamespace()}

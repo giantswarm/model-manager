@@ -9,6 +9,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/giantswarm/gitops-commit/dryrun/dryruntest"
+	"k8s.io/client-go/discovery"
+
+	"github.com/giantswarm/model-manager/internal/gitops/gitopstest"
+
 	"github.com/giantswarm/gitops-commit/forge"
 	"github.com/giantswarm/gitops-commit/forge/forgetest"
 	mcpserver "github.com/mark3labs/mcp-go/server"
@@ -94,7 +99,7 @@ func fluxServer(t *testing.T, flux *unstructured.Unstructured, b backend.Backend
 	}
 	wirer := wiring.NewKagent(client, nil, "kagent", wiring.DefaultAPIVersion, "", "kagent-model-manager")
 	svc := service.New([]backend.Backend{b}, jobs.NewManager(jobs.WithAnonymousAccess(true)), wirer, &service.WiringInfo{Namespace: "kagent"}, service.Config{}, nil).
-		WithCommitter(gitops.NewCommitter(func(string) (gitops.Remote, error) { return fake, nil }, func(context.Context) (dynamic.Interface, error) { return client, nil }).
+		WithCommitter(gitops.NewCommitter(func(string) (gitops.Remote, error) { return fake, nil }, func(context.Context) (dynamic.Interface, error) { return client, nil }, gitopstest.DiscoveryFor).
 			WithGitHubUser("model-manager", func(context.Context) (*gitops.GitHubUserAccessToken, error) {
 				return &gitops.GitHubUserAccessToken{Login: "jane", Token: "ghu_x"}, nil
 			}))
@@ -123,7 +128,7 @@ func fluxClient(t *testing.T, flux *unstructured.Unstructured) *dynamicfake.Fake
 		gitRepository(labGitops),
 		gitRepository(elsewhereRepo),
 	}
-	client := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
+	client := gitopstest.NewFakeDynamicClient(map[schema.GroupVersionResource]string{
 		modelConfigGVR: "ModelConfigList",
 		{Group: wiring.LegacyKagentGroup, Version: "v1alpha3", Resource: wiring.ModelConfigResource}: "ModelConfigList",
 		{Version: "v1", Resource: "secrets"}:                         "SecretList",
@@ -431,7 +436,7 @@ func TestRemoveBackendNamesWhereAModelConfigFluxAppliesIsRemoved(t *testing.T) {
 				"owner/model-manager/kustomization.yaml": []byte("resources:\n- qwen3-0-6b.yaml\n"),
 				"owner/model-manager/qwen3-0-6b.yaml":    []byte("kind: ModelConfig\n"),
 			})
-			srv := documentBackendServer(t, client, gitops.NewCommitter(func(string) (gitops.Remote, error) { return fake, nil }, func(context.Context) (dynamic.Interface, error) { return client, nil }).
+			srv := documentBackendServer(t, client, gitops.NewCommitter(func(string) (gitops.Remote, error) { return fake, nil }, func(context.Context) (dynamic.Interface, error) { return client, nil }, gitopstest.DiscoveryFor).
 				WithGitHubUser("model-manager", func(context.Context) (*gitops.GitHubUserAccessToken, error) {
 					return &gitops.GitHubUserAccessToken{Login: "jane", Token: "ghu_x"}, nil
 				}))
@@ -584,6 +589,10 @@ func (r remoteServingBackend) TargetDynamic(context.Context) (dynamic.Interface,
 	return r.client, nil
 }
 
+func (r remoteServingBackend) TargetDiscovery(ctx context.Context) (discovery.DiscoveryInterface, error) {
+	return gitopstest.DiscoveryFor(ctx)
+}
+
 // labFleet is the fleet repository of the remote target wc.
 var labFleet = forge.Repository{Owner: "giantswarm", Name: "lab-fleet"}
 
@@ -647,6 +656,7 @@ func TestUnloadModelOnARemoteTargetCommitsWhereTheTargetsKustomizationListsIt(t 
 				"apiVersion": "v1", "kind": "Namespace",
 				"metadata": map[string]any{"name": "model-serving", "labels": map[string]any{gitops.LabelKustomizeName: "wc-apps", gitops.LabelKustomizeNamespace: "org-lab"}},
 			}})
+			dryruntest.Answer(target)
 			b := remoteServingBackend{
 				servingBackend: servingBackend{fakeBackend: newFakeBackend(), serving: serving},
 				target:         backend.Target{Cluster: "wc", Organization: tc.organization, ServingNamespace: "model-serving"},

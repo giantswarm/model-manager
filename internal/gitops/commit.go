@@ -10,8 +10,10 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/giantswarm/gitops-commit/dryrun"
 	"github.com/giantswarm/gitops-commit/forge"
 	"github.com/giantswarm/gitops-commit/layout"
+	"github.com/giantswarm/gitops-commit/manifest"
 	"github.com/giantswarm/gitops-commit/provenance"
 	"github.com/giantswarm/gitops-commit/target"
 	fluxtarget "github.com/giantswarm/gitops-commit/target/flux"
@@ -20,6 +22,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/dynamic"
 	sigsyaml "sigs.k8s.io/yaml"
 
@@ -30,6 +33,10 @@ import (
 // directory the owning Flux Kustomization builds from (gitops-commit's
 // layout: its own kustomization.yaml, the parent's entry).
 const Directory = "model-manager"
+
+// fieldManager is the field manager of model-manager's live writes, which the
+// dry run as the caller applies with.
+const fieldManager = "model-manager"
 
 // The Flux objects commit mode follows to the repository that owns a
 // namespace.
@@ -96,17 +103,19 @@ type Committer struct {
 	// user fetches the person's user access token per commit (nil: every
 	// commit is refused); grantApp is muster's name for the provider App the
 	// person granted.
-	user     GitHubUser
-	grantApp string
-	dyn      func(ctx context.Context) (dynamic.Interface, error)
+	user      GitHubUser
+	grantApp  string
+	dyn       func(ctx context.Context) (dynamic.Interface, error)
+	discovery func(ctx context.Context) (discovery.DiscoveryInterface, error)
 }
 
-// NewCommitter builds a Committer; dyn is the Kubernetes client of the call
-// (the caller's own under downstream OAuth), which reads the Flux objects.
-// It commits once WithGitHubUser says how to fetch the person's user access
-// token.
-func NewCommitter(remote RemoteFor, dyn func(ctx context.Context) (dynamic.Interface, error)) *Committer {
-	return &Committer{remote: remote, dyn: dyn}
+// NewCommitter builds a Committer; dyn and disc are the Kubernetes clients of
+// the call on model-manager's own cluster (the caller's own under downstream
+// OAuth): dyn reads the Flux objects, and both check each part as the caller
+// before the pull request. It commits once WithGitHubUser says how to fetch
+// the person's user access token.
+func NewCommitter(remote RemoteFor, dyn func(ctx context.Context) (dynamic.Interface, error), disc func(ctx context.Context) (discovery.DiscoveryInterface, error)) *Committer {
+	return &Committer{remote: remote, dyn: dyn, discovery: disc}
 }
 
 // WithGitHubUser fetches the person's user access token on demand for
@@ -218,6 +227,9 @@ type Cluster struct {
 	// unconfirmed.
 	KubeConfig *types.NamespacedName
 	Dynamic    func(ctx context.Context) (dynamic.Interface, error)
+	// Discovery is the caller's discovery client of the cluster, which maps
+	// the part's kinds for the dry run as the caller.
+	Discovery func(ctx context.Context) (discovery.DiscoveryInterface, error)
 }
 
 // TargetRefusal is Commit's refusal of req over its commit target, which it
@@ -274,6 +286,7 @@ func (l location) directory() layout.Directory {
 // answer it gets.
 type planned struct {
 	loc  location
+	part Part
 	plan *layout.Plan
 	res  *PartResult
 }
@@ -353,6 +366,9 @@ func (c *Committer) Commit(ctx context.Context, req Request) (*Result, error) {
 	var changes []forge.Change
 	for _, p := range plans {
 		if p.plan != nil && p.plan.Changed() {
+			if err := c.checkAsCaller(ctx, p); err != nil {
+				return nil, err
+			}
 			changes = append(changes, p.plan.Change())
 		}
 	}
@@ -379,6 +395,38 @@ func (c *Committer) Commit(ctx context.Context, req Request) (*Result, error) {
 		out.Also = append(out.Also, *p.res)
 	}
 	return out, nil
+}
+
+// checkAsCaller asks the cluster p's part lands on whether it accepts the
+// part from the caller (gitops-commit's dryrun.Checker, DryRunAll, the call's
+// clients): every object written is server-side applied, and every object
+// removed deleted where the Kustomization prunes, so RBAC and admission
+// decide as for the same writes in mode apply. Flux applies the merge with
+// its own identity; the check keeps it from doing for the caller what
+// Kubernetes would refuse them. A refusal is backend.ErrForbidden naming each
+// refused object.
+func (c *Committer) checkAsCaller(ctx context.Context, p planned) error {
+	dynFor, discFor := c.dyn, c.discovery
+	if p.part.Cluster != nil {
+		dynFor, discFor = p.part.Cluster.Dynamic, p.part.Cluster.Discovery
+	}
+	if dynFor == nil || discFor == nil {
+		return fmt.Errorf("commit mode has no client to check the change as the caller on %s", p.part.on())
+	}
+	dyn, err := dynFor(ctx)
+	if err != nil {
+		return err
+	}
+	disc, err := discFor(ctx)
+	if err != nil {
+		return err
+	}
+	change := manifest.Change{Apply: p.part.Write, Remove: p.part.Remove, Prune: p.loc.prune}
+	err = dryrun.NewChecker(dyn, disc, fieldManager).Check(ctx, change)
+	if errors.Is(err, dryrun.ErrRefused) {
+		return fmt.Errorf("%w: %v: commit mode opens the pull request only for a change the cluster accepts from you", backend.ErrForbidden, err)
+	}
+	return err
 }
 
 // reachable reports whether the App's token reaches repo; reached caches
@@ -466,7 +514,7 @@ func (c *Committer) plan(ctx context.Context, remote Remote, loc location, part 
 	if len(part.Remove) > 0 && !loc.prune && loc.kustomization != "" {
 		res.LiveSteps = append(res.LiveSteps, fmt.Sprintf("Flux does not prune Kustomization %s (spec.prune false): after the merge the objects stay on the installation, dropped from the Kustomization's inventory — repeat the call in mode apply once the pull request has merged, and model-manager removes them live", loc.kustomization))
 	}
-	return planned{loc: loc, plan: plan, res: res}, nil
+	return planned{loc: loc, part: part, plan: plan, res: res}, nil
 }
 
 // inDirectory refuses a write on an object Flux applies from a file outside

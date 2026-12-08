@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/giantswarm/model-manager/internal/gitops/gitopstest"
+
 	"github.com/giantswarm/gitops-commit/forge/forgetest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -97,7 +99,7 @@ func TestCommitModeRefusals(t *testing.T) {
 	text, _ = callTool(t, srv, ToolGetBackend, nil)
 	assert.Contains(t, text, `"commit":false`)
 
-	svc.WithCommitter(gitops.NewCommitter(func(string) (gitops.Remote, error) { return forgetest.NewRemote(), nil }, func(context.Context) (dynamic.Interface, error) { return nil, nil }))
+	svc.WithCommitter(gitops.NewCommitter(func(string) (gitops.Remote, error) { return forgetest.NewRemote(), nil }, func(context.Context) (dynamic.Interface, error) { return nil, nil }, gitopstest.DiscoveryFor))
 	text, _ = callTool(t, srv, ToolGetBackend, nil)
 	assert.Contains(t, text, `"commit":true`)
 
@@ -143,7 +145,7 @@ func TestOperationalDryRunsDoNothing(t *testing.T) {
 		require.True(t, isErr, tool)
 		assert.Contains(t, text, "unsupported: ", tool)
 	}
-	svc.WithCommitter(gitops.NewCommitter(func(string) (gitops.Remote, error) { return forgetest.NewRemote(), nil }, func(context.Context) (dynamic.Interface, error) { return nil, nil }))
+	svc.WithCommitter(gitops.NewCommitter(func(string) (gitops.Remote, error) { return forgetest.NewRemote(), nil }, func(context.Context) (dynamic.Interface, error) { return nil, nil }, gitopstest.DiscoveryFor))
 	text, isErr := callTool(t, srv, ToolLoadModel, map[string]any{"model": "qwen3:0.6b", "mode": "commit"})
 	require.True(t, isErr)
 	assert.Contains(t, text, "only kserve")

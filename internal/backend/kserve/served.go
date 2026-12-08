@@ -550,7 +550,7 @@ func (b *Backend) fluxCluster() *gitops.Cluster {
 	if t.Local() {
 		return nil
 	}
-	return &gitops.Cluster{Name: t.Cluster, KubeConfig: t.KubeConfigSecret(), Dynamic: b.dynamic}
+	return &gitops.Cluster{Name: t.Cluster, KubeConfig: t.KubeConfigSecret(), Dynamic: b.dynamic, Discovery: b.TargetDiscovery}
 }
 
 // fluxDynamic is the call's client of the cluster Flux runs on: the local

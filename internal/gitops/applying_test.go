@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/giantswarm/model-manager/internal/gitops/gitopstest"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -44,7 +46,7 @@ func kustomization(inventory []string) *unstructured.Unstructured {
 }
 
 func fluxCluster(objs ...runtime.Object) dynamic.Interface {
-	return dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{KustomizationGVR: "KustomizationList"}, objs...)
+	return gitopstest.NewFakeDynamicClient(map[schema.GroupVersionResource]string{KustomizationGVR: "KustomizationList"}, objs...)
 }
 
 func TestApplyingHoldsAKustomizationToItsInventory(t *testing.T) {
