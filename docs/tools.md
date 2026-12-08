@@ -45,7 +45,7 @@ One backend per name (default: the kind); kserve takes one per serving cluster, 
     },
     "name": {
       "type": "string",
-      "description": "Backend name (default: the kind); kserve also takes kserve-\u003ccluster\u003e, one backend per serving cluster"
+      "description": "Backend name (default: the kind); kserve also takes kserve-<cluster>, one backend per serving cluster"
     },
     "endpoint": {
       "type": "string",
@@ -73,7 +73,7 @@ One backend per name (default: the kind); kserve takes one per serving cluster, 
     },
     "organization": {
       "type": "string",
-      "description": "kserve: target organization, naming Secret org-\u003corganization\u003e/\u003ccluster\u003e-kubeconfig (none: no commit target; Flux-labelled objects not unloaded live)"
+      "description": "kserve: target organization, naming Secret org-<organization>/<cluster>-kubeconfig (none: no commit target; Flux-labelled objects not unloaded live)"
     },
     "apiServer": {
       "type": "string",
@@ -101,7 +101,7 @@ One backend per name (default: the kind); kserve takes one per serving cluster, 
     },
     "gpuPoolNodeSelector": {
       "type": "string",
-      "description": "kserve: the GPU pool's node labels, key=value[,key=value] (giantswarm.io/machine-pool=\u003ccluster\u003e-\u003cpool\u003e); replaces the discovery's gpuPool.nodeSelector"
+      "description": "kserve: the GPU pool's node labels, key=value[,key=value] (giantswarm.io/machine-pool=<cluster>-<pool>); replaces the discovery's gpuPool.nodeSelector"
     },
     "dryRun": {
       "type": "boolean",
@@ -528,7 +528,7 @@ kserve: refused with unavailable, nothing created, without the llm-d control pla
     },
     "path": {
       "type": "string",
-      "description": "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under \u003cpath\u003e/model-manager/"
+      "description": "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under <path>/model-manager/"
     }
   },
   "additionalProperties": false
@@ -604,7 +604,7 @@ Refused with conflict, nothing removed, while a ModelConfig of the backend no mo
   "properties": {
     "name": {
       "type": "string",
-      "description": "Backend name as list_backends shows it (kserve, kserve-\u003ccluster\u003e, ollama, ...); required unless kind is given"
+      "description": "Backend name as list_backends shows it (kserve, kserve-<cluster>, ollama, ...); required unless kind is given"
     },
     "kind": {
       "type": "string",
@@ -745,7 +745,7 @@ On kserve only a ModelConfig this model-manager created is unwired; any other is
     },
     "path": {
       "type": "string",
-      "description": "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under \u003cpath\u003e/model-manager/"
+      "description": "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under <path>/model-manager/"
     }
   },
   "required": [
@@ -797,7 +797,7 @@ Also removes a leftover without an instance label (written before model-manager 
     },
     "path": {
       "type": "string",
-      "description": "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under \u003cpath\u003e/model-manager/"
+      "description": "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under <path>/model-manager/"
     }
   },
   "required": [
@@ -861,7 +861,7 @@ The backend decides how the ModelConfig authenticates (a kserve model on the mod
     },
     "path": {
       "type": "string",
-      "description": "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under \u003cpath\u003e/model-manager/"
+      "description": "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under <path>/model-manager/"
     }
   },
   "required": [
