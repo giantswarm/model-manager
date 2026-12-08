@@ -977,7 +977,7 @@ func TestARemoteRemovalOfAnObjectTheTargetsOwnFluxAppliesAsksForItsRepository(t 
 	fake := forgetest.NewRemote()
 	fake.AddBranch(fleet, "main", map[string][]byte{"clusters/wc/wc-apps/kustomization.yaml": []byte("resources: []\n")})
 	fake.AddBranch(own, "main", map[string][]byte{
-		"apps/model-manager/kustomization.yaml":            []byte("apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n- qwen3-llminferenceservice.yaml\n"),
+		"apps/model-manager/kustomization.yaml":             []byte("apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n- qwen3-llminferenceservice.yaml\n"),
 		"apps/model-manager/qwen3-llminferenceservice.yaml": []byte("kind: LLMInferenceService\n"),
 	})
 	req := servingRequest(target)
