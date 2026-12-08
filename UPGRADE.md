@@ -7,7 +7,7 @@ A section is headed with the version that ships it (`## 1.26.0 - <title>`).
 A pull request that adds notes heads them `## Next - <title>`; the release
 renames each `Next` to its version.
 
-## Next - one schema and one refusal on both transports
+## 2.0.0 - one schema and one refusal on both transports
 
 Tools state the input and output schemas huma generates for the REST
 document, and huma validates their arguments. An argument the schema refuses
@@ -23,7 +23,7 @@ document in <namespace>`, where it began `model not found:`. REST `detail`
 changes the same way. Codes and statuses are unchanged: clients that switch on
 the code need nothing.
 
-## Next - REST errors and the generated contract
+## 2.0.0 - REST errors and the generated contract
 
 REST errors are plain RFC 9457 problems. The nested `error` object is gone; its
 members move to the top level:
@@ -48,7 +48,7 @@ the `bearer` security scheme (optional, for installations with OAuth off) and
 the 401 every operation can answer, with its `WWW-Authenticate` challenge, and
 lists the probes `/healthz`, `/readyz` and `/backendz` without security.
 
-## Next - REST writes from the tools' types
+## 2.0.0 - REST writes from the tools' types
 
 The write routes and tools now share one input and one output type per
 operation. Both transports take the same members and answer the same body.
@@ -84,7 +84,7 @@ REST clients, such as the portal backend, must also change:
 - New routes: `POST /api/v1/backends` (`add_backend`) and
   `DELETE /api/v1/backends/{name}` (`remove_backend`).
 
-## Next - REST reads from the tools' types
+## 2.0.0 - REST reads from the tools' types
 
 The REST read routes now take the same inputs and answer the same bodies as
 the MCP tools. REST clients, such as the portal backend, must change:
@@ -109,7 +109,7 @@ refused before the tool runs, with a tool error that names it (SEP-1303)
 instead of an `invalid_request:` message. Results carry `structuredContent`
 beside the JSON text.
 
-## Next - REST guard and error statuses
+## 2.0.0 - REST guard and error statuses
 
 The REST API (`/api/v1`) now gets the same Host and Origin checks as the MCP
 endpoint. A browser request from an origin not listed in `mcp.allowedOrigins`
@@ -169,7 +169,7 @@ backend configuration is not tenant isolation (giantswarm/giantswarm#39787).
 REST removal is tracked separately in giantswarm/model-manager#488 and must land
 before stable 2.0 promotion.
 
-## Next — Flux provenance on a remote kserve target
+## 2.0.0 — Flux provenance on a remote kserve target
 
 - **`organization` on remote kserve documents.** Mode commit on a remote
   target now confirms the serving object's Flux provenance through the
@@ -199,7 +199,7 @@ before stable 2.0 promotion.
   Kustomizations there gets `forbidden` from them, unless a Kustomization on
   the target itself confirms the owner.
 
-## Next — allowed hosts and trusted origins
+## 1.26.0 — allowed hosts and trusted origins
 
 - **Browser and proxy access.** `/mcp` refuses cross-origin browser requests and,
   on a loopback listener, a foreign `Host`. A proxy in the same pod that keeps the
