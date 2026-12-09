@@ -680,9 +680,11 @@ func (p Part) on() string {
 // apply find none too: a removal of that object follows its namespace only
 // without a caller's target. A read that failed, a source that gives no
 // commit target, and a write into the directory of a Kustomization that
-// substitutes from ConfigMaps or Secrets (substitution) are errors whether the
-// caller names a target or not. The caller's target is checked before
-// anything is read.
+// model-manager finds and that substitutes from ConfigMaps or Secrets
+// (substitution) are errors whether the caller names a target or not. A
+// target the caller names where model-manager finds none is not held to
+// substitution: model-manager holds no Kustomization of it. The caller's
+// target is checked before anything is read.
 func (c *Committer) locate(ctx context.Context, part Part, target Target) (location, error) {
 	labelled := part.labelled()
 	if labelled != nil && labelled.Kind == KindHelmRelease {
@@ -999,13 +1001,15 @@ func (c *Committer) owner(ctx context.Context, gvr schema.GroupVersionResource, 
 // keep the objects there. The refusal is not one in which model-manager finds
 // no target (noTargetError), so a target the caller names, the same
 // directory too, does not take its place. Mode apply is a way out for a new
-// object only: it refuses an object Flux applies.
+// object and for one written live: it refuses an object Flux applies. A part
+// that writes an existing object with Flux labels reaches this check only
+// for the Kustomization that lists that object (find).
 func substitution(ks *unstructured.Unstructured, part Part) error {
 	if len(part.Write) == 0 || !substitutesFrom(ks) {
 		return nil
 	}
 	way := "or write them where another Kustomization applies them"
-	if part.Existing == nil {
+	if part.labelled() == nil {
 		way = "write them where another Kustomization applies them, or use mode apply"
 	}
 	return fmt.Errorf("%w: the %s for %s go to the directory of Kustomization %s/%s, which sets spec.postBuild.substituteFrom: Flux fills each ${...} in the files it applies with values from ConfigMaps or Secrets that you may not be able to read. Remove spec.postBuild.substituteFrom from that Kustomization, %s; nothing was written",
@@ -1051,13 +1055,16 @@ func moves(owner *Owner, ks *unstructured.Unstructured, part Part) error {
 // (releaseLocation): the resolver confirms no HelmRelease. A Kustomization
 // whose targetNamespace would move the part's objects, and a source that
 // gives no commit target, find none; a read that fails is an error. A part
-// that writes objects into the directory of a Kustomization that substitutes
-// from ConfigMaps or Secrets is refused (substitution) where its source gives
-// that directory, whether the Kustomization moves the objects or not.
+// that writes objects there is refused first when the Kustomization
+// substitutes from ConfigMaps or Secrets (substitution), also where its
+// source gives no commit target: a target the caller names may still be its
+// directory.
 func kustomizationLocation(ctx context.Context, dyn dynamic.Interface, ks *unstructured.Unstructured, part Part) (location, error) {
+	if err := substitution(ks, part); err != nil {
+		return location{}, err
+	}
 	owner := &Owner{Kind: KindKustomization, Namespace: ks.GetNamespace(), Name: ks.GetName()}
-	refusal := substitution(ks, part)
-	if err := moves(owner, ks, part); err != nil && refusal == nil {
+	if err := moves(owner, ks, part); err != nil {
 		return location{}, noTargetError{err}
 	}
 	var flux fluxtarget.Objects
@@ -1079,11 +1086,8 @@ func kustomizationLocation(ctx context.Context, dyn dynamic.Interface, ks *unstr
 		// A missing GitRepository is fluxtarget.ErrNotFound from Resolve.
 	}
 	loc, err := flux.Resolve(k.Namespace, k.Name)
-	switch {
-	case err != nil:
+	if err != nil {
 		return location{}, noTargetError{fmt.Errorf("%w: %s: no commit target: %v — pass repository, branch and path", backend.ErrInvalid, owner, err)}
-	case refusal != nil:
-		return location{}, refusal
 	}
 	return location{Location: loc, kustomization: k.Namespace + "/" + k.Name, prune: k.Prune}, nil
 }

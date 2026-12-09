@@ -491,15 +491,14 @@ func listIn(t *testing.T, dyn dynamic.Interface, name string, ids ...string) {
 	require.NoError(t, err)
 }
 
-// setKustomization sets field of the Kustomization namespace/name on dyn to
-// value.
-func setKustomization(t *testing.T, dyn dynamic.Interface, namespace, name string, value any, field ...string) {
+// setField sets field of the gvr object namespace/name on dyn to value.
+func setField(t *testing.T, dyn dynamic.Interface, gvr schema.GroupVersionResource, namespace, name string, value any, field ...string) {
 	t.Helper()
-	res := dyn.Resource(KustomizationGVR).Namespace(namespace)
-	ks, err := res.Get(t.Context(), name, metav1.GetOptions{})
+	res := dyn.Resource(gvr).Namespace(namespace)
+	o, err := res.Get(t.Context(), name, metav1.GetOptions{})
 	require.NoError(t, err)
-	require.NoError(t, unstructured.SetNestedField(ks.Object, value, field...))
-	_, err = res.Update(t.Context(), ks, metav1.UpdateOptions{})
+	require.NoError(t, unstructured.SetNestedField(o.Object, value, field...))
+	_, err = res.Update(t.Context(), o, metav1.UpdateOptions{})
 	require.NoError(t, err)
 }
 
@@ -609,13 +608,14 @@ func untouched(t *testing.T, dyn dynamic.Interface) *Committer {
 // Flux fills each ${...} in the files of a Kustomization that sets
 // spec.postBuild.substituteFrom with values from ConfigMaps or Secrets that
 // the person may not read. So a write into its directory is refused: of an
-// object it lists, of a new object in the namespace it applies, and of a new
-// object on a remote target in a namespace a HelmRelease renders. The dry
-// run, the commit and TargetRefusal answer the same refusal, before GitHub is
-// reached, also for the request's second part. A target the caller names
-// does not take its place, also where it is that directory and where the
-// Kustomization moves the objects too. A value that is no list is refused
-// too (giantswarm/connector-manager#22, item 3).
+// object it lists, of a new object or one written live in the namespace it
+// applies, and of a new object on a remote target in a namespace a
+// HelmRelease renders. The dry run, the commit and TargetRefusal answer the
+// same refusal, before GitHub is reached, also for the request's second part.
+// A target the caller names does not take its place, also where it is that
+// directory, where the Kustomization moves the objects too, and where the
+// resolver finds no commit target in its source. A value that is no list is
+// refused too (giantswarm/connector-manager#22, item 3).
 func TestCommitRefusesAWriteIntoAKustomizationThatSubstitutesFromConfigMapsOrSecrets(t *testing.T) {
 	write := []*unstructured.Unstructured{modelConfig("x")}
 	// listed is a write of modelConfig x, which flux-giantswarm/flux lists,
@@ -624,7 +624,7 @@ func TestCommitRefusesAWriteIntoAKustomizationThatSubstitutesFromConfigMapsOrSec
 		return func(t *testing.T) (dynamic.Interface, Request) {
 			dyn := cluster()
 			listIn(t, dyn, "flux", "_kagent__Namespace", modelConfigID("x"))
-			setKustomization(t, dyn, "flux-giantswarm", "flux", substitutesFromASecret, "spec", "postBuild", "substituteFrom")
+			setField(t, dyn, KustomizationGVR, "flux-giantswarm", "flux", substitutesFromASecret, "spec", "postBuild", "substituteFrom")
 			return dyn, Request{Namespace: "kagent", Write: write, Existing: applied("x", "flux"), Target: named, Verb: "wire", Subject: "x"}
 		}
 	}
@@ -633,19 +633,24 @@ func TestCommitRefusesAWriteIntoAKustomizationThatSubstitutesFromConfigMapsOrSec
 		// setup is the cluster and the request.
 		setup func(t *testing.T) (dynamic.Interface, Request)
 		// kustomization is the Kustomization the refusal names; modeApply:
-		// the refusal offers mode apply (a new object).
+		// the refusal offers mode apply (an object Flux does not apply).
 		kustomization string
 		modeApply     bool
 	}{
 		{name: "a new object", kustomization: "flux-giantswarm/flux", modeApply: true, setup: func(t *testing.T) (dynamic.Interface, Request) {
 			dyn := cluster()
-			setKustomization(t, dyn, "flux-giantswarm", "flux", substitutesFromASecret, "spec", "postBuild", "substituteFrom")
+			setField(t, dyn, KustomizationGVR, "flux-giantswarm", "flux", substitutesFromASecret, "spec", "postBuild", "substituteFrom")
 			return dyn, Request{Namespace: "kagent", Write: write, Verb: "wire", Subject: "x"}
 		}},
 		{name: "a new object, with a substituteFrom that is no list", kustomization: "flux-giantswarm/flux", modeApply: true, setup: func(t *testing.T) (dynamic.Interface, Request) {
 			dyn := cluster()
-			setKustomization(t, dyn, "flux-giantswarm", "flux", map[string]any{"kind": "Secret", "name": "cluster-values"}, "spec", "postBuild", "substituteFrom")
+			setField(t, dyn, KustomizationGVR, "flux-giantswarm", "flux", map[string]any{"kind": "Secret", "name": "cluster-values"}, "spec", "postBuild", "substituteFrom")
 			return dyn, Request{Namespace: "kagent", Write: write, Verb: "wire", Subject: "x"}
+		}},
+		{name: "an object written live, without Flux labels", kustomization: "flux-giantswarm/flux", modeApply: true, setup: func(t *testing.T) (dynamic.Interface, Request) {
+			dyn := cluster()
+			setField(t, dyn, KustomizationGVR, "flux-giantswarm", "flux", substitutesFromASecret, "spec", "postBuild", "substituteFrom")
+			return dyn, Request{Namespace: "kagent", Write: write, Existing: modelConfig("x"), Verb: "wire", Subject: "x"}
 		}},
 		{name: "an object its Kustomization lists", kustomization: "flux-giantswarm/flux", setup: listed(Target{})},
 		{name: "an object its Kustomization lists, to that directory named by the caller", kustomization: "flux-giantswarm/flux", setup: listed(Target{Repository: "giantswarm/lab-gitops", Branch: "main", Path: "platform"})},
@@ -659,12 +664,21 @@ func TestCommitRefusesAWriteIntoAKustomizationThatSubstitutesFromConfigMapsOrSec
 		}},
 		{name: "a new object on a remote target, in a namespace a HelmRelease renders", kustomization: "org-lab/wc-out-of-band", modeApply: true, setup: func(t *testing.T) (dynamic.Interface, Request) {
 			local, target := remoteClusters(wcKustomization("wc-out-of-band", "wc-kubeconfig"))
-			setKustomization(t, local, "org-lab", "wc-out-of-band", substitutesFromASecret, "spec", "postBuild", "substituteFrom")
+			setField(t, local, KustomizationGVR, "org-lab", "wc-out-of-band", substitutesFromASecret, "spec", "postBuild", "substituteFrom")
 			return local, servingRequest(target)
+		}},
+		{name: "a new object on a remote target, to that directory named by the caller, where the source names its branch by ref.name", kustomization: "org-lab/wc-out-of-band", modeApply: true, setup: func(t *testing.T) (dynamic.Interface, Request) {
+			// The resolver reads spec.ref.branch only: it finds no commit target.
+			local, target := remoteClusters(wcKustomization("wc-out-of-band", "wc-kubeconfig"))
+			setField(t, local, KustomizationGVR, "org-lab", "wc-out-of-band", substitutesFromASecret, "spec", "postBuild", "substituteFrom")
+			setField(t, local, GitRepositoryGVR, "org-lab", "lab-fleet", map[string]any{"name": "refs/heads/main"}, "spec", "ref")
+			req := servingRequest(target)
+			req.Target = Target{Repository: "giantswarm/lab-fleet", Branch: "main", Path: "clusters/wc/wc-out-of-band"}
+			return local, req
 		}},
 		{name: "the ModelConfig of a load on a remote target, the request's second part", kustomization: "flux-giantswarm/flux", modeApply: true, setup: func(t *testing.T) (dynamic.Interface, Request) {
 			local, target := remoteClusters(wcKustomization("wc-out-of-band", "wc-kubeconfig"))
-			setKustomization(t, local, "flux-giantswarm", "flux", substitutesFromASecret, "spec", "postBuild", "substituteFrom")
+			setField(t, local, KustomizationGVR, "flux-giantswarm", "flux", substitutesFromASecret, "spec", "postBuild", "substituteFrom")
 			return local, servingRequest(target)
 		}},
 	} {
@@ -714,7 +728,7 @@ func TestCommitIntoAKustomizationThatSubstitutesNothingFromConfigMapsOrSecretsOp
 			fake := forgetest.NewRemote()
 			fake.AddBranch(repo, "main", map[string][]byte{"platform/kustomization.yaml": []byte("resources: []\n")})
 			dyn := cluster()
-			setKustomization(t, dyn, "flux-giantswarm", "flux", postBuild, "spec", "postBuild")
+			setField(t, dyn, KustomizationGVR, "flux-giantswarm", "flux", postBuild, "spec", "postBuild")
 			res, err := committer(dyn, fake).Commit(asPerson(), Request{Namespace: "kagent", Write: []*unstructured.Unstructured{modelConfig("x")}, Verb: "wire", Subject: "x"})
 			require.NoError(t, err)
 			assert.NotEmpty(t, res.PullRequest)
@@ -736,7 +750,7 @@ func TestCommitOfARemovalFromAKustomizationThatSubstitutesFromConfigMapsOrSecret
 	})
 	dyn := cluster()
 	listIn(t, dyn, "flux", "_kagent__Namespace", modelConfigID("x"))
-	setKustomization(t, dyn, "flux-giantswarm", "flux", substitutesFromASecret, "spec", "postBuild", "substituteFrom")
+	setField(t, dyn, KustomizationGVR, "flux-giantswarm", "flux", substitutesFromASecret, "spec", "postBuild", "substituteFrom")
 	req := Request{Namespace: "kagent", Remove: []*unstructured.Unstructured{modelConfig("x")}, Existing: applied("x", "flux"), Verb: "unwire", Subject: "x"}
 	c := committer(dyn, fake)
 
@@ -782,7 +796,7 @@ func TestCommitInANamespaceAHelmReleaseRenders(t *testing.T) {
 				listIn(t, dyn, "flux", "_kagent__Namespace", releaseID)
 			}
 			if tc.sourceKind != "" {
-				setKustomization(t, dyn, "flux-giantswarm", "flux", tc.sourceKind, "spec", "sourceRef", "kind")
+				setField(t, dyn, KustomizationGVR, "flux-giantswarm", "flux", tc.sourceKind, "spec", "sourceRef", "kind")
 			}
 			fake := forgetest.NewRemote()
 			fake.AddBranch(repo, "main", map[string][]byte{"platform/kustomization.yaml": []byte("resources: []\n")})

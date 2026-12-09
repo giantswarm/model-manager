@@ -1082,14 +1082,16 @@ removes it live), a
 removal of an object git does not hold whose labels name a Kustomization that
 has recorded no inventory yet (call again once Flux applied it), a
 Kustomization whose `targetNamespace` would move the objects, a write (not
-a removal) into the directory of a Kustomization that sets
-`spec.postBuild.substituteFrom` (`invalid_request`, also where `repository`,
-`branch` and `path` name that directory: Flux fills each `${...}` in the
-files with values from ConfigMaps or Secrets that the person may not be able
-to read; the answer names the Kustomization, and the way out is to remove
-`substituteFrom` from it or to write where another Kustomization applies, and
-for a new object mode apply; inline `spec.postBuild.substitute` values are
-allowed), a directory
+a removal) into the directory of a Kustomization that model-manager finds and
+that sets `spec.postBuild.substituteFrom` (`invalid_request`, also where
+`repository`, `branch` and `path` name that directory: Flux fills each
+`${...}` in the files with values from ConfigMaps or Secrets that the person
+may not be able to read; the answer names the Kustomization, and the way out
+is to remove `substituteFrom` from it or to write where another Kustomization
+applies, and for an object that Flux does not apply mode apply; inline
+`spec.postBuild.substitute` values are allowed; a target that `repository`,
+`branch` and `path` name where model-manager finds no Kustomization is not
+checked), a directory
 with two kustomization files (`conflict`, naming the directory and the files:
 keep one), and a file the commit adds that the base got while the call ran
 (`conflict`: call again; the new call plans against the new base). The plan

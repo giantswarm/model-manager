@@ -59,7 +59,7 @@ func TestCommitChecksARemovalWhereTheKustomizationPrunes(t *testing.T) {
 			"platform/model-manager/x.yaml":             []byte("kind: ModelConfig\n"),
 		})
 		dyn := cluster()
-		setKustomization(t, dyn, "flux-giantswarm", "flux", prune, "spec", "prune")
+		setField(t, dyn, KustomizationGVR, "flux-giantswarm", "flux", prune, "spec", "prune")
 		refuse(t, dyn, "delete", modelConfigGVR)
 		res, err := committer(dyn, fake).Commit(asPerson(), Request{Namespace: "kagent", Remove: []*unstructured.Unstructured{modelConfig("x")}, Verb: "unwire", Subject: "x"})
 		if !prune {
