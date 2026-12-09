@@ -6,7 +6,7 @@ toolchain go1.27.5
 
 require (
 	github.com/danielgtaylor/huma/v2 v2.41.0
-	github.com/giantswarm/gitops-commit v0.18.0
+	github.com/giantswarm/gitops-commit v0.18.1
 	github.com/giantswarm/mcp-oauth v1.30.0
 	github.com/giantswarm/mcp-toolkit v0.19.1
 	github.com/giantswarm/mcp-toolkit/k8s v0.2.0
