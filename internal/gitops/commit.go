@@ -233,16 +233,28 @@ type Cluster struct {
 }
 
 // TargetRefusal is Commit's refusal of req over its commit target, which it
-// decides from the clusters alone, before it reads a repository: it finds
-// no commit target, or refuses the one it finds. nil where Commit goes on
-// to plan the request. It needs no GitHub authorization.
+// decides from the clusters alone, before it reaches GitHub: it finds no
+// commit target, or refuses the one it finds. nil where Commit goes on to
+// fetch the person's GitHub authorization and plan the request. It needs no
+// GitHub authorization.
 func (c *Committer) TargetRefusal(ctx context.Context, req Request) error {
-	for i, part := range req.parts() {
-		if _, err := c.locate(ctx, part, req.targetOf(i)); err != nil {
-			return err
+	_, err := c.locations(ctx, req)
+	return err
+}
+
+// locations are the locations of the request's parts, in order (locate);
+// the first refusal ends them.
+func (c *Committer) locations(ctx context.Context, req Request) ([]location, error) {
+	parts := req.parts()
+	locs := make([]location, len(parts))
+	for i, part := range parts {
+		loc, err := c.locate(ctx, part, req.targetOf(i))
+		if err != nil {
+			return nil, err
 		}
+		locs[i] = loc
 	}
-	return nil
+	return locs, nil
 }
 
 // targetOf is the target the caller names for the request's i-th part: the
@@ -296,16 +308,20 @@ type planned struct {
 // open): one per repository the parts land in, each branch cut at the commit
 // its plan read, so a change the base gets meanwhile is a conflict in the pull
 // request and never overwritten. The refusals Commit decides itself come
-// before anything is written; a repository the App's token does not reach is
-// one, reported per part on a dry run. forge.Open handles the repositories in
-// name order and refuses one (a file the commit adds that the base got
-// meanwhile, a stale branch, a write GitHub refuses) after the pull requests
-// of the repositories before it are open: the refusal is an *OpenedError
-// naming them.
+// before anything is written, those of every part's commit target
+// (TargetRefusal) before GitHub is reached; a repository the App's token does
+// not reach is one, reported per part on a dry run. forge.Open handles the
+// repositories in name order and refuses one (a file the commit adds that the
+// base got meanwhile, a stale branch, a write GitHub refuses) after the pull
+// requests of the repositories before it are open: the refusal is an
+// *OpenedError naming them.
 func (c *Committer) Commit(ctx context.Context, req Request) (*Result, error) {
+	locs, err := c.locations(ctx, req)
+	if err != nil {
+		return nil, err
+	}
 	var gh *GitHubUserAccessToken
 	if c.user != nil {
-		var err error
 		if gh, err = c.user(ctx); err != nil {
 			return nil, err
 		}
@@ -319,10 +335,7 @@ func (c *Committer) Commit(ctx context.Context, req Request) (*Result, error) {
 	reached := map[forge.Repository]bool{}
 	heads := map[provenance.Location]string{}
 	for i, part := range req.parts() {
-		loc, err := c.locate(ctx, part, req.targetOf(i))
-		if err != nil {
-			return nil, err
-		}
+		loc := locs[i]
 		if remote == nil {
 			if remote, err = c.remote(gh.Token); err != nil {
 				return nil, c.commitError(err)
@@ -665,9 +678,13 @@ func (p Part) on() string {
 // never moves the files of what a Kustomization applies to another target.
 // Labels of the part's existing object that their Kustomization does not
 // apply find none too: a removal of that object follows its namespace only
-// without a caller's target. A read that failed, and a source that gives no
-// commit target, are errors whether the caller names a target or not. The
-// caller's target is checked before anything is read.
+// without a caller's target. A read that failed, a source that gives no
+// commit target, and a write into the directory of a Kustomization that
+// model-manager finds and that substitutes from ConfigMaps or Secrets
+// (substitution) are errors whether the caller names a target or not. A
+// target the caller names where model-manager finds none is not held to
+// substitution: model-manager holds no Kustomization of it. The caller's
+// target is checked before anything is read.
 func (c *Committer) locate(ctx context.Context, part Part, target Target) (location, error) {
 	labelled := part.labelled()
 	if labelled != nil && labelled.Kind == KindHelmRelease {
@@ -811,12 +828,17 @@ func listedLocation(ctx context.Context, dyn dynamic.Interface, r resolved, obj 
 
 // targetLocation is the location of t, which finds none when its
 // Kustomization's targetNamespace would move one of the part's objects out of
-// its namespace (moves). t carries the Kustomization as the resolver read it
-// (Controller.Object), spec.targetNamespace included.
+// its namespace (moves). A part that writes objects there is refused first
+// when the Kustomization substitutes from ConfigMaps or Secrets
+// (substitution). t carries the Kustomization as the resolver read it
+// (Controller.Object), spec.targetNamespace and spec.postBuild included.
 func targetLocation(t target.Target, part Part) (location, error) {
 	ks := t.Controller.Object
 	if ks == nil {
 		return location{}, fmt.Errorf("the Flux resolver answered the commit target %s without its Kustomization", t.Repository)
+	}
+	if err := substitution(ks, part); err != nil {
+		return location{}, err
 	}
 	owner := &Owner{Kind: KindKustomization, Namespace: ks.GetNamespace(), Name: ks.GetName()}
 	if err := moves(owner, ks, part); err != nil {
@@ -971,6 +993,47 @@ func (c *Committer) owner(ctx context.Context, gvr schema.GroupVersionResource, 
 	return obj, nil
 }
 
+// substitution refuses a part that writes objects into the directory of the
+// Flux Kustomization ks when ks substitutes from ConfigMaps or Secrets
+// (substitutesFrom): Flux fills each ${...} in the files it applies from
+// them, and the person may not be able to read them. A part that only
+// removes objects writes no text of the person into git, and a refusal would
+// keep the objects there. The refusal is not one in which model-manager finds
+// no target (noTargetError), so a target the caller names, the same
+// directory too, does not take its place. Mode apply is a way out for a new
+// object and for one written live: it refuses an object Flux applies. A part
+// that writes an existing object with Flux labels reaches this check only
+// for the Kustomization that lists that object (find).
+func substitution(ks *unstructured.Unstructured, part Part) error {
+	if len(part.Write) == 0 || !substitutesFrom(ks) {
+		return nil
+	}
+	way := "or write them where another Kustomization applies them"
+	if part.labelled() == nil {
+		way = "write them where another Kustomization applies them, or use mode apply"
+	}
+	return fmt.Errorf("%w: the %s for %s go to the directory of Kustomization %s/%s, which sets spec.postBuild.substituteFrom: Flux fills each ${...} in the files it applies with values from ConfigMaps or Secrets that you may not be able to read. Remove spec.postBuild.substituteFrom from that Kustomization, %s; nothing was written",
+		backend.ErrInvalid, part.what(), part.on(), ks.GetNamespace(), ks.GetName(), way)
+}
+
+// substitutesFrom reports whether the Flux Kustomization ks fills ${...} in
+// the files it applies from ConfigMaps or Secrets: whether it sets
+// spec.postBuild.substituteFrom. It fails closed: anything there but nothing,
+// null or an empty list counts, and so does a spec or postBuild that is no
+// map. Inline spec.postBuild.substitute values are the Kustomization's own
+// and do not count.
+func substitutesFrom(ks *unstructured.Unstructured) bool {
+	value, found, err := unstructured.NestedFieldNoCopy(ks.Object, "spec", "postBuild", "substituteFrom")
+	switch {
+	case err != nil:
+		return true
+	case !found || value == nil:
+		return false
+	}
+	list, ok := value.([]any)
+	return !ok || len(list) > 0
+}
+
 // moves refuses the Kustomization ks (owner) when its targetNamespace would
 // move the part's objects out of their namespace.
 func moves(owner *Owner, ks *unstructured.Unstructured, part Part) error {
@@ -991,8 +1054,15 @@ func moves(owner *Owner, ks *unstructured.Unstructured, part Part) error {
 // namespace on a remote cluster that a HelmRelease renders
 // (releaseLocation): the resolver confirms no HelmRelease. A Kustomization
 // whose targetNamespace would move the part's objects, and a source that
-// gives no commit target, find none; a read that fails is an error.
+// gives no commit target, find none; a read that fails is an error. A part
+// that writes objects there is refused first when the Kustomization
+// substitutes from ConfigMaps or Secrets (substitution), also where its
+// source gives no commit target: a target the caller names may still be its
+// directory.
 func kustomizationLocation(ctx context.Context, dyn dynamic.Interface, ks *unstructured.Unstructured, part Part) (location, error) {
+	if err := substitution(ks, part); err != nil {
+		return location{}, err
+	}
 	owner := &Owner{Kind: KindKustomization, Namespace: ks.GetNamespace(), Name: ks.GetName()}
 	if err := moves(owner, ks, part); err != nil {
 		return location{}, noTargetError{err}

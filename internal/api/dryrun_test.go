@@ -98,7 +98,10 @@ func TestCommitModeRefusals(t *testing.T) {
 	text, _ = callTool(t, srv, ToolGetBackend, nil)
 	assert.Contains(t, text, `"commit":false`)
 
-	svc.WithCommitter(gitops.NewCommitter(func(string) (gitops.Remote, error) { return forgetest.NewRemote(), nil }, func(context.Context) (dynamic.Interface, error) { return nil, nil }, gitopstest.DiscoveryFor))
+	// Flux applies the kagent namespace, so commit mode finds the commit
+	// target before it asks for the person's GitHub authorization.
+	client := fluxClient(t, fluxKustomization("flux", labGitops.Name, kagentNamespaceID))
+	svc.WithCommitter(gitops.NewCommitter(func(string) (gitops.Remote, error) { return forgetest.NewRemote(), nil }, func(context.Context) (dynamic.Interface, error) { return client, nil }, gitopstest.DiscoveryFor))
 	text, _ = callTool(t, srv, ToolGetBackend, nil)
 	assert.Contains(t, text, `"commit":true`)
 
