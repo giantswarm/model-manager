@@ -11,7 +11,7 @@ require (
 	github.com/giantswarm/mcp-toolkit v0.19.1
 	github.com/giantswarm/mcp-toolkit/k8s v0.2.0
 	github.com/giantswarm/mcp-toolkit/openapi v0.1.1
-	github.com/giantswarm/mcp-toolkit/telemetry v0.2.1
+	github.com/giantswarm/mcp-toolkit/telemetry v0.3.0
 	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/google/go-containerregistry v0.22.1
 	github.com/mark3labs/mcp-go v1.8.0
