@@ -1081,7 +1081,15 @@ object; the answer names the Kustomization and offers `mode: apply`, which
 removes it live), a
 removal of an object git does not hold whose labels name a Kustomization that
 has recorded no inventory yet (call again once Flux applied it), a
-Kustomization whose `targetNamespace` would move the objects, a directory
+Kustomization whose `targetNamespace` would move the objects, a write (not
+a removal) into the directory of a Kustomization that sets
+`spec.postBuild.substituteFrom` (`invalid_request`, also where `repository`,
+`branch` and `path` name that directory: Flux fills each `${...}` in the
+files with values from ConfigMaps or Secrets that the person may not be able
+to read; the answer names the Kustomization, and the way out is to remove
+`substituteFrom` from it or to write where another Kustomization applies, and
+for a new object mode apply; inline `spec.postBuild.substitute` values are
+allowed), a directory
 with two kustomization files (`conflict`, naming the directory and the files:
 keep one), and a file the commit adds that the base got while the call ran
 (`conflict`: call again; the new call plans against the new base). The plan
@@ -1092,6 +1100,9 @@ repositories handles them in name order: a refusal in the second (a file the
 base got meanwhile, a stale branch, a write GitHub refuses) leaves the pull
 request of the first open, and the answer names it in `pullRequests` (MCP
 structured content, REST `error.pullRequests`); a new call finds it again.
+model-manager finds and checks the commit target of every part from the
+clusters before it reaches GitHub: a call that the commit target refuses gets
+that refusal without a GitHub grant, on a dry run too.
 
 Before it opens a pull request, and on a dry run, commit mode asks each
 cluster a part lands on whether it accepts that part from the caller: a

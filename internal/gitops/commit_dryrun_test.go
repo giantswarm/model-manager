@@ -7,7 +7,6 @@ import (
 	"github.com/giantswarm/gitops-commit/forge/forgetest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
@@ -60,7 +59,7 @@ func TestCommitChecksARemovalWhereTheKustomizationPrunes(t *testing.T) {
 			"platform/model-manager/x.yaml":             []byte("kind: ModelConfig\n"),
 		})
 		dyn := cluster()
-		setFluxPrune(t, dyn, prune)
+		setKustomization(t, dyn, "flux-giantswarm", "flux", prune, "spec", "prune")
 		refuse(t, dyn, "delete", modelConfigGVR)
 		res, err := committer(dyn, fake).Commit(asPerson(), Request{Namespace: "kagent", Remove: []*unstructured.Unstructured{modelConfig("x")}, Verb: "unwire", Subject: "x"})
 		if !prune {
@@ -103,16 +102,6 @@ func TestCommitChecksARemotePartOnItsCluster(t *testing.T) {
 		assert.Contains(t, err.Error(), want)
 		assert.Empty(t, fake.PullRequests())
 	}
-}
-
-func setFluxPrune(t *testing.T, dyn dynamic.Interface, prune bool) {
-	t.Helper()
-	res := dyn.Resource(KustomizationGVR).Namespace("flux-giantswarm")
-	ks, err := res.Get(t.Context(), "flux", metav1.GetOptions{})
-	require.NoError(t, err)
-	require.NoError(t, unstructured.SetNestedField(ks.Object, prune, "spec", "prune"))
-	_, err = res.Update(t.Context(), ks, metav1.UpdateOptions{})
-	require.NoError(t, err)
 }
 
 // TestCommitChecksOnlyWhatThePullRequestChanges: the merge applies only the
