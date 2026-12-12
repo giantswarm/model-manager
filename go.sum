@@ -193,8 +193,8 @@ github.com/giantswarm/gitops-commit v0.18.3 h1:jna9ACzFmtMP1zbbw9E9WBdj3vJa4/9/u
 github.com/giantswarm/gitops-commit v0.18.3/go.mod h1:o4jC7GRYw8kKMNZT1tWdLjGXQ6uJGB2crXWYOCvNjFA=
 github.com/giantswarm/mcp-oauth v1.33.0 h1:FKZNukXq8zApkLKBTjJ9le2ksWOqPYbFUxUphR0RxiQ=
 github.com/giantswarm/mcp-oauth v1.33.0/go.mod h1:iOGOh7qqOWRVKLbN892apR0bsARVpDW08o1TkOG+fqU=
-github.com/giantswarm/mcp-toolkit v0.21.0 h1:hLRQqnLVHsiWhknr50UHGPJK7AzELjA/wyZIQ3PKLo8=
-github.com/giantswarm/mcp-toolkit v0.21.0/go.mod h1:cCYrAs0v56hkpZn/50myO9M2ig2mNmRtwgYDOA8sQ/g=
+github.com/giantswarm/mcp-toolkit v0.21.1 h1:T4fEw6/sko7InSOSuWdzNq7HXDhtOcv28vbA9f2cAPY=
+github.com/giantswarm/mcp-toolkit v0.21.1/go.mod h1:CBc2lZfEPfpyW9fwJMIlKrPjmsbCM1/UT7d2wQcQuss=
 github.com/giantswarm/mcp-toolkit/k8s v0.2.0 h1:4uWJU16YeBbz02Wqll+LLCADfy46mUkG5dwDwv2o2Kk=
 github.com/giantswarm/mcp-toolkit/k8s v0.2.0/go.mod h1:i/7gSbw+lJyH1lXKZgZ0MsLcOCc6sds/c1qAmQDzX7Y=
 github.com/giantswarm/mcp-toolkit/openapi v0.1.1 h1:LRo6HicKvywY7KBpwRfBR9hovKXpbP1z270dijHw4UU=
