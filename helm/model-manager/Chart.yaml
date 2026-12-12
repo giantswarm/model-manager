@@ -28,5 +28,5 @@ annotations:
   io.giantswarm.application.managed: "true"
 dependencies:
   - name: helm-mcp-lib
-    version: 0.5.2
+    version: 0.7.3
     repository: oci://gsoci.azurecr.io/charts/giantswarm
