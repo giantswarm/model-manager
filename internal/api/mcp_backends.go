@@ -2,6 +2,7 @@ package api
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -19,8 +20,7 @@ const (
 	ToolAddServingBackend    = "add_serving_backend"
 	ToolRemoveServingBackend = "remove_serving_backend"
 
-	argGPUPoolTaint    = "gpuPoolTaint"
-	argGPUPoolSelector = "gpuPoolNodeSelector"
+	argGPUPoolTaint = "kserve.gpuPool.taint"
 
 	// ModeApply writes live as the caller; ModeCommit opens a pull request.
 	ModeApply  = "apply"
@@ -49,11 +49,10 @@ func (o *operations) registerBackendTools(s *mcpserver.MCPServer) {
 	), o.removeBackend)
 }
 
-// gpuPoolFrom parses the GPU pool arguments: the taint as key[=value][:effect]
-// (kubectl taint's notation), the selector as key=value[,key=value]. Nil when
-// both are empty.
-func gpuPoolFrom(taint, selector string) (*backend.GPUPool, error) {
-	if taint == "" && selector == "" {
+// gpuPoolFrom builds the GPU pool from the taint, as key[=value][:effect]
+// (kubectl taint's notation), and the node labels. Nil when both are empty.
+func gpuPoolFrom(taint string, selector map[string]string) (*backend.GPUPool, error) {
+	if taint == "" && len(selector) == 0 {
 		return nil, nil
 	}
 	pool := &backend.GPUPool{}
@@ -65,15 +64,8 @@ func gpuPoolFrom(taint, selector string) (*backend.GPUPool, error) {
 		}
 		pool.Taint = &backend.Taint{Key: key, Value: value, Effect: effect}
 	}
-	if selector != "" {
-		pool.NodeSelector = map[string]string{}
-		for _, pair := range strings.Split(selector, ",") {
-			key, value, ok := strings.Cut(strings.TrimSpace(pair), "=")
-			if !ok || key == "" {
-				return nil, fmt.Errorf("%s: must be key=value[,key=value], got %q", argGPUPoolSelector, selector)
-			}
-			pool.NodeSelector[key] = value
-		}
+	if len(selector) > 0 {
+		pool.NodeSelector = maps.Clone(selector)
 	}
 	return pool, nil
 }

@@ -1129,13 +1129,13 @@ func deleteRefusal(model string, w *WirePlan) error {
 	case w == nil:
 		return nil
 	case w.GitOps != nil:
-		way := "remove the ModelConfig with unwire_model mode commit, or repeat with unwire=false to delete the weights alone"
+		way := "remove the ModelConfig with unwire_model mode commit, or repeat with deleteModels=false to delete the weights alone"
 		if w.GitOps.Source != "" {
-			way = "repeat with unwire=false to delete the weights alone"
+			way = "repeat with deleteModels=false to delete the weights alone"
 		}
 		return fmt.Errorf("unwire %s: %w: %s; nothing was deleted — %s", model, backend.ErrGitOpsOwned, gitops.Refusal("ModelConfig", w.Namespace, w.ModelConfig, w.GitOps), way)
 	case w.Left != nil:
-		return fmt.Errorf("unwire %s: %w; nothing was deleted — repeat with unwire=false to delete the weights alone", model, w.Left)
+		return fmt.Errorf("unwire %s: %w; nothing was deleted — repeat with deleteModels=false to delete the weights alone", model, w.Left)
 	}
 	return nil
 }

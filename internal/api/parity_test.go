@@ -88,6 +88,9 @@ type member struct {
 
 func memberOf(s jsonSchema, required bool) member {
 	m := member{Description: s.Description, Enum: s.Enum, Required: required}
+	if s.Ref != "" {
+		m.Type = "object" // REST refers to a nested object's schema; MCP inlines it
+	}
 	switch typ := s.Type.(type) {
 	case string:
 		m.Type = typ

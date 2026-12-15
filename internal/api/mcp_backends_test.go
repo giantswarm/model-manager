@@ -139,7 +139,7 @@ func TestInfoAndListBackendsFollowTheRegistry(t *testing.T) {
 	assert.Empty(t, out["backends"])
 	assert.Contains(t, out["backendsReason"], reason)
 
-	text, isErr := callTool(t, f.srv, ToolAddServingBackend, map[string]any{"kind": "kserve", "servingNamespace": "model-serving"})
+	text, isErr := callTool(t, f.srv, ToolAddServingBackend, map[string]any{"kind": "kserve", "kserve": map[string]any{"servingNamespace": "model-serving"}})
 	require.False(t, isErr, text)
 	info = f.info(t)
 	assert.Equal(t, []any{"kserve"}, info["backends"])
@@ -243,7 +243,7 @@ func TestAddBackendDryRunAndApply(t *testing.T) {
 	f := newRegistrationFixture(t)
 
 	// Dry run renders the document and writes nothing.
-	text, isErr := callTool(t, f.srv, ToolAddServingBackend, map[string]any{"kind": "ollama", "endpoint": "http://ollama:11434", "dryRun": true})
+	text, isErr := callTool(t, f.srv, ToolAddServingBackend, map[string]any{"kind": "ollama", "host": map[string]any{"endpoint": "http://ollama:11434"}, "dryRun": true})
 	require.False(t, isErr, text)
 	var dry map[string]any
 	require.NoError(t, json.Unmarshal([]byte(text), &dry))
@@ -257,7 +257,7 @@ func TestAddBackendDryRunAndApply(t *testing.T) {
 	assert.Error(t, err, "dry run must not write")
 
 	// Apply writes the ConfigMap; the watch registers the backend.
-	text, isErr = callTool(t, f.srv, ToolAddServingBackend, map[string]any{"kind": "ollama", "endpoint": "http://ollama:11434"})
+	text, isErr = callTool(t, f.srv, ToolAddServingBackend, map[string]any{"kind": "ollama", "host": map[string]any{"endpoint": "http://ollama:11434"}})
 	require.False(t, isErr, text)
 	var applied map[string]any
 	require.NoError(t, json.Unmarshal([]byte(text), &applied))
@@ -275,7 +275,7 @@ func TestAddBackendDryRunAndApply(t *testing.T) {
 	assert.Equal(t, "person", list[0].(map[string]any)["source"])
 
 	// A second apply of the same kind replaces the document (one per kind).
-	text, isErr = callTool(t, f.srv, ToolAddServingBackend, map[string]any{"kind": "ollama", "endpoint": "http://other:11434", "source": "cluster-manager"})
+	text, isErr = callTool(t, f.srv, "add_backend", map[string]any{"kind": "ollama", "endpoint": "http://other:11434", "source": "cluster-manager"})
 	require.False(t, isErr, text)
 	require.NoError(t, json.Unmarshal([]byte(text), &applied))
 	assert.Equal(t, false, applied["created"])
@@ -298,7 +298,7 @@ func TestAddBackendReportsInvalidDocumentWithoutDetails(t *testing.T) {
 		return fb, nil
 	})
 
-	text, isErr := callTool(t, f.srv, ToolAddServingBackend, map[string]any{"kind": "ollama", "endpoint": refusedEndpoint})
+	text, isErr := callTool(t, f.srv, ToolAddServingBackend, map[string]any{"kind": "ollama", "host": map[string]any{"endpoint": refusedEndpoint}})
 	require.False(t, isErr, text)
 	var out map[string]any
 	require.NoError(t, json.Unmarshal([]byte(text), &out))
@@ -306,7 +306,7 @@ func TestAddBackendReportsInvalidDocumentWithoutDetails(t *testing.T) {
 	assert.Equal(t, "backend document is invalid", out["error"])
 
 	// Registered, then edited into the refusal: dropped and reported.
-	text, isErr = callTool(t, f.srv, ToolAddServingBackend, map[string]any{"kind": "ollama", "endpoint": "http://ollama:11434"})
+	text, isErr = callTool(t, f.srv, ToolAddServingBackend, map[string]any{"kind": "ollama", "host": map[string]any{"endpoint": "http://ollama:11434"}})
 	require.False(t, isErr, text)
 	out = nil
 	require.NoError(t, json.Unmarshal([]byte(text), &out))
@@ -314,7 +314,7 @@ func TestAddBackendReportsInvalidDocumentWithoutDetails(t *testing.T) {
 	assert.Nil(t, out["error"])
 
 	stop := sampleRegisteredAndReported(t, f.svc)
-	text, isErr = callTool(t, f.srv, ToolAddServingBackend, map[string]any{"kind": "ollama", "endpoint": refusedEndpoint})
+	text, isErr = callTool(t, f.srv, ToolAddServingBackend, map[string]any{"kind": "ollama", "host": map[string]any{"endpoint": refusedEndpoint}})
 	require.False(t, isErr, text)
 	require.Eventually(t, func() bool {
 		_, has := f.svc.Has(backend.NameOllama)
@@ -336,7 +336,7 @@ func TestStaticBackendConflictMessageHasOnePrefix(t *testing.T) {
 	require.True(t, isErr)
 	require.Equal(t, "conflict: backend lemonade is configured statically by the chart values (--backends) and cannot be removed here", text)
 
-	text, isErr = callTool(t, f.srv, ToolAddServingBackend, map[string]any{"kind": "lemonade", "endpoint": "http://x"})
+	text, isErr = callTool(t, f.srv, ToolAddServingBackend, map[string]any{"kind": "lemonade", "host": map[string]any{"endpoint": "http://x"}})
 	require.True(t, isErr)
 	require.Equal(t, "conflict: backend lemonade is configured statically by the chart values (--backends); remove it there to register it at runtime", text)
 }
@@ -346,7 +346,7 @@ func TestAddBackendRefusals(t *testing.T) {
 	static.name = backend.NameLemonade
 	f := newRegistrationFixture(t, static)
 
-	text, isErr := callTool(t, f.srv, ToolAddServingBackend, map[string]any{"kind": "ollama", "endpoint": "http://x", "mode": "commit"})
+	text, isErr := callTool(t, f.srv, ToolAddServingBackend, map[string]any{"kind": "ollama", "host": map[string]any{"endpoint": "http://x"}, "mode": "commit"})
 	assert.True(t, isErr)
 	assert.Contains(t, text, "unsupported: mode commit on add_serving_backend")
 	assert.Contains(t, text, "use mode apply")
@@ -355,11 +355,11 @@ func TestAddBackendRefusals(t *testing.T) {
 	assert.True(t, isErr)
 	assert.Contains(t, text, "invalid_request: spec.endpoint: required for ollama")
 
-	text, isErr = callTool(t, f.srv, ToolAddServingBackend, map[string]any{"kind": "kserve", "cluster": "gpu01", "servingNamespace": "ns"})
+	text, isErr = callTool(t, f.srv, ToolAddServingBackend, map[string]any{"kind": "kserve", "kserve": map[string]any{"cluster": "gpu01", "servingNamespace": "ns"}})
 	assert.True(t, isErr)
 	assert.Contains(t, text, "spec.kserve.target.apiServer: required")
 
-	text, isErr = callTool(t, f.srv, ToolAddServingBackend, map[string]any{"kind": "lemonade", "endpoint": "http://x"})
+	text, isErr = callTool(t, f.srv, ToolAddServingBackend, map[string]any{"kind": "lemonade", "host": map[string]any{"endpoint": "http://x"}})
 	assert.True(t, isErr)
 	assert.Contains(t, text, "conflict: backend lemonade is configured statically")
 
@@ -375,7 +375,7 @@ func TestAddBackendRefusals(t *testing.T) {
 
 func TestRemoveBackendDropsModelConfigs(t *testing.T) {
 	f := newRegistrationFixture(t)
-	text, isErr := callTool(t, f.srv, ToolAddServingBackend, map[string]any{"kind": "kserve", "servingNamespace": "model-serving"})
+	text, isErr := callTool(t, f.srv, ToolAddServingBackend, map[string]any{"kind": "kserve", "kserve": map[string]any{"servingNamespace": "model-serving"}})
 	require.False(t, isErr, text)
 	_, err := f.wirer.Ensure(context.Background(), "org/model", backend.AgentEndpoint{Backend: backend.NameKServe, BaseURL: "http://m/v1"})
 	require.NoError(t, err)
@@ -410,7 +410,7 @@ func TestRemoveBackendDropsModelConfigs(t *testing.T) {
 func TestRemoveBackendRefusedWhileAModelConfigWouldOutliveIt(t *testing.T) {
 	ctx := context.Background()
 	f := newRegistrationFixture(t)
-	text, isErr := callTool(t, f.srv, ToolAddServingBackend, map[string]any{"kind": "kserve", "servingNamespace": "model-serving"})
+	text, isErr := callTool(t, f.srv, ToolAddServingBackend, map[string]any{"kind": "kserve", "kserve": map[string]any{"servingNamespace": "model-serving"}})
 	require.False(t, isErr, text)
 	for _, m := range []string{"org/own", "org/leftover", "org/other"} {
 		_, err := f.wirer.Ensure(ctx, m, backend.AgentEndpoint{Backend: backend.NameKServe, BaseURL: "http://m/v1"})
@@ -518,7 +518,7 @@ func TestInvalidDocumentIsReportedNotLoaded(t *testing.T) {
 func TestNoStoreRefusesRegistration(t *testing.T) {
 	svc := service.New(nil, jobs.NewManager(jobs.WithAnonymousAccess(true)), nil, nil, service.Config{}, nil)
 	srv := NewMCPServer(svc, buildinfo.Info{Version: "test"})
-	text, isErr := callTool(t, srv, ToolAddServingBackend, map[string]any{"kind": "ollama", "endpoint": "http://x"})
+	text, isErr := callTool(t, srv, ToolAddServingBackend, map[string]any{"kind": "ollama", "host": map[string]any{"endpoint": "http://x"}})
 	assert.True(t, isErr)
 	assert.Contains(t, text, "backend registration needs Kubernetes access")
 }
@@ -770,12 +770,12 @@ func TestSeveralKServeBackendsOnePerCluster(t *testing.T) {
 // is not kserve-<cluster> is refused before anything is written.
 func TestAddBackendNamesAKServeBackend(t *testing.T) {
 	f := newRegistrationFixture(t)
-	text, isErr := callTool(t, f.srv, ToolAddServingBackend, map[string]any{"kind": "kserve", "name": "kserve-wc1", "servingNamespace": "model-serving", "dryRun": true})
+	text, isErr := callTool(t, f.srv, ToolAddServingBackend, map[string]any{"kind": "kserve", "name": "kserve-wc1", "dryRun": true, "kserve": map[string]any{"servingNamespace": "model-serving"}})
 	require.False(t, isErr, text)
 	assert.Contains(t, text, `"name":"model-backend-kserve-wc1"`)
 	assert.Contains(t, text, "name: kserve-wc1")
 
-	text, isErr = callTool(t, f.srv, ToolAddServingBackend, map[string]any{"kind": "kserve", "name": "kserve-wc1", "servingNamespace": "model-serving"})
+	text, isErr = callTool(t, f.srv, ToolAddServingBackend, map[string]any{"kind": "kserve", "name": "kserve-wc1", "kserve": map[string]any{"servingNamespace": "model-serving"}})
 	require.False(t, isErr, text)
 	_, has := f.svc.Has("kserve-wc1")
 	assert.True(t, has)
@@ -785,11 +785,11 @@ func TestAddBackendNamesAKServeBackend(t *testing.T) {
 		"kserve-":   "metadata.name: must be kserve or kserve-<cluster>",
 		"kserve-WC": `metadata.name: "kserve-WC" is not a DNS label`,
 	} {
-		text, isErr = callTool(t, f.srv, ToolAddServingBackend, map[string]any{"kind": "kserve", "name": name, "servingNamespace": "model-serving"})
+		text, isErr = callTool(t, f.srv, ToolAddServingBackend, map[string]any{"kind": "kserve", "name": name, "kserve": map[string]any{"servingNamespace": "model-serving"}})
 		assert.True(t, isErr, name)
 		assert.Contains(t, text, want, name)
 	}
-	text, isErr = callTool(t, f.srv, ToolAddServingBackend, map[string]any{"kind": "ollama", "name": "ollama-x", "endpoint": "http://x"})
+	text, isErr = callTool(t, f.srv, ToolAddServingBackend, map[string]any{"kind": "ollama", "name": "ollama-x", "host": map[string]any{"endpoint": "http://x"}})
 	assert.True(t, isErr)
 	assert.Contains(t, text, "metadata.name: must equal spec.kind (ollama)")
 }

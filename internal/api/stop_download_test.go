@@ -51,7 +51,7 @@ func TestStopDownloadREST(t *testing.T) {
 	t.Cleanup(srv.Close)
 	f := &fixture{svc: svc, srv: srv}
 
-	status, body := f.do(t, http.MethodPost, Prefix+"/models/stop-download", map[string]any{"model": " org/tiny ", "node": "n1", "preset": "tiny", "uid": "job-uid", "dryRun": true})
+	status, body := f.do(t, http.MethodPost, Prefix+"/models/stop-download", map[string]any{"model": " org/tiny ", "node": "n1", "preset": "tiny", "downloadId": "job-uid", "dryRun": true})
 	require.Equal(t, http.StatusOK, status, body)
 	require.Equal(t, backend.StopDownloadRequest{Ref: "org/tiny", Node: "n1", Preset: "tiny", UID: "job-uid", DryRun: true}, sb.got)
 	require.Equal(t, false, body["stopped"])
@@ -84,7 +84,7 @@ func TestStopDownloadUnsupportedWhereDownloadsAreNotShared(t *testing.T) {
 
 func TestStopDownloadMCP(t *testing.T) {
 	sb, svc := stoppingService(t)
-	text, isErr := callTool(t, NewMCPServer(svc, buildinfo.Info{}), ToolStopModelDownload, map[string]any{"model": "tiny", "node": "n1", "uid": "job-uid"})
+	text, isErr := callTool(t, NewMCPServer(svc, buildinfo.Info{}), ToolStopModelDownload, map[string]any{"model": "tiny", "node": "n1", "downloadId": "job-uid"})
 	require.False(t, isErr, text)
 	require.Equal(t, backend.StopDownloadRequest{Ref: "tiny", Node: "n1", UID: "job-uid"}, sb.got)
 	var out map[string]any

@@ -46,7 +46,7 @@ var toolDocs = map[string]toolDoc{
 		details: "The reference is an Ollama tag or hf.co/… GGUF (ollama), a Lemonade catalog name such as Qwen3-0.6B-GGUF (lemonade), " +
 			"an LM Studio hub reference such as ibm/granite-4-micro (lmstudio), or a Hugging Face repository owner/name " +
 			"(kserve: a download Job into a node's cache after a fit check). " +
-			"On ollama, lemonade and lmstudio the model is wired into kagent on success unless wire=false; on kserve it is wired when served.",
+			"On ollama, lemonade and lmstudio the model is wired into kagent on success unless createModel=false; on kserve it is wired when served.",
 	},
 	ToolServeModel: {
 		summary: "Load a model into memory, or on kserve serve it from a preset after a fit check; auto-wire writes its ModelConfig.",

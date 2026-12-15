@@ -220,6 +220,7 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 		mcp.WithIdempotentHintAnnotation(false),
 	), o.stopDownload)
 
+	o.registerLegacyTools(s)
 	registerDeprecatedTools(s)
 	return s
 }

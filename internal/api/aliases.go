@@ -29,9 +29,9 @@ var deprecatedTools = map[string]string{
 	"remove_backend":     ToolRemoveServingBackend,
 }
 
-// deprecationNotice opens the description of a deprecated tool.
+// deprecationNotice is the description of a deprecated tool.
 func deprecationNotice(replacement string) string {
-	return "Deprecated: call " + replacement + ", which takes the same arguments; model-manager 3.0 removes this name."
+	return "Deprecated: call " + replacement + " instead; model-manager 3.0 removes this name."
 }
 
 // registerDeprecatedTools registers every deprecated name as a copy of its

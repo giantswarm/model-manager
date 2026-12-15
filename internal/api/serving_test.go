@@ -410,7 +410,7 @@ func TestServingReadsAreUnsupportedOnOllama(t *testing.T) {
 func TestServingPullRefusesWireAndUnfit(t *testing.T) {
 	f := newServingFixture(t)
 	// wire=true makes no sense on a serve-lifecycle backend.
-	status, body := f.do(t, http.MethodPost, Prefix+"/models/pull", map[string]any{"model": "org/new", "wire": true})
+	status, body := f.do(t, http.MethodPost, Prefix+"/models/pull", map[string]any{"model": "org/new", "createModel": true})
 	assert.Equal(t, http.StatusBadRequest, status)
 	assert.Contains(t, body["detail"], "wired when loaded")
 
@@ -821,7 +821,7 @@ func TestServingMCPTools(t *testing.T) {
 
 	out, isErr = callTool(t, srv, ToolDownloadModel, map[string]any{"model": "org/huge"})
 	require.False(t, isErr, out, "the job is accepted; the fit refusal fails the job")
-	out, isErr = callTool(t, srv, ToolDownloadModel, map[string]any{"model": "org/x", "wire": true})
+	out, isErr = callTool(t, srv, ToolDownloadModel, map[string]any{"model": "org/x", "createModel": true})
 	assert.True(t, isErr, out)
 	assert.Contains(t, out, "wired when loaded")
 

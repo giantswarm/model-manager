@@ -24,45 +24,18 @@ components:
     AddBackendInput:
       additionalProperties: false
       properties:
-        agentEndpoint:
-          description: "Host backend base URL as reached by agent pods (default: endpoint)"
-          type: string
-        apiServer:
-          description: "kserve: the target apiserver URL (required unless cluster is local)"
-          type: string
-        caBundle:
-          description: "kserve: the target apiserver's CA bundle, PEM (required unless cluster is local)"
-          type: string
-        cluster:
-          description: "kserve: target cluster name; local (default) is the cluster model-manager runs on"
-          type: string
-        credentialsKey:
-          description: Key in that Secret (default token)
-          type: string
-        credentialsSecret:
-          description: "kserve: Secret in the serving namespace holding the Hugging Face token (optional)"
-          type: string
-        discoveryName:
-          description: "kserve: name of the discovery ConfigMap (default agent-platform-model-serving)"
-          type: string
-        discoveryNamespace:
-          description: "kserve: namespace of the model-serving discovery ConfigMap (default: the serving namespace)"
-          type: string
         dryRun:
           description: Render the document and the ConfigMap without writing (default false)
           type: boolean
-        endpoint:
-          description: Host backend base URL as reached by model-manager (ollama, lmstudio, lemonade)
-          type: string
-        gpuPoolNodeSelector:
-          description: "kserve: the GPU pool's node labels, key=value[,key=value] (giantswarm.io/machine-pool=<cluster>-<pool>); replaces the discovery's gpuPool.nodeSelector"
-          type: string
-        gpuPoolTaint:
-          description: "kserve: the GPU pool's taint, key[=value][:effect] (nvidia.com/gpu:NoSchedule); replaces the discovery ConfigMap's gpuPool.taint"
-          type: string
+        host:
+          $ref: "#/components/schemas/HostBackendInput"
+          description: "ollama, lmstudio and lemonade: where the server runs"
         kind:
           description: "Backend kind: ollama|lmstudio|lemonade|kserve"
           type: string
+        kserve:
+          $ref: "#/components/schemas/KServeInput"
+          description: "kserve: the cluster and namespace models are served in"
         mode:
           description: "apply (default): write the ConfigMap as you. commit is not available yet"
           enum:
@@ -71,15 +44,6 @@ components:
           type: string
         name:
           description: "Backend name (default: the kind); kserve also takes kserve-<cluster>, one backend per serving cluster"
-          type: string
-        organization:
-          description: "kserve: target organization, naming Secret org-<organization>/<cluster>-kubeconfig (none: no commit target; Flux-labelled objects not unloaded live)"
-          type: string
-        servingNamespace:
-          description: "kserve: the serving namespace on the target (required)"
-          type: string
-        source:
-          description: "Who registers it: person (default) or cluster-manager"
           type: string
       required:
         - kind
@@ -334,6 +298,16 @@ components:
         - deleted
         - unwired
       type: object
+    DiscoveryInput:
+      additionalProperties: false
+      properties:
+        name:
+          description: Its name (default agent-platform-model-serving)
+          type: string
+        namespace:
+          description: "Its namespace (default: the serving namespace)"
+          type: string
+      type: object
     ErrorDetail:
       additionalProperties: false
       properties:
@@ -541,6 +515,18 @@ components:
         taint:
           $ref: "#/components/schemas/Taint"
       type: object
+    GPUPoolInput:
+      additionalProperties: false
+      properties:
+        nodeSelector:
+          additionalProperties:
+            type: string
+          description: "Node labels (giantswarm.io/machine-pool: <cluster>-<pool>)"
+          type: object
+        taint:
+          description: key[=value][:effect] (nvidia.com/gpu:NoSchedule)
+          type: string
+      type: object
     GitOpsOwner:
       additionalProperties: false
       properties:
@@ -556,6 +542,18 @@ components:
         - kind
         - namespace
         - name
+      type: object
+    HostBackendInput:
+      additionalProperties: false
+      properties:
+        agentEndpoint:
+          description: "Base URL as reached by agent pods (default: endpoint)"
+          type: string
+        endpoint:
+          description: Base URL as reached by model-manager
+          type: string
+      required:
+        - endpoint
       type: object
     Info:
       additionalProperties: false
@@ -737,6 +735,36 @@ components:
         - resource
         - namespace
         - name
+      type: object
+    KServeInput:
+      additionalProperties: false
+      properties:
+        apiServer:
+          description: The target apiserver URL (required unless cluster is local)
+          type: string
+        caBundle:
+          description: The target apiserver's CA bundle, PEM (required unless cluster is local)
+          type: string
+        cluster:
+          description: Target cluster name; local (default) is the cluster model-manager runs on
+          type: string
+        clusterOrganization:
+          description: "Organization owning the target cluster, naming Secret org-<organization>/<cluster>-kubeconfig (none: no commit target)"
+          type: string
+        discovery:
+          $ref: "#/components/schemas/DiscoveryInput"
+          description: "The model-serving discovery ConfigMap (default: agent-platform-model-serving in the serving namespace)"
+        gpuPool:
+          $ref: "#/components/schemas/GPUPoolInput"
+          description: The GPU pool, replacing the discovery ConfigMap's gpuPool
+        huggingFaceToken:
+          $ref: "#/components/schemas/SecretKeyInput"
+          description: Secret in the serving namespace holding the Hugging Face token
+        servingNamespace:
+          description: The serving namespace on the target
+          type: string
+      required:
+        - servingNamespace
       type: object
     ListBackendsOutput:
       additionalProperties: false
@@ -1575,6 +1603,9 @@ components:
         backend:
           description: "Backend to pull on; default: the first configured, as list_serving_backends names it; optional with one backend"
           type: string
+        createModel:
+          description: "Make the model callable by agents once downloaded (ollama, lemonade, lmstudio; default: the server's autoWire setting)"
+          type: boolean
         dryRun:
           description: "Write nothing; return the plan: whether the model is there, on kserve the fit verdict and target node, and the ModelConfig it would wire"
           type: boolean
@@ -1593,9 +1624,6 @@ components:
         preset:
           description: "kserve: the serving preset the download is for, whose serving object mounts the cache; default: the one preset serving the model"
           type: string
-        wire:
-          description: "Create a kagent ModelConfig when the pull completes (ollama, lemonade, lmstudio; default: the server's autoWire setting)"
-          type: boolean
       required:
         - model
       type: object
@@ -1776,6 +1804,18 @@ components:
         - gated
         - private
       type: object
+    SecretKeyInput:
+      additionalProperties: false
+      properties:
+        key:
+          description: Key in the Secret (default token)
+          type: string
+        secret:
+          description: Secret name
+          type: string
+      required:
+        - secret
+      type: object
     SkippedCheck:
       additionalProperties: false
       properties:
@@ -1842,6 +1882,9 @@ components:
         backend:
           description: Backend running the download, as list_serving_backends names it; optional with one backend
           type: string
+        downloadId:
+          description: "Stop only this download, as get_job reports it (object.uid): never one started again under the same name"
+          type: string
         dryRun:
           description: "Write nothing; return the plan: the download Job it would delete, with the cluster checking your delete permission"
           type: boolean
@@ -1853,9 +1896,6 @@ components:
           type: string
         preset:
           description: Only the download for this preset
-          type: string
-        uid:
-          description: Stop only the download Job with this uid (a job's object.uid)
           type: string
       required:
         - model
@@ -2494,7 +2534,7 @@ paths:
       x-mcp-tool: serve_model
   /api/v1/models/pull:
     post:
-      description: "The reference is an Ollama tag or hf.co/… GGUF (ollama), a Lemonade catalog name such as Qwen3-0.6B-GGUF (lemonade), an LM Studio hub reference such as ibm/granite-4-micro (lmstudio), or a Hugging Face repository owner/name (kserve: a download Job into a node's cache after a fit check). On ollama, lemonade and lmstudio the model is wired into kagent on success unless wire=false; on kserve it is wired when served."
+      description: "The reference is an Ollama tag or hf.co/… GGUF (ollama), a Lemonade catalog name such as Qwen3-0.6B-GGUF (lemonade), an LM Studio hub reference such as ibm/granite-4-micro (lmstudio), or a Hugging Face repository owner/name (kserve: a download Job into a node's cache after a fit check). On ollama, lemonade and lmstudio the model is wired into kagent on success unless createModel=false; on kserve it is wired when served."
       operationId: download_model
       requestBody:
         content:
@@ -2622,13 +2662,13 @@ paths:
           schema:
             description: Backend holding the model; without it the model is resolved across backends, as list_serving_backends names it; optional with one backend
             type: string
-        - description: Also remove the ModelConfig (default true)
+        - description: Also delete what makes it callable by agents (default true)
           explode: false
           in: query
-          name: unwire
+          name: deleteModels
           schema:
             default: true
-            description: Also remove the ModelConfig (default true)
+            description: Also delete what makes it callable by agents (default true)
             type: boolean
         - description: "Write nothing; return the plan: whether the model is loaded and the ModelConfig the delete would unwire, or the backend's refusal"
           explode: false
