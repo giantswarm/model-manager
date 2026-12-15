@@ -795,12 +795,24 @@ components:
             type: string
           description: Backends that failed to answer, by name; the other backends' results are returned
           type: object
+        modelConfigs:
+          items:
+            $ref: "#/components/schemas/ModelConfig"
+          type:
+            - array
+            - "null"
+        modelConfigsReason:
+          type: string
         models:
           items:
             $ref: "#/components/schemas/ModelView"
           type:
             - array
             - "null"
+        namespace:
+          type: string
+        permissions:
+          $ref: "#/components/schemas/PlacePermissions"
       required:
         - models
       type: object
@@ -1114,6 +1126,63 @@ components:
       required:
         - onDemand
         - idleEviction
+      type: object
+    ModelConfig:
+      additionalProperties: false
+      properties:
+        accepted:
+          type:
+            - boolean
+            - "null"
+        cacheTTL:
+          type: string
+        credentialKey:
+          type: string
+        credentialSecret:
+          type: string
+        default:
+          type: boolean
+        displayName:
+          type: string
+        managedBy:
+          type: string
+        maxTokens:
+          format: int64
+          type: integer
+        message:
+          type: string
+        model:
+          type: string
+        name:
+          type: string
+        namespace:
+          type: string
+        permissions:
+          $ref: "#/components/schemas/ModelConfigPermissions"
+        promptCaching:
+          type: boolean
+        provider:
+          type: string
+        resolvedRefs:
+          type:
+            - boolean
+            - "null"
+        subscription:
+          type: boolean
+      required:
+        - name
+        - namespace
+        - accepted
+        - resolvedRefs
+        - default
+      type: object
+    ModelConfigPermissions:
+      additionalProperties: false
+      properties:
+        deleteModelConfig:
+          type: boolean
+        updateModelConfig:
+          type: boolean
       type: object
     ModelConfigRef:
       additionalProperties: false
@@ -1448,6 +1517,12 @@ components:
         - prune
         - branch
         - files
+      type: object
+    PlacePermissions:
+      additionalProperties: false
+      properties:
+        createModelConfigs:
+          type: boolean
       type: object
     Preset:
       additionalProperties: false
@@ -2429,7 +2504,7 @@ paths:
       x-mcp-tool: list_loaded_models
   /api/v1/models:
     get:
-      description: Without backend every backend is listed; one that fails to answer is reported under errors while the others' models are returned. KServe inventory may write Jobs and indexes.
+      description: "Without backend every backend is listed; one that fails to answer is reported under errors while the others' models are returned. modelConfigs: the installation's, or an organization's (public: true, its public namespace), with permissions; with organization no downloaded model is listed. KServe inventory may write Jobs and indexes."
       operationId: list_models
       parameters:
         - description: Backend to list, as list_backends names it; optional with one backend
@@ -2439,6 +2514,20 @@ paths:
           schema:
             description: Backend to list, as list_backends names it; optional with one backend
             type: string
+        - description: "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's"
+          explode: false
+          in: query
+          name: organization
+          schema:
+            description: "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's"
+            type: string
+        - description: "With organization: its public namespace, the models it shares with every person on the installation"
+          explode: false
+          in: query
+          name: public
+          schema:
+            description: "With organization: its public namespace, the models it shares with every person on the installation"
+            type: boolean
       responses:
         "200":
           content:
@@ -2448,7 +2537,7 @@ paths:
           description: OK
         "401":
           $ref: "#/components/responses/Unauthorized"
-      summary: List downloaded models with backend, size, family and parameters, whether each is loaded, and its kagent ModelConfig.
+      summary: List downloaded models and the ModelConfigs of the installation or of an organization, with the default model marked.
       x-mcp-tool: list_models
   /api/v1/models/fit-check:
     post:

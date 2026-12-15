@@ -27,8 +27,10 @@ var toolDocs = map[string]toolDoc{
 			"A ModelConfig labelled with a backend not listed is left over from one that went.",
 	},
 	ToolListModels: {
-		summary: "List downloaded models with backend, size, family and parameters, whether each is loaded, and its kagent ModelConfig.",
-		details: "Without backend every backend is listed; one that fails to answer is reported under errors while the others' models are returned. " + inventoryEffects,
+		summary: "List downloaded models and the ModelConfigs of the installation or of an organization, with the default model marked.",
+		details: "Without backend every backend is listed; one that fails to answer is reported under errors while the others' models are returned. " +
+			"modelConfigs: the installation's, or an organization's (public: true, its public namespace), with permissions; " +
+			"with organization no downloaded model is listed. " + inventoryEffects,
 	},
 	ToolGetModel: {
 		summary: "Get one downloaded model with its loaded state and kagent ModelConfig.",

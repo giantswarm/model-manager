@@ -393,9 +393,9 @@ On kserve, a managed served model without a ModelConfig is wired as you (wiring.
 ## `list_models`
 
 ```text
-List downloaded models with backend, size, family and parameters, whether each is loaded, and its kagent ModelConfig.
+List downloaded models and the ModelConfigs of the installation or of an organization, with the default model marked.
 
-Without backend every backend is listed; one that fails to answer is reported under errors while the others' models are returned. KServe inventory may write Jobs and indexes.
+Without backend every backend is listed; one that fails to answer is reported under errors while the others' models are returned. modelConfigs: the installation's, or an organization's (public: true, its public namespace), with permissions; with organization no downloaded model is listed. KServe inventory may write Jobs and indexes.
 ```
 
 ```json
@@ -405,6 +405,14 @@ Without backend every backend is listed; one that fails to answer is reported un
     "backend": {
       "description": "Backend to list, as list_backends names it; optional with one backend",
       "type": "string"
+    },
+    "organization": {
+      "description": "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's",
+      "type": "string"
+    },
+    "public": {
+      "description": "With organization: its public namespace, the models it shares with every person on the installation",
+      "type": "boolean"
     }
   },
   "type": "object"

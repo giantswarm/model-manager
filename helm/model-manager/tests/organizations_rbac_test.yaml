@@ -1,0 +1,31 @@
+suite: organizations RBAC
+templates:
+  - templates/rbac-organizations.yaml
+tests:
+  - it: reads Organizations and namespaces with OAuth on
+    set:
+      oauth:
+        enabled: true
+    asserts:
+      - hasDocuments:
+          count: 2
+      - isKind:
+          of: ClusterRole
+        documentIndex: 0
+      - equal:
+          path: rules
+          value:
+            - apiGroups: ["security.giantswarm.io"]
+              resources: ["organizations"]
+              verbs: ["get"]
+            - apiGroups: [""]
+              resources: ["namespaces"]
+              verbs: ["get"]
+        documentIndex: 0
+  - it: renders nothing without agent wiring
+    set:
+      kagent:
+        disableWiring: true
+    asserts:
+      - hasDocuments:
+          count: 0
