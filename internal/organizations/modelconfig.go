@@ -1,0 +1,207 @@
+package organizations
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apiserver/pkg/authorization/authorizer"
+
+	"github.com/giantswarm/model-manager/internal/backend"
+)
+
+// The annotations people and the platform set on a ModelConfig.
+const (
+	// DefaultAnnotation, set to "true" on exactly one ModelConfig of a
+	// namespace, makes it the model an agent created there without one
+	// takes (agent-platform-operator's DefaultModelConfigAnnotation).
+	DefaultAnnotation = "agent-platform.giantswarm.io/is-default-model-config"
+	// DisplayNameAnnotation is the name people see.
+	DisplayNameAnnotation = "ui.giantswarm.io/display-name"
+	// ManagedByLabel names the writer of a ModelConfig.
+	ManagedByLabel = "app.kubernetes.io/managed-by"
+)
+
+// kagent's ModelConfig conditions.
+const (
+	conditionAccepted     = "Accepted"
+	conditionResolvedRefs = "ResolvedRefs"
+)
+
+// ModelConfig is a kagent ModelConfig as list_models reports it for a place.
+type ModelConfig struct {
+	Name      string `json:"name"`
+	Namespace string `json:"namespace"`
+	Provider  string `json:"provider,omitempty"`
+	Model     string `json:"model,omitempty"`
+	// Accepted and ResolvedRefs mirror kagent's conditions, nil while
+	// unreported. Message is the Accepted condition's.
+	Accepted     *bool  `json:"accepted"`
+	ResolvedRefs *bool  `json:"resolvedRefs"`
+	Message      string `json:"message,omitempty"`
+	ManagedBy    string `json:"managedBy,omitempty"`
+	// Default is the namespace's default model: the one ModelConfig carrying
+	// DefaultAnnotation; false for all when several carry it.
+	Default     bool   `json:"default"`
+	DisplayName string `json:"displayName,omitempty"`
+	// Subscription: the model runs on the ChatGPT subscription of the
+	// person whose agent uses it (provider OpenAI, credentialType
+	// chatgptOAuth), and has no key. Read from the spec, never the name.
+	Subscription bool `json:"subscription,omitempty"`
+	// MaxTokens is the provider block's token limit, 0 when unset.
+	MaxTokens int64 `json:"maxTokens,omitempty"`
+	// PromptCaching is the provider block's promptCaching, nil for a
+	// provider without the setting; CacheTTL is given while it is on.
+	PromptCaching *bool  `json:"promptCaching,omitempty"`
+	CacheTTL      string `json:"cacheTTL,omitempty"`
+	// CredentialSecret and CredentialKey name the Secret and its key holding
+	// the model's API key; the Secret is never read.
+	CredentialSecret string `json:"credentialSecret,omitempty"`
+	CredentialKey    string `json:"credentialKey,omitempty"`
+	// Permissions are what the caller may do with this ModelConfig.
+	Permissions *ModelConfigPermissions `json:"permissions,omitempty"`
+}
+
+// ModelConfigPermissions says what the caller may do with a ModelConfig, each
+// asked as the caller for the verb on modelconfigs in its namespace. Nil
+// means not known: the review failed. A hint only: the write decides.
+type ModelConfigPermissions struct {
+	UpdateModelConfig *bool `json:"updateModelConfig,omitempty"`
+	DeleteModelConfig *bool `json:"deleteModelConfig,omitempty"`
+}
+
+// PlacePermissions says what the caller may do in a place.
+type PlacePermissions struct {
+	CreateModelConfigs *bool `json:"createModelConfigs,omitempty"`
+}
+
+// List is a place's ModelConfigs.
+type List struct {
+	Namespace    string            `json:"namespace"`
+	ModelConfigs []ModelConfig     `json:"modelConfigs"`
+	Permissions  *PlacePermissions `json:"permissions,omitempty"`
+}
+
+// ListModelConfigs lists the ModelConfigs of p as the caller, sorted by
+// name, with what the caller may do.
+func (s *Service) ListModelConfigs(ctx context.Context, p *Place) (*List, error) {
+	list, err := p.caller.Dynamic.Resource(s.gvr()).Namespace(p.Namespace).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, kubeError(err, "list ModelConfigs in "+p.Namespace)
+	}
+	marked := markedDefaults(list.Items)
+	out := &List{Namespace: p.Namespace, ModelConfigs: make([]ModelConfig, 0, len(list.Items))}
+	for i := range list.Items {
+		mc := view(&list.Items[i])
+		mc.Default = len(marked) == 1 && mc.Name == marked[0]
+		out.ModelConfigs = append(out.ModelConfigs, mc)
+	}
+	sort.Slice(out.ModelConfigs, func(i, j int) bool { return out.ModelConfigs[i].Name < out.ModelConfigs[j].Name })
+
+	// One review per verb for the namespace: RBAC on ModelConfigs is granted
+	// per namespace, not per name.
+	authz := p.caller.Authorizer()
+	create := s.may(ctx, authz, p.Namespace, "create")
+	out.Permissions = &PlacePermissions{CreateModelConfigs: create}
+	if len(out.ModelConfigs) > 0 {
+		perms := &ModelConfigPermissions{UpdateModelConfig: s.may(ctx, authz, p.Namespace, "update"), DeleteModelConfig: s.may(ctx, authz, p.Namespace, "delete")}
+		for i := range out.ModelConfigs {
+			out.ModelConfigs[i].Permissions = perms
+		}
+	}
+	return out, nil
+}
+
+// may asks the caller's authorizer for verb on modelconfigs in ns; nil when
+// the review failed.
+func (s *Service) may(ctx context.Context, authz authorizer.Authorizer, ns, verb string) *bool {
+	gvr := s.gvr()
+	decision, _, err := authz.Authorize(ctx, authorizer.AttributesRecord{
+		Namespace: ns, Verb: verb, APIGroup: gvr.Group, Resource: gvr.Resource, ResourceRequest: true,
+	})
+	allowed := decision == authorizer.DecisionAllow
+	if err != nil && !allowed {
+		return nil
+	}
+	return &allowed
+}
+
+// view reads a ModelConfig's fields; Default is the caller's to set.
+func view(item *unstructured.Unstructured) ModelConfig {
+	mc := ModelConfig{Name: item.GetName(), Namespace: item.GetNamespace()}
+	mc.Provider, _, _ = unstructured.NestedString(item.Object, "spec", "provider")
+	mc.Model, _, _ = unstructured.NestedString(item.Object, "spec", "model")
+	if mc.CredentialSecret, _, _ = unstructured.NestedString(item.Object, "spec", "apiKeySecret"); mc.CredentialSecret != "" {
+		mc.CredentialKey, _, _ = unstructured.NestedString(item.Object, "spec", "apiKeySecretKey")
+	}
+	conds, _, _ := unstructured.NestedSlice(item.Object, "status", "conditions")
+	mc.Accepted, mc.Message = condition(conds, conditionAccepted)
+	mc.ResolvedRefs, _ = condition(conds, conditionResolvedRefs)
+	mc.ManagedBy = item.GetLabels()[ManagedByLabel]
+	mc.DisplayName = item.GetAnnotations()[DisplayNameAnnotation]
+	mc.Subscription = IsSubscription(item)
+	settings(item, &mc)
+	return mc
+}
+
+// IsSubscription reports whether a ModelConfig runs on a person's ChatGPT
+// subscription, from its shape alone.
+func IsSubscription(item *unstructured.Unstructured) bool {
+	provider, _, _ := unstructured.NestedString(item.Object, "spec", "provider")
+	credentialType, _, _ := unstructured.NestedString(item.Object, "spec", "openAI", "credentialType")
+	return strings.EqualFold(provider, "OpenAI") && credentialType == "chatgptOAuth" // #nosec G101 -- a credential type name, not a credential
+}
+
+// condition is the status and, for a set one, the message of the condition
+// of type t; nil while unreported.
+func condition(conds []any, t string) (*bool, string) {
+	for _, c := range conds {
+		m, _ := c.(map[string]any)
+		if m["type"] != t {
+			continue
+		}
+		status, _ := m["status"].(string)
+		var v bool
+		switch status {
+		case "True":
+			v = true
+		case "False":
+		default:
+			return nil, ""
+		}
+		msg, _ := m["message"].(string)
+		return &v, msg
+	}
+	return nil, ""
+}
+
+// markedDefaults are the names of the ModelConfigs carrying DefaultAnnotation.
+func markedDefaults(items []unstructured.Unstructured) []string {
+	var out []string
+	for i := range items {
+		if items[i].GetAnnotations()[DefaultAnnotation] == "true" {
+			out = append(out, items[i].GetName())
+		}
+	}
+	return out
+}
+
+// kubeError keeps a Forbidden or NotFound answer recognisable.
+func kubeError(err error, what string) error {
+	switch {
+	case apierrors.IsForbidden(err):
+		return fmt.Errorf("%w: %s: %v", backend.ErrForbidden, what, err)
+	case apierrors.IsNotFound(err):
+		return fmt.Errorf("%w: %s: %v", backend.ErrNotFound, what, err)
+	case apierrors.IsInvalid(err), apierrors.IsBadRequest(err):
+		return fmt.Errorf("%w: %s: %v", backend.ErrInvalid, what, err)
+	case apierrors.IsConflict(err), apierrors.IsAlreadyExists(err):
+		return fmt.Errorf("%w: %s: %v", backend.ErrConflict, what, err)
+	default:
+		return fmt.Errorf("%w: %s: %v", backend.ErrUnavailable, what, err)
+	}
+}

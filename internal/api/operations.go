@@ -9,6 +9,7 @@ import (
 	"github.com/giantswarm/model-manager/internal/backend"
 	"github.com/giantswarm/model-manager/internal/buildinfo"
 	"github.com/giantswarm/model-manager/internal/jobs"
+	"github.com/giantswarm/model-manager/internal/organizations"
 	"github.com/giantswarm/model-manager/internal/registry"
 	"github.com/giantswarm/model-manager/internal/service"
 )
@@ -22,7 +23,8 @@ type operations struct {
 	policy toolpolicy.Options
 	svc    *service.Service
 	build  buildinfo.Info
-	store  *registry.Store // nil: no Kubernetes access, registration refuses
+	store  *registry.Store        // nil: no Kubernetes access, registration refuses
+	orgs   *organizations.Service // nil: no agent wiring, no place's ModelConfigs
 }
 
 // Option tunes NewMCPServer and NewREST.
@@ -32,6 +34,12 @@ type Option func(*operations)
 // it both answer that registration needs Kubernetes access.
 func WithBackendStore(store *registry.Store) Option {
 	return func(o *operations) { o.store = store }
+}
+
+// WithOrganizations serves the ModelConfigs of the installation and of
+// organizations; without it a call naming an organization is refused.
+func WithOrganizations(orgs *organizations.Service) Option {
+	return func(o *operations) { o.orgs = orgs }
 }
 
 // WithToolPolicy supplies resolved tool limits, audit identity and telemetry.
@@ -145,20 +153,68 @@ func (o *operations) listBackends(ctx context.Context, _ ListBackendsInput) (*Li
 // ListModelsInput is list_models' input.
 type ListModelsInput struct {
 	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend to list, as list_backends names it; optional with one backend"`
+	Owner
 }
 
-// ListModelsOutput is list_models' answer.
+// Owner names whose ModelConfigs a call acts on.
+type Owner struct {
+	Organization string `json:"organization,omitempty" query:"organization" doc:"Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's"`
+	Public       bool   `json:"public,omitempty" query:"public" doc:"With organization: its public namespace, the models it shares with every person on the installation"`
+}
+
+func (w Owner) owner() organizations.Owner {
+	return organizations.Owner{Organization: w.Organization, Public: w.Public}
+}
+
+// ListModelsOutput is list_models' answer: the downloaded models, and the
+// ModelConfigs of the place named (the installation without organization).
 type ListModelsOutput struct {
 	Models []service.ModelView `json:"models"`
 	BackendFailures
+	Namespace          string                          `json:"namespace,omitempty"`
+	ModelConfigs       []organizations.ModelConfig     `json:"modelConfigs,omitempty"`
+	ModelConfigsReason string                          `json:"modelConfigsReason,omitempty"`
+	Permissions        *organizations.PlacePermissions `json:"permissions,omitempty"`
 }
 
 func (o *operations) listModels(ctx context.Context, in ListModelsInput) (*ListModelsOutput, error) {
+	out := &ListModelsOutput{Models: []service.ModelView{}}
+	if in.Organization != "" || in.Public {
+		// An organization holds no downloaded models: the backends are the
+		// installation's.
+		list, err := o.placeModelConfigs(ctx, in.owner())
+		if err != nil {
+			return nil, err
+		}
+		out.Namespace, out.ModelConfigs, out.Permissions = list.Namespace, list.ModelConfigs, list.Permissions
+		return out, nil
+	}
 	models, errs, err := o.svc.ListModels(ctx, in.Backend)
 	if err != nil {
 		return nil, err
 	}
-	return &ListModelsOutput{Models: models, BackendFailures: failures(errs)}, nil
+	out.Models, out.BackendFailures = models, failures(errs)
+	if o.orgs != nil {
+		list, err := o.placeModelConfigs(ctx, in.owner())
+		if err != nil {
+			out.ModelConfigsReason = publicErrorMessage(err)
+			return out, nil
+		}
+		out.Namespace, out.ModelConfigs, out.Permissions = list.Namespace, list.ModelConfigs, list.Permissions
+	}
+	return out, nil
+}
+
+// placeModelConfigs lists the ModelConfigs of the place o names.
+func (o *operations) placeModelConfigs(ctx context.Context, owner organizations.Owner) (*organizations.List, error) {
+	if o.orgs == nil {
+		return nil, fmt.Errorf("%w: agent wiring is disabled on this model-manager, so it serves no ModelConfigs", backend.ErrUnsupported)
+	}
+	place, err := o.orgs.Place(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	return o.orgs.ListModelConfigs(ctx, place)
 }
 
 // GetModelInput is get_model's input. On REST the model reference is one

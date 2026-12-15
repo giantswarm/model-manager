@@ -1,0 +1,37 @@
+{{- /*
+A call naming an organization is resolved as model-manager: it reads the
+Organization and the namespace it reports, then asks as the caller whether
+the caller is admitted there. A person who uses an organization's public
+namespace holds no right on the cluster-scoped Organization. Reads only;
+every ModelConfig read or write is the caller's own.
+*/}}
+{{- if and .Values.rbac.create (not .Values.kagent.disableWiring) }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "helm-mcp-lib.fullname" . }}-organizations
+  labels:
+    {{- include "helm-mcp-lib.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["security.giantswarm.io"]
+    resources: ["organizations"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "helm-mcp-lib.fullname" . }}-organizations
+  labels:
+    {{- include "helm-mcp-lib.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "helm-mcp-lib.fullname" . }}-organizations
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "helm-mcp-lib.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}
