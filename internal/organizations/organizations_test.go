@@ -15,8 +15,9 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 
+	apov1alpha1 "github.com/giantswarm/agent-platform-operator/api/v1alpha1"
 	toolkitk8s "github.com/giantswarm/mcp-toolkit/k8s"
-	"github.com/giantswarm/mcp-toolkit/k8s/organization"
+	orgv1alpha1 "github.com/giantswarm/organization-operator/api/v1alpha1"
 
 	"github.com/giantswarm/model-manager/internal/backend"
 )
@@ -68,11 +69,11 @@ func reviews(cs *fake.Clientset, allow func(*authorizationv1.ResourceAttributes)
 func service(t *testing.T, allow func(*authorizationv1.ResourceAttributes) bool, objects ...runtime.Object) *Service {
 	t.Helper()
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
-		mcGVR:            "ModelConfigList",
-		organization.GVR: "OrganizationList",
+		mcGVR: "ModelConfigList",
+		orgv1alpha1.GroupVersion.WithResource("organizations"): "OrganizationList",
 	}, objects...)
 	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: acmeNS, Labels: map[string]string{
-		organization.OrganizationLabel: acme, organization.OrganizationUIDLabel: acmeUID,
+		apov1alpha1.OrganizationLabel: acme, apov1alpha1.OrganizationUIDLabel: acmeUID,
 	}}}
 	own := &toolkitk8s.Clients{Dynamic: dyn, Clientset: fake.NewClientset(ns)}
 	callerCS := fake.NewClientset()

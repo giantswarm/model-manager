@@ -22,7 +22,18 @@ import (
 
 // Owner names a place: the installation (no organization), an organization's
 // namespace, or with Public its public namespace.
-type Owner = organization.Owner
+type Owner struct {
+	Organization string
+	Public       bool
+}
+
+// Validate refuses public without an organization.
+func (o Owner) Validate() error {
+	if o.Public && o.Organization == "" {
+		return fmt.Errorf("%w: public names an organization's public namespace and needs organization", organization.ErrInvalid)
+	}
+	return nil
+}
 
 // Config is what the Service needs.
 type Config struct {
@@ -56,10 +67,10 @@ func New(cfg Config) (*Service, error) {
 // the member resource, so a kagent group cut-over is followed.
 func (s *Service) resolver() *organization.Resolver {
 	return &organization.Resolver{
-		Dynamic:   s.cfg.Own.Dynamic,
-		Clientset: s.cfg.Own.Clientset,
-		Member:    s.gvr().GroupResource(),
-		Reserved:  []string{s.cfg.InstallationNamespace},
+		Dynamic:            s.cfg.Own.Dynamic,
+		Clientset:          s.cfg.Own.Clientset,
+		MemberResource:     s.gvr().GroupResource(),
+		ReservedNamespaces: []string{s.cfg.InstallationNamespace},
 	}
 }
 
@@ -91,7 +102,7 @@ func (s *Service) Place(ctx context.Context, o Owner) (*Place, error) {
 	if o.Organization == "" {
 		return &Place{Owner: o, Namespace: s.cfg.InstallationNamespace, caller: caller}, nil
 	}
-	ns, err := s.resolver().Resolve(ctx, caller.Authorizer(), o)
+	ns, err := s.resolver().Resolve(ctx, caller.Authorizer(), o.Organization, o.Public)
 	if err != nil {
 		return nil, kind(err)
 	}
