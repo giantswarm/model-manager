@@ -8,8 +8,8 @@ require (
 	github.com/danielgtaylor/huma/v2 v2.41.0
 	github.com/giantswarm/gitops-commit v0.18.3
 	github.com/giantswarm/mcp-oauth v1.37.0
-	github.com/giantswarm/mcp-toolkit v0.21.1
-	github.com/giantswarm/mcp-toolkit/k8s v0.2.0
+	github.com/giantswarm/mcp-toolkit v0.22.0
+	github.com/giantswarm/mcp-toolkit/k8s v0.3.1
 	github.com/giantswarm/mcp-toolkit/openapi v0.1.1
 	github.com/giantswarm/mcp-toolkit/telemetry v0.3.0
 	github.com/go-jose/go-jose/v4 v4.1.9
