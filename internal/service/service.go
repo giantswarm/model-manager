@@ -233,7 +233,7 @@ var ErrStaticBackend = errors.New("configured statically by --backends; remove i
 // RegisterDocument adds the backend a document builds at runtime (source
 // person or cluster-manager) and clears the document's report in the same
 // step, so no reader sees the backend registered while its ConfigMap is still
-// listed as invalid — the window in which list_backends answered both for a
+// listed as invalid — the window in which list_serving_backends answered both for a
 // document that had just been fixed (giantswarm/model-manager#101). A
 // registered backend of the same name is replaced, a static one is refused
 // with ErrStaticBackend; a refused registration leaves the report untouched,
@@ -256,7 +256,7 @@ func (s *Service) RegisterDocument(b backend.Backend, source, configMap string) 
 // document's problem (with an empty problem, clears its report) in the same
 // step, the mirror of RegisterDocument: no reader sees the backend still
 // registered while its broken document is already listed as invalid
-// (giantswarm/model-manager#101). list_backends lists the reports as
+// (giantswarm/model-manager#101). list_serving_backends lists the reports as
 // invalid. An empty, static or unknown name drops nothing; it reports whether
 // a backend was dropped.
 func (s *Service) DeregisterDocument(name backend.Name, configMap, problem string) bool {
@@ -401,7 +401,7 @@ func (s *Service) noBackend() error {
 }
 
 // NoBackendReason is the no_backend answer's wording for a reader that found
-// the backend list empty (get_info, list_backends): this instance, the
+// the backend list empty (get_info, list_serving_backends): this instance, the
 // namespace it watches for backend documents and how to register one.
 func (s *Service) NoBackendReason() string { return s.noBackend().Error() }
 
@@ -1120,7 +1120,7 @@ func (s *Service) unwireDeleted(ctx context.Context, name, ref string, notFound 
 	return plan.Backend, nil
 }
 
-// deleteRefusal is the refusal delete_model answers, with nothing deleted,
+// deleteRefusal is the refusal delete_downloaded_model answers, with nothing deleted,
 // for the ModelConfig w would unwire: one Flux applies from git, or one this
 // instance leaves in place. One Flux applies from a source that is not git
 // (Owner.Source) is not removed with unwire_model mode commit either.
@@ -1459,7 +1459,7 @@ func (s *Service) StopDownload(ctx context.Context, name string, req backend.Sto
 	}
 	stopper, ok := b.(backend.DownloadStopper)
 	if !ok {
-		return b.Name(), nil, fmt.Errorf("%w: stop_download on %s: its downloads are no shared cluster objects", backend.ErrUnsupported, b.Name())
+		return b.Name(), nil, fmt.Errorf("%w: stop_model_download on %s: its downloads are no shared cluster objects", backend.ErrUnsupported, b.Name())
 	}
 	req.Ref, req.Preset, req.Node, req.UID = strings.TrimSpace(req.Ref), strings.TrimSpace(req.Preset), strings.TrimSpace(req.Node), strings.TrimSpace(req.UID)
 	stopped, err := stopper.StopDownload(ctx, req)
@@ -1867,7 +1867,7 @@ func IsNotFound(err error) bool {
 }
 
 // UnwireBackend removes every ModelConfig of backend name this
-// model-manager created — what remove_backend does before the document goes;
+// model-manager created — what remove_serving_backend does before the document goes;
 // one it did not create is left. Nothing wired, or wiring disabled, is not an
 // error; the removed model references are returned.
 func (s *Service) UnwireBackend(ctx context.Context, name backend.Name) ([]string, error) {

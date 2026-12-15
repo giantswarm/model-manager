@@ -233,7 +233,7 @@ spec:
 `, name, gemmaRepo, image, maxModelLen)
 }
 
-// check_fit on one L40S node refuses the contexts vLLM refuses, naming the
+// check_model_fit on one L40S node refuses the contexts vLLM refuses, naming the
 // KV cache it needs and the maximum model length that fits, and passes 8k —
 // the layout read from the config.json the preset's model image carries, the
 // weights from its label, and the Hub never asked (giantswarm/model-manager#189).

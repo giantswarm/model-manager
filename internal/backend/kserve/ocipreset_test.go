@@ -113,9 +113,9 @@ func TestPresetStoresInCache(t *testing.T) {
 // target for an hf:// preset. An oci:// preset never touches the claim: it is
 // placed on gpu1 when the request names it, on gpu1 too when it does not and
 // the cache node is too small for it (no cache-node preference), judged
-// not cached from the oci-image source, and load_model creates its serving
+// not cached from the oci-image source, and serve_model creates its serving
 // object there. The hf:// preset keeps the pin's refusal and the cache node;
-// list_nodes reports the pin and that gpu1 serves model-image presets all
+// list_serving_nodes reports the pin and that gpu1 serves model-image presets all
 // the same, the verdict's answer (giantswarm/model-manager#189). Once
 // served, the fit names where the preset serves and what it holds there.
 func TestOCIPresetPlacesOnAnyEligibleNode(t *testing.T) {
@@ -170,7 +170,7 @@ func TestOCIPresetPlacesOnAnyEligibleNode(t *testing.T) {
 	setBudget("")
 
 	// The hf:// preset keeps the pin's refusal on gpu1, on the fit check and on
-	// load_model, before any object exists.
+	// serve_model, before any object exists.
 	res, err = f.b.FitCheck(ctx, backend.FitRequest{Model: tinyRepo, Node: testGPUNode})
 	require.NoError(t, err)
 	assert.False(t, res.Fits)
@@ -180,7 +180,7 @@ func TestOCIPresetPlacesOnAnyEligibleNode(t *testing.T) {
 	assert.ErrorContains(t, err, pinReason)
 	assert.Equal(t, 0, servingObjects(t, f, ctx))
 
-	// list_nodes: the pin is a fact about the node, and gpu1 is a serving
+	// list_serving_nodes: the pin is a fact about the node, and gpu1 is a serving
 	// target for a model-image preset all the same, as the verdict says.
 	nodes, err := f.b.ListNodes(ctx)
 	require.NoError(t, err)
@@ -192,7 +192,7 @@ func TestOCIPresetPlacesOnAnyEligibleNode(t *testing.T) {
 		}
 	}
 
-	// load_model places the oci:// preset on gpu1; the object carries the image.
+	// serve_model places the oci:// preset on gpu1; the object carries the image.
 	got, err := f.b.Serve(ctx, backend.LoadRequest{Preset: "modelcar", Node: testGPUNode})
 	require.NoError(t, err)
 	require.NotNil(t, got.Fit)
@@ -234,7 +234,7 @@ func TestOCIPresetOnPoolAtZero(t *testing.T) {
 	assert.Equal(t, backend.CacheSourceOCIImage, res.CacheSource)
 }
 
-// TestPullRefusesAnOCIPreset: pull_model on an oci:// preset — named, resolved
+// TestPullRefusesAnOCIPreset: download_model on an oci:// preset — named, resolved
 // from its model, or given as the reference — is refused as invalid before
 // the hub is asked, naming the image the platform pre-pulls, and no Job
 // exists. The hf:// preset's pull keeps its verdicts: refused on the
@@ -325,7 +325,7 @@ func TestComposeOCIPresetCarriesTheModelcarEnvironment(t *testing.T) {
 	})
 }
 
-// TestOCIPresetIsSizedFromTheImage: check_fit for a preset served from a
+// TestOCIPresetIsSizedFromTheImage: check_model_fit for a preset served from a
 // model image asks its registry and never the hub (giantswarm/model-manager#189):
 // the weights from the image's label, downloadBytes from its layers
 // (giantswarm/model-manager#150) on a node that does not hold the image, and
@@ -437,7 +437,7 @@ func TestModelImageReadRetriesAHangingRegistry(t *testing.T) {
 	assert.Contains(t, describeRegistryFailure(err, 4*time.Second), "the registry did not answer within 4s, timed-out requests retried (")
 }
 
-// TestFitCheckNamesTheChecksARegistryTimeoutSkips: check_fit retries a
+// TestFitCheckNamesTheChecksARegistryTimeoutSkips: check_model_fit retries a
 // registry that times out once and answers complete; a registry that keeps
 // timing out is given up within the fit check's budget, and the answer names
 // every check it could not make — the download size, the KV cache and the

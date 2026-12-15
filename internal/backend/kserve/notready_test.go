@@ -43,7 +43,7 @@ func newFixturePresets() []*corev1.ConfigMap {
 }
 
 // A newly registered backend whose llm-d controller is still installing has
-// published no preset yet: list_presets and load_model of a preset model say
+// published no preset yet: list_serving_presets and serve_model of a preset model say
 // the backend is not ready — naming it and what it waits on — instead of an
 // empty list and not_found; once the controller and its presets land, the
 // same calls behave as on a ready backend.

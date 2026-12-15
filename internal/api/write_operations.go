@@ -38,7 +38,7 @@ func (c CommitTarget) mode() string {
 	return c.Mode
 }
 
-// Why pull_model and delete_model never commit, and why backend
+// Why download_model and delete_downloaded_model never commit, and why backend
 // registration does not yet.
 const (
 	noCommitPull     = "a download is no object of a GitOps repository; wire the model with wire_model mode commit"
@@ -68,10 +68,10 @@ func commitNext(c *gitops.Result, dryRun bool) string {
 	}
 }
 
-// PullModelInput is pull_model's input.
+// PullModelInput is download_model's input.
 type PullModelInput struct {
 	Model   string `json:"model" doc:"Model reference to pull"`
-	Backend string `json:"backend,omitempty" doc:"Backend to pull on; default: the first configured, as list_backends names it; optional with one backend"`
+	Backend string `json:"backend,omitempty" doc:"Backend to pull on; default: the first configured, as list_serving_backends names it; optional with one backend"`
 	Wire    *bool  `json:"wire,omitempty" doc:"Create a kagent ModelConfig when the pull completes (ollama, lemonade, lmstudio; default: the server's autoWire setting)"`
 	Preset  string `json:"preset,omitempty" doc:"kserve: the serving preset the download is for, whose serving object mounts the cache; default: the one preset serving the model"`
 	Node    string `json:"node,omitempty" doc:"kserve: node whose cache receives the download; default: the cache node or the node with the largest budget"`
@@ -79,7 +79,7 @@ type PullModelInput struct {
 	Mode    string `json:"mode,omitempty" enum:"apply,commit" doc:"apply only: mode commit answers unsupported, naming what to do instead"`
 }
 
-// PullModelOutput is pull_model's answer: the pull job and whether this call
+// PullModelOutput is download_model's answer: the pull job and whether this call
 // started it (false: it joined a running one), or on a dry run the plan.
 type PullModelOutput struct {
 	DryRun  bool            `json:"dryRun"`
@@ -110,10 +110,10 @@ func (o *operations) pullModel(ctx context.Context, in PullModelInput) (*PullMod
 	return &PullModelOutput{Job: &job, Created: created}, nil
 }
 
-// LoadModelInput is load_model's input.
+// LoadModelInput is serve_model's input.
 type LoadModelInput struct {
 	Model     string   `json:"model,omitempty" doc:"Model reference (required unless preset is given)"`
-	Backend   string   `json:"backend,omitempty" doc:"Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend"`
+	Backend   string   `json:"backend,omitempty" doc:"Backend holding the model; without it the model is resolved across backends, as list_serving_backends names it; optional with one backend"`
 	KeepAlive string   `json:"keepAlive,omitempty" doc:"Keep the model loaded this long after the last request: ollama a duration (10m) or -1 forever; lemonade only -1 (pins it); lmstudio ignores it"`
 	Preset    string   `json:"preset,omitempty" doc:"kserve: serving preset to compose the LLMInferenceService from; default: the single preset serving the model"`
 	Node      string   `json:"node,omitempty" doc:"kserve: pin the workload to this node"`
@@ -124,7 +124,7 @@ type LoadModelInput struct {
 	CommitTarget
 }
 
-// LoadModelOutput is load_model's answer: the backend and the model reference
+// LoadModelOutput is serve_model's answer: the backend and the model reference
 // (as given, else the preset's model), and the loaded model (result) or, on a
 // dry run or in mode commit, the plan.
 type LoadModelOutput struct {
@@ -187,15 +187,15 @@ func splitCommit(plan *service.OpPlan, dryRun bool, serving string) (*service.Op
 	}
 }
 
-// UnloadModelInput is unload_model's input.
+// UnloadModelInput is stop_serving_model's input.
 type UnloadModelInput struct {
 	Model   string `json:"model" doc:"Model reference"`
-	Backend string `json:"backend,omitempty" doc:"Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend"`
+	Backend string `json:"backend,omitempty" doc:"Backend holding the model; without it the model is resolved across backends, as list_serving_backends names it; optional with one backend"`
 	DryRun  bool   `json:"dryRun,omitempty" doc:"Write nothing; return the plan: on kserve the serving objects it would delete and the ModelConfig to unwire, elsewhere whether it is loaded"`
 	CommitTarget
 }
 
-// UnloadModelOutput is unload_model's answer. Applied: loaded false, on
+// UnloadModelOutput is stop_serving_model's answer. Applied: loaded false, on
 // kserve status Terminating, the cache inventory's refresh and the
 // ModelConfig left because this model-manager did not create it. On a dry
 // run or in mode commit: loaded as it is now, and the plan.
@@ -241,25 +241,25 @@ func (o *operations) unloadModel(ctx context.Context, in UnloadModelInput) (*Unl
 		// The serving object is deleted, not gone: the list shows it as
 		// Terminating until Kubernetes has removed it and its pod.
 		out.Status = "Terminating"
-		out.Next = "the serving object is being deleted; list_loaded_models shows it with status Terminating (phase terminating) until it is gone, then no longer"
+		out.Next = "the serving object is being deleted; list_served_models shows it with status Terminating (phase terminating) until it is gone, then no longer"
 		if inv := view.Inventory; inv != nil {
 			out.Inventory = inv
 			if inv.Refreshing {
-				out.Next += "; the cache inventory is rescanned in the background — list_models answers from the new scan once it is done"
+				out.Next += "; the cache inventory is rescanned in the background — list_downloaded_models answers from the new scan once it is done"
 			} else {
-				out.Next += "; the cache inventory is not rescanned (" + inv.Reason + ") — list_models answers from the last scan"
+				out.Next += "; the cache inventory is not rescanned (" + inv.Reason + ") — list_downloaded_models answers from the last scan"
 			}
 		}
 	}
 	return out, nil
 }
 
-// DeleteModelInput is delete_model's input. On REST the model reference is
+// DeleteModelInput is delete_downloaded_model's input. On REST the model reference is
 // one path segment, URL-encoded, and the other members are query
 // parameters.
 type DeleteModelInput struct {
 	Model   string `json:"model" path:"name" doc:"Model reference"`
-	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend"`
+	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend holding the model; without it the model is resolved across backends, as list_serving_backends names it; optional with one backend"`
 	Unwire  bool   `json:"unwire,omitempty" query:"unwire" default:"true" doc:"Also remove the ModelConfig (default true)"`
 	DryRun  bool   `json:"dryRun,omitempty" query:"dryRun" doc:"Write nothing; return the plan: whether the model is loaded and the ModelConfig the delete would unwire, or the backend's refusal"`
 	Mode    string `json:"mode,omitempty" query:"mode" enum:"apply,commit" doc:"apply only: mode commit answers unsupported, naming what to do instead"`
@@ -276,7 +276,7 @@ func (in *DeleteModelInput) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// DeleteModelOutput is delete_model's answer: what was deleted, nothing on a
+// DeleteModelOutput is delete_downloaded_model's answer: what was deleted, nothing on a
 // dry run, which answers the plan.
 type DeleteModelOutput struct {
 	DryRun  bool            `json:"dryRun"`
@@ -308,7 +308,7 @@ func (o *operations) deleteModel(ctx context.Context, in DeleteModelInput) (*Del
 // WireModelInput is wire_model's input.
 type WireModelInput struct {
 	Model             string `json:"model" doc:"Model reference"`
-	Backend           string `json:"backend,omitempty" doc:"Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend"`
+	Backend           string `json:"backend,omitempty" doc:"Backend holding the model; without it the model is resolved across backends, as list_serving_backends names it; optional with one backend"`
 	APIKeyPassthrough bool   `json:"apiKeyPassthrough,omitempty" doc:"Forward the Bearer token of the agent's request as the API key, for an endpoint that admits the person's token (the models Gateway); no Secret"`
 	APIKeySecret      string `json:"apiKeySecret,omitempty" doc:"Name of an existing Secret in the kagent namespace holding a static API key the endpoint checks; model-manager never creates or deletes it"`
 	APIKeySecretKey   string `json:"apiKeySecretKey,omitempty" doc:"Key within apiKeySecret holding the API key (default OPENAI_API_KEY)"`
@@ -370,7 +370,7 @@ func commitViewNext(view *service.CommitView, dryRun bool) string {
 // UnwireModelInput is unwire_model's input.
 type UnwireModelInput struct {
 	Model   string `json:"model" doc:"Model reference"`
-	Backend string `json:"backend,omitempty" doc:"Backend the ModelConfig belongs to; else found among the wired ones (conflict when ambiguous), as list_backends names it; optional with one backend"`
+	Backend string `json:"backend,omitempty" doc:"Backend the ModelConfig belongs to, as list_serving_backends names it; else found among the wired ones (conflict when ambiguous)"`
 	DryRun  bool   `json:"dryRun,omitempty" doc:"Write nothing; return the plan: the ModelConfig and Secret it would delete and the Flux object applying the ModelConfig from git"`
 	CommitTarget
 }
@@ -442,17 +442,17 @@ func (o *operations) cancelJob(ctx context.Context, in CancelJobInput) (*CancelJ
 	return &CancelJobOutput{Job: job, DryRun: in.DryRun}, nil
 }
 
-// StopDownloadInput is stop_download's input.
+// StopDownloadInput is stop_model_download's input.
 type StopDownloadInput struct {
-	Model   string `json:"model" doc:"Repository (owner/name[:revision]) or preset name, as pull_model took it"`
-	Backend string `json:"backend,omitempty" doc:"Backend running the download, as list_backends names it; optional with one backend"`
+	Model   string `json:"model" doc:"Repository (owner/name[:revision]) or preset name, as download_model took it"`
+	Backend string `json:"backend,omitempty" doc:"Backend running the download, as list_serving_backends names it; optional with one backend"`
 	Preset  string `json:"preset,omitempty" doc:"Only the download for this preset"`
 	Node    string `json:"node,omitempty" doc:"Only the download to this node's cache; required when the model downloads to several"`
 	UID     string `json:"uid,omitempty" doc:"Stop only the download Job with this uid (a job's object.uid)"`
 	DryRun  bool   `json:"dryRun,omitempty" doc:"Write nothing; return the plan: the download Job it would delete, with the cluster checking your delete permission"`
 }
 
-// StopDownloadOutput is stop_download's answer: the download Job deleted, or
+// StopDownloadOutput is stop_model_download's answer: the download Job deleted, or
 // on a dry run the one the cluster admits deleting.
 type StopDownloadOutput struct {
 	DryRun   bool                     `json:"dryRun"`
@@ -471,7 +471,7 @@ func (o *operations) stopDownload(ctx context.Context, in StopDownloadInput) (*S
 	if stopped.DryRun {
 		out.Next = "the cluster admits your delete; re-run without dryRun to stop the download for every task observing it"
 	} else {
-		out.Next = "the download Job is being deleted; tasks observing it fail with download stopped, and pull_model starts it again"
+		out.Next = "the download Job is being deleted; tasks observing it fail with download stopped, and download_model starts it again"
 	}
 	return out, nil
 }
@@ -480,7 +480,7 @@ func (o *operations) noStore() error {
 	return fmt.Errorf("%w: backend registration needs Kubernetes access (run in-cluster or with a kubeconfig, and set --namespace)", backend.ErrUnsupported)
 }
 
-// AddBackendInput is add_backend's input.
+// AddBackendInput is add_serving_backend's input.
 type AddBackendInput struct {
 	Kind                string `json:"kind" doc:"Backend kind: ollama|lmstudio|lemonade|kserve"`
 	Name                string `json:"name,omitempty" doc:"Backend name (default: the kind); kserve also takes kserve-<cluster>, one backend per serving cluster"`
@@ -509,7 +509,7 @@ type ConfigMapRef struct {
 	Labels    map[string]string `json:"labels,omitempty"`
 }
 
-// AddBackendOutput is add_backend's answer: the document and its ConfigMap
+// AddBackendOutput is add_serving_backend's answer: the document and its ConfigMap
 // and, unless a dry run, whether the ConfigMap was created (false:
 // replaced), whether the backend registered from it in time, error when it
 // was refused, and the backend as registered.
@@ -557,7 +557,7 @@ func (o *operations) addBackend(ctx context.Context, in AddBackendInput) (*AddBa
 		// Refused when it was read (a remote target without downstream
 		// OAuth, the daemonset inventory there): the answer says why. A
 		// registered document edited into a refusal is dropped and reported
-		// by the registry in one step; list_backends shows it.
+		// by the registry in one step; list_serving_backends shows it.
 		for _, d := range o.svc.InvalidDocuments() {
 			if d.ConfigMap == cm.Name {
 				out.Error = "backend document is invalid"
@@ -608,16 +608,16 @@ func documentFrom(in AddBackendInput) (*backend.Document, error) {
 	return doc, nil
 }
 
-// RemoveBackendInput is remove_backend's input. On REST the name is the
+// RemoveBackendInput is remove_serving_backend's input. On REST the name is the
 // path segment and the other members are query parameters.
 type RemoveBackendInput struct {
-	Name   string `json:"name,omitempty" path:"name" doc:"Backend name as list_backends shows it (kserve, kserve-<cluster>, ollama, ...); required unless kind is given"`
+	Name   string `json:"name,omitempty" path:"name" doc:"Backend name as list_serving_backends shows it (kserve, kserve-<cluster>, ollama, ...); required unless kind is given"`
 	Kind   string `json:"kind,omitempty" query:"kind" doc:"Backend kind, the name of a backend registered under its kind (ollama|lmstudio|lemonade|kserve)"`
 	DryRun bool   `json:"dryRun,omitempty" query:"dryRun" doc:"Report the ConfigMap and ModelConfigs that would be removed (default false)"`
 	Mode   string `json:"mode,omitempty" query:"mode" enum:"apply,commit" doc:"apply (default): delete as you. commit is not available yet"`
 }
 
-// RemoveBackendOutput is remove_backend's answer. A dry run reports the
+// RemoveBackendOutput is remove_serving_backend's answer. A dry run reports the
 // model references whose ModelConfigs would go (modelConfigs) and what
 // blocks the removal (blockedBy, error); a removal the ModelConfigs unwired,
 // whether the document was removed and whether the backend deregistered in

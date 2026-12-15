@@ -278,7 +278,7 @@ func (b *Backend) judgeSplit(ctx context.Context, plan *fitPlan, link backend.Fa
 	if len(missing) > 0 {
 		pulls := make([]string, 0, len(missing))
 		for _, m := range missing {
-			pulls = append(pulls, fmt.Sprintf("pull_model %s with node %s", plan.Repo, m))
+			pulls = append(pulls, fmt.Sprintf("download_model %s with node %s", plan.Repo, m))
 		}
 		pullFirst = fmt.Sprintf("a split across %s needs the weights in every node's cache, and the cache of %s holds none: %s first", strings.Join(link.Nodes, ", "), strings.Join(missing, ", "), strings.Join(pulls, " and "))
 		if forServe {

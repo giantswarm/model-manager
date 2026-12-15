@@ -57,7 +57,7 @@ func (f *fixture) gatewayModel(ctx context.Context, name string) *unstructured.U
 // preset's name: an Internal concrete model — a Custom provider on the
 // workload Service's /v1 with the formats its server registered, matched on
 // the Hugging Face id vLLM serves — and the public virtual model targeting
-// it, which rewrites the request's model; list_loaded_models names the public
+// it, which rewrites the request's model; list_served_models names the public
 // name and the endpoint.
 func TestReadyModelIsPutOnTheLLMEndpoint(t *testing.T) {
 	f := newFixture(t)

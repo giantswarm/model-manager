@@ -40,7 +40,7 @@ const (
 )
 
 // registrationFixture runs the real Registry over a fake clientset with the
-// MCP tools writing through a Store — the add_backend → watch → list_backends
+// MCP tools writing through a Store — the add_serving_backend → watch → list_serving_backends
 // chain, minus the apiserver.
 type registrationFixture struct {
 	client *kubefake.Clientset
@@ -91,7 +91,7 @@ func TestZeroBackends(t *testing.T) {
 	f := newRegistrationFixture(t)
 
 	out := f.backends(t)
-	assert.Empty(t, out["backends"], "list_backends is empty with no backend")
+	assert.Empty(t, out["backends"], "list_serving_backends is empty with no backend")
 	assert.Contains(t, out["backendsReason"], "no backend registered on model-manager mm-test 1.2.3: 0 valid backend documents in namespace "+testNamespace, "the empty list says no backend is registered (giantswarm/model-manager#284)")
 	assert.Nil(t, out["invalid"])
 
@@ -100,14 +100,14 @@ func TestZeroBackends(t *testing.T) {
 		assert.True(t, isErr, tool)
 		assert.Contains(t, text, "no_backend: no backend registered on model-manager mm-test 1.2.3", tool)
 	}
-	// check_fit names the instance, the watched namespace and both ways a
+	// check_model_fit names the instance, the watched namespace and both ways a
 	// kserve backend comes to exist.
 	text, isErr := callTool(t, f.srv, ToolCheckModelFit, map[string]any{"preset": "qwen3"})
 	assert.True(t, isErr)
 	assert.Contains(t, text, "no_backend: no backend registered on model-manager mm-test 1.2.3: 0 valid backend documents in namespace "+testNamespace)
-	assert.Contains(t, text, "add_backend kind=kserve servingNamespace=<namespace>")
+	assert.Contains(t, text, "add_serving_backend kind=kserve servingNamespace=<namespace>")
 	assert.Contains(t, text, "cluster-manager registers model-backend-kserve-<cluster> with the first GPU node pool it creates on a cluster")
-	assert.Contains(t, text, "add_backend kind=ollama|lmstudio|lemonade endpoint=<url>")
+	assert.Contains(t, text, "add_serving_backend kind=ollama|lmstudio|lemonade endpoint=<url>")
 	text, isErr = callTool(t, f.srv, ToolDownloadModel, map[string]any{"model": "x"})
 	assert.True(t, isErr)
 	assert.Contains(t, text, "no backend registered")
@@ -122,7 +122,7 @@ func (f *registrationFixture) info(t *testing.T) map[string]any {
 	return out
 }
 
-// get_info and list_backends agree with the registry (giantswarm/model-manager#284):
+// get_info and list_serving_backends agree with the registry (giantswarm/model-manager#284):
 // a registered kserve backend is in both, and with none registered both say
 // so in backendsReason instead of answering an empty list a caller cannot
 // tell from a read that missed the backend — on an installation where a
@@ -173,7 +173,7 @@ func (c *fakeCatalog) FitCheck(_ context.Context, req backend.FitRequest) (*back
 	return &backend.FitResult{Model: "org/" + c.preset, Preset: c.preset, Presets: []string{c.preset}, Fits: true, Retryable: true, WeightsBytes: 100, WeightsSource: "preset", DeclaredWeightsBytes: 100, OverheadBytes: 10, RequiredBytes: 110, ComputeCapabilityRequired: "8.9", DevicesPerPod: 2, Reason: "the fit of preset " + c.preset + " is unverified until a backend is registered: it declares 2 GPUs"}, nil
 }
 
-// With no backend, check_fit of a published preset answers the catalog's
+// With no backend, check_model_fit of a published preset answers the catalog's
 // declaration: verdict unverified, reason opening with the no_backend answer
 // and its registration paths, the numbers the preset declares, no backend
 // named (giantswarm/model-manager#274). What the catalog cannot answer is the
@@ -195,7 +195,7 @@ func TestZeroBackendsCheckFitAnswersThePresetCatalog(t *testing.T) {
 	assert.Equal(t, "8.9", res.ComputeCapabilityRequired)
 	assert.Equal(t, int64(2), res.DevicesPerPod)
 	assert.True(t, strings.HasPrefix(res.Reason, "no_backend: no backend registered on model-manager mm-test 1.2.3: 0 valid backend documents in namespace "+testNamespace), res.Reason)
-	assert.Contains(t, res.Reason, "add_backend kind=kserve servingNamespace=<namespace>")
+	assert.Contains(t, res.Reason, "add_serving_backend kind=kserve servingNamespace=<namespace>")
 	assert.True(t, strings.HasSuffix(res.Reason, " — the fit of preset qwen3 is unverified until a backend is registered: it declares 2 GPUs"), res.Reason)
 
 	// The same answer when the caller names kserve; another backend's name
@@ -574,7 +574,7 @@ func TestDeregisterDocumentReportsAtomically(t *testing.T) {
 	assert.Equal(t, []service.InvalidDocument{{ConfigMap: "model-backend-lmstudio", Error: "spec.endpoint: required for lmstudio"}}, svc.InvalidDocuments())
 }
 
-// sampleRegisteredAndReported starts a sampler that reads what list_backends
+// sampleRegisteredAndReported starts a sampler that reads what list_serving_backends
 // answers, at one moment, until the returned stop is called; stop fails the
 // test if the sampler ever saw the ollama backend registered while its own
 // document was reported. Read one after the other, the two facts could pair
@@ -759,14 +759,14 @@ func TestSeveralKServeBackendsOnePerCluster(t *testing.T) {
 	text, isErr = callTool(t, f.srv, ToolCheckModelFit, map[string]any{"model": "org/tiny", "backend": "kserve-wc2"})
 	require.False(t, isErr, text)
 
-	// remove_backend takes the name.
+	// remove_serving_backend takes the name.
 	text, isErr = callTool(t, f.srv, ToolRemoveServingBackend, map[string]any{"name": "kserve-wc2"})
 	require.False(t, isErr, text)
 	assert.Contains(t, text, `"name":"model-backend-kserve-wc2"`)
 	assert.Equal(t, []backend.Name{"kserve"}, f.svc.Names())
 }
 
-// add_backend writes a named kserve backend to its own ConfigMap; a name that
+// add_serving_backend writes a named kserve backend to its own ConfigMap; a name that
 // is not kserve-<cluster> is refused before anything is written.
 func TestAddBackendNamesAKServeBackend(t *testing.T) {
 	f := newRegistrationFixture(t)

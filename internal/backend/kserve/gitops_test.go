@@ -138,7 +138,7 @@ func TestStopDeletesAServingObjectItsKustomizationNoLongerApplies(t *testing.T) 
 }
 
 // TestTheReadAndTheLoadHoldTheOwnerToTheInventory: list_loaded reports the
-// owner unload_model refuses for, and a load adds copies to a serving object
+// owner stop_serving_model refuses for, and a load adds copies to a serving object
 // its Kustomization no longer lists, as to one written live.
 func TestTheReadAndTheLoadHoldTheOwnerToTheInventory(t *testing.T) {
 	for name, tc := range map[string]struct {

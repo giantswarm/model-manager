@@ -63,7 +63,7 @@ type fitPlan struct {
 // fitCheck sizes a model (hub, falling back to the preset) and compares
 // weights + overhead with the free budget of the target node — what the
 // node's running LLMInferenceServices already need subtracted — and its KV
-// cache with the GPU: the answer of check_fit and the check of load_model,
+// cache with the GPU: the answer of check_model_fit and the check of serve_model,
 // one verdict for both.
 func (b *Backend) fitCheck(ctx context.Context, req backend.FitRequest) (*fitPlan, error) {
 	plan, idx, err := b.resolveFit(ctx, req)
@@ -327,7 +327,7 @@ func describeHubFailure(err error, timeout time.Duration) string {
 // answers without a node. With several pools and none pinning every predictor
 // (settings.GPUPools), the verdict names the pool the model goes to — the
 // chosen node's, or a pool with no node yet whose size hosts the model when
-// no node does — and load_model pins the predictor there
+// no node does — and serve_model pins the predictor there
 // (giantswarm/model-manager#152). The cache claim has a say for a preset that stores in it
 // (storesInCache) only: an oci:// preset is judged without the claim's
 // location — no node pin, no cache-node preference, no scan — and its cache
@@ -827,7 +827,7 @@ func presetShare(p *servingPreset, n nodeBudget, defaultOverheadGiB float64, par
 // kubelet's accounting: nothing on the Kubernetes side refuses or evicts it.
 // ok is false on a node whose GPUs have memory of their own, on a CPU-only
 // node, for a CPU preset and without a preset (a bare model reference is
-// sized, never served: load_model needs a preset).
+// sized, never served: serve_model needs a preset).
 func vllmClaim(p *servingPreset, n nodeBudget) (claim, memory int64, ok bool) {
 	if p == nil || p.cpu() || n.GPUCount == 0 || n.GPUMemory > 0 {
 		return 0, 0, false

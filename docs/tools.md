@@ -238,7 +238,7 @@ One backend per name (default: the kind); kserve takes one per serving cluster, 
 ```text
 Cancel your pull or load task; a KServe download or serving resource continues independently.
 
-KServe cancellation stops this task's tracking and follow-up wiring. Stop shared Kubernetes work through its resource API with the required RBAC permissions; unload_model stops serving.
+KServe cancellation stops this task's tracking and follow-up wiring. Stop shared Kubernetes work through its resource API with the required RBAC permissions; stop_serving_model stops serving.
 ```
 
 ```json
@@ -272,7 +272,7 @@ Deprecated: call check_model_fit, which takes the same arguments; model-manager 
   "additionalProperties": false,
   "properties": {
     "backend": {
-      "description": "Backend to check on; required when several backends offer fit checks, as list_backends names it; optional with one backend",
+      "description": "Backend to check on; required when several backends offer fit checks, as list_serving_backends names it; optional with one backend",
       "type": "string"
     },
     "model": {
@@ -313,7 +313,7 @@ Deprecated: call check_model_fit, which takes the same arguments; model-manager 
 ## `check_model_fit`
 
 ```text
-Check whether a model or serving preset fits a kserve node before pulling or loading: the verdict load_model reaches.
+Check whether a model or serving preset fits a kserve node before pulling or loading: the verdict serve_model reaches.
 
 Sizes hub weights (OCI presets from the image), adds serving overhead and vLLM's KV cache at --max-model-len, and compares with the node's free budget less what served models reserve. fits covers the checks made: skippedChecks names those it could not make, reason any estimate. A GPU pool with no ready node is judged on its instance shapes (unverified without them). Says whether the model is cached there and needs a hub token. KServe inventory may write Jobs and indexes.
 ```
@@ -323,7 +323,7 @@ Sizes hub weights (OCI presets from the image), adds serving overhead and vLLM's
   "additionalProperties": false,
   "properties": {
     "backend": {
-      "description": "Backend to check on; required when several backends offer fit checks, as list_backends names it; optional with one backend",
+      "description": "Backend to check on; required when several backends offer fit checks, as list_serving_backends names it; optional with one backend",
       "type": "string"
     },
     "model": {
@@ -366,7 +366,7 @@ Sizes hub weights (OCI presets from the image), adds serving overhead and vLLM's
 ```text
 Delete a downloaded model and, by default, its kagent ModelConfig.
 
-lmstudio answers unsupported (LM Studio removes models only with `lms rm` on the host): check list_backends' delete capability, and use unwire_model there to drop only the ModelConfig.
+lmstudio answers unsupported (LM Studio removes models only with `lms rm` on the host): check list_serving_backends' delete capability, and use unwire_model there to drop only the ModelConfig.
 ```
 
 ```json
@@ -374,7 +374,7 @@ lmstudio answers unsupported (LM Studio removes models only with `lms rm` on the
   "additionalProperties": false,
   "properties": {
     "backend": {
-      "description": "Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend",
+      "description": "Backend holding the model; without it the model is resolved across backends, as list_serving_backends names it; optional with one backend",
       "type": "string"
     },
     "dryRun": {
@@ -417,7 +417,7 @@ Deprecated: call delete_downloaded_model, which takes the same arguments; model-
   "additionalProperties": false,
   "properties": {
     "backend": {
-      "description": "Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend",
+      "description": "Backend holding the model; without it the model is resolved across backends, as list_serving_backends names it; optional with one backend",
       "type": "string"
     },
     "dryRun": {
@@ -462,7 +462,7 @@ The reference is an Ollama tag or hf.co/… GGUF (ollama), a Lemonade catalog na
   "additionalProperties": false,
   "properties": {
     "backend": {
-      "description": "Backend to pull on; default: the first configured, as list_backends names it; optional with one backend",
+      "description": "Backend to pull on; default: the first configured, as list_serving_backends names it; optional with one backend",
       "type": "string"
     },
     "dryRun": {
@@ -512,7 +512,7 @@ Deprecated: call get_serving_backend, which takes the same arguments; model-mana
   "additionalProperties": false,
   "properties": {
     "backend": {
-      "description": "Backend to describe, as list_backends names it; optional with one backend",
+      "description": "Backend to describe, as list_serving_backends names it; optional with one backend",
       "type": "string"
     }
   },
@@ -533,7 +533,7 @@ KServe inventory may write Jobs and indexes.
   "additionalProperties": false,
   "properties": {
     "backend": {
-      "description": "Backend holding the model; else resolved across backends (conflict when several hold it), as list_backends names it; optional with one backend",
+      "description": "Backend holding the model; else resolved across backends (conflict when several hold it), as list_serving_backends names it; optional with one backend",
       "type": "string"
     },
     "model": {
@@ -574,7 +574,7 @@ Other callers' task IDs return not_found; Kubernetes resource access is checked 
   "additionalProperties": false,
   "properties": {
     "id": {
-      "description": "Job id from pull_model",
+      "description": "Job id from download_model",
       "type": "string"
     }
   },
@@ -596,7 +596,7 @@ Deprecated: call get_downloaded_model, which takes the same arguments; model-man
   "additionalProperties": false,
   "properties": {
     "backend": {
-      "description": "Backend holding the model; else resolved across backends (conflict when several hold it), as list_backends names it; optional with one backend",
+      "description": "Backend holding the model; else resolved across backends (conflict when several hold it), as list_serving_backends names it; optional with one backend",
       "type": "string"
     },
     "model": {
@@ -624,7 +624,7 @@ Clients must honor the capability flags.
   "additionalProperties": false,
   "properties": {
     "backend": {
-      "description": "Backend to describe, as list_backends names it; optional with one backend",
+      "description": "Backend to describe, as list_serving_backends names it; optional with one backend",
       "type": "string"
     }
   },
@@ -658,7 +658,7 @@ Without backend every backend is listed; one that fails to answer is reported un
   "additionalProperties": false,
   "properties": {
     "backend": {
-      "description": "Backend to list, as list_backends names it; optional with one backend",
+      "description": "Backend to list, as list_serving_backends names it; optional with one backend",
       "type": "string"
     }
   },
@@ -679,7 +679,7 @@ Tasks are bound to the validated user, client and actor. Kubernetes tasks requir
   "additionalProperties": false,
   "properties": {
     "backend": {
-      "description": "Backend to list jobs of, as list_backends names it; optional with one backend",
+      "description": "Backend to list jobs of, as list_serving_backends names it; optional with one backend",
       "type": "string"
     }
   },
@@ -698,7 +698,7 @@ Deprecated: call list_served_models, which takes the same arguments; model-manag
   "additionalProperties": false,
   "properties": {
     "backend": {
-      "description": "Backend to list, as list_backends names it; optional with one backend",
+      "description": "Backend to list, as list_serving_backends names it; optional with one backend",
       "type": "string"
     }
   },
@@ -717,7 +717,7 @@ Deprecated: call list_downloaded_models, which takes the same arguments; model-m
   "additionalProperties": false,
   "properties": {
     "backend": {
-      "description": "Backend to list, as list_backends names it; optional with one backend",
+      "description": "Backend to list, as list_serving_backends names it; optional with one backend",
       "type": "string"
     }
   },
@@ -736,7 +736,7 @@ Deprecated: call list_serving_nodes, which takes the same arguments; model-manag
   "additionalProperties": false,
   "properties": {
     "backend": {
-      "description": "Backend to list nodes of, as list_backends names it; optional with one backend",
+      "description": "Backend to list nodes of, as list_serving_backends names it; optional with one backend",
       "type": "string"
     }
   },
@@ -755,7 +755,7 @@ Deprecated: call list_serving_presets, which takes the same arguments; model-man
   "additionalProperties": false,
   "properties": {
     "backend": {
-      "description": "Backend to list presets of, as list_backends names it; optional with one backend",
+      "description": "Backend to list presets of, as list_serving_backends names it; optional with one backend",
       "type": "string"
     }
   },
@@ -776,7 +776,7 @@ On kserve, a managed served model without a ModelConfig is wired as you (wiring.
   "additionalProperties": false,
   "properties": {
     "backend": {
-      "description": "Backend to list, as list_backends names it; optional with one backend",
+      "description": "Backend to list, as list_serving_backends names it; optional with one backend",
       "type": "string"
     }
   },
@@ -804,7 +804,7 @@ Call it first: most tools take an optional backend. An empty list comes with bac
 ```text
 List the nodes a backend serves on, with memory budget, what loaded models reserve and the download cache each holds.
 
-kserve: accelerator nodes only; eligible and eligibilityReason say whether a model can be served there, and load_model, pull_model and check_fit refuse an ineligible node with that reason. modelImageEligible says the same for a preset served from an OCI model image. ollama and lemonade: the proxied host, always eligible. lmstudio answers unsupported: LM Studio exposes no host hardware. KServe inventory may write Jobs and indexes.
+kserve: accelerator nodes only; eligible and eligibilityReason say whether a model can be served there, and serve_model, download_model and check_model_fit refuse an ineligible node with that reason. modelImageEligible says the same for a preset served from an OCI model image. ollama and lemonade: the proxied host, always eligible. lmstudio answers unsupported: LM Studio exposes no host hardware. KServe inventory may write Jobs and indexes.
 ```
 
 ```json
@@ -812,7 +812,7 @@ kserve: accelerator nodes only; eligible and eligibilityReason say whether a mod
   "additionalProperties": false,
   "properties": {
     "backend": {
-      "description": "Backend to list nodes of, as list_backends names it; optional with one backend",
+      "description": "Backend to list nodes of, as list_serving_backends names it; optional with one backend",
       "type": "string"
     }
   },
@@ -825,7 +825,7 @@ kserve: accelerator nodes only; eligible and eligibilityReason say whether a mod
 ```text
 List the kserve serving presets, the only way to serve a model there: model, runtime, GPUs and memory requirements.
 
-A preset states no API interfaces; list_loaded_models reads them from the running server. kserve: unavailable, naming the backend and what it waits on, while it publishes no preset and its llm-d control plane is not ready.
+A preset states no API interfaces; list_served_models reads them from the running server. kserve: unavailable, naming the backend and what it waits on, while it publishes no preset and its llm-d control plane is not ready.
 ```
 
 ```json
@@ -833,7 +833,7 @@ A preset states no API interfaces; list_loaded_models reads them from the runnin
   "additionalProperties": false,
   "properties": {
     "backend": {
-      "description": "Backend to list presets of, as list_backends names it; optional with one backend",
+      "description": "Backend to list presets of, as list_serving_backends names it; optional with one backend",
       "type": "string"
     }
   },
@@ -852,7 +852,7 @@ Deprecated: call serve_model, which takes the same arguments; model-manager 3.0 
   "additionalProperties": false,
   "properties": {
     "backend": {
-      "description": "Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend",
+      "description": "Backend holding the model; without it the model is resolved across backends, as list_serving_backends names it; optional with one backend",
       "type": "string"
     },
     "branch": {
@@ -933,7 +933,7 @@ Deprecated: call download_model, which takes the same arguments; model-manager 3
   "additionalProperties": false,
   "properties": {
     "backend": {
-      "description": "Backend to pull on; default: the first configured, as list_backends names it; optional with one backend",
+      "description": "Backend to pull on; default: the first configured, as list_serving_backends names it; optional with one backend",
       "type": "string"
     },
     "dryRun": {
@@ -999,7 +999,7 @@ Deprecated: call remove_serving_backend, which takes the same arguments; model-m
       "type": "string"
     },
     "name": {
-      "description": "Backend name as list_backends shows it (kserve, kserve-<cluster>, ollama, ...); required unless kind is given",
+      "description": "Backend name as list_serving_backends shows it (kserve, kserve-<cluster>, ollama, ...); required unless kind is given",
       "type": "string"
     }
   },
@@ -1036,7 +1036,7 @@ Refused with conflict, nothing removed, while a ModelConfig of the backend no mo
       "type": "string"
     },
     "name": {
-      "description": "Backend name as list_backends shows it (kserve, kserve-<cluster>, ollama, ...); required unless kind is given",
+      "description": "Backend name as list_serving_backends shows it (kserve, kserve-<cluster>, ollama, ...); required unless kind is given",
       "type": "string"
     }
   },
@@ -1049,7 +1049,7 @@ Refused with conflict, nothing removed, while a ModelConfig of the backend no mo
 ```text
 Search the model hub (kserve: Hugging Face Hub) by free text; each hit with gated and private flags and its presets.
 
-Run check_fit before pulling.
+Run check_model_fit before pulling.
 ```
 
 ```json
@@ -1057,7 +1057,7 @@ Run check_fit before pulling.
   "additionalProperties": false,
   "properties": {
     "backend": {
-      "description": "Backend whose hub to search, as list_backends names it; optional with one backend",
+      "description": "Backend whose hub to search, as list_serving_backends names it; optional with one backend",
       "type": "string"
     },
     "limit": {
@@ -1088,7 +1088,7 @@ Deprecated: call search_model_catalog, which takes the same arguments; model-man
   "additionalProperties": false,
   "properties": {
     "backend": {
-      "description": "Backend whose hub to search, as list_backends names it; optional with one backend",
+      "description": "Backend whose hub to search, as list_serving_backends names it; optional with one backend",
       "type": "string"
     },
     "limit": {
@@ -1121,7 +1121,7 @@ kserve: refused with unavailable, nothing created, without the llm-d control pla
   "additionalProperties": false,
   "properties": {
     "backend": {
-      "description": "Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend",
+      "description": "Backend holding the model; without it the model is resolved across backends, as list_serving_backends names it; optional with one backend",
       "type": "string"
     },
     "branch": {
@@ -1202,7 +1202,7 @@ Deprecated: call stop_model_download, which takes the same arguments; model-mana
   "additionalProperties": false,
   "properties": {
     "backend": {
-      "description": "Backend running the download, as list_backends names it; optional with one backend",
+      "description": "Backend running the download, as list_serving_backends names it; optional with one backend",
       "type": "string"
     },
     "dryRun": {
@@ -1210,7 +1210,7 @@ Deprecated: call stop_model_download, which takes the same arguments; model-mana
       "type": "boolean"
     },
     "model": {
-      "description": "Repository (owner/name[:revision]) or preset name, as pull_model took it",
+      "description": "Repository (owner/name[:revision]) or preset name, as download_model took it",
       "type": "string"
     },
     "node": {
@@ -1238,7 +1238,7 @@ Deprecated: call stop_model_download, which takes the same arguments; model-mana
 ```text
 Stop a running kserve download for everyone: delete its download Job as you.
 
-Every task observing the download fails with download stopped; cancel_job only detaches your own task. Your Kubernetes RBAC decides (delete on batch/jobs in the serving namespace); without downstream OAuth it answers unsupported. Partial files stay in the cache for the next pull_model.
+Every task observing the download fails with download stopped; cancel_job only detaches your own task. Your Kubernetes RBAC decides (delete on batch/jobs in the serving namespace); without downstream OAuth it answers unsupported. Partial files stay in the cache for the next download_model.
 ```
 
 ```json
@@ -1246,7 +1246,7 @@ Every task observing the download fails with download stopped; cancel_job only d
   "additionalProperties": false,
   "properties": {
     "backend": {
-      "description": "Backend running the download, as list_backends names it; optional with one backend",
+      "description": "Backend running the download, as list_serving_backends names it; optional with one backend",
       "type": "string"
     },
     "dryRun": {
@@ -1254,7 +1254,7 @@ Every task observing the download fails with download stopped; cancel_job only d
       "type": "boolean"
     },
     "model": {
-      "description": "Repository (owner/name[:revision]) or preset name, as pull_model took it",
+      "description": "Repository (owner/name[:revision]) or preset name, as download_model took it",
       "type": "string"
     },
     "node": {
@@ -1282,7 +1282,7 @@ Every task observing the download fails with download stopped; cancel_job only d
 ```text
 Unload a model from memory, or on kserve stop serving it and unwire its ModelConfig; the download stays.
 
-On kserve only a ModelConfig this model-manager created is unwired; any other is named in modelConfigLeft. next says what list_loaded_models shows meanwhile. mode commit is kserve only.
+On kserve only a ModelConfig this model-manager created is unwired; any other is named in modelConfigLeft. next says what list_served_models shows meanwhile. mode commit is kserve only.
 ```
 
 ```json
@@ -1290,7 +1290,7 @@ On kserve only a ModelConfig this model-manager created is unwired; any other is
   "additionalProperties": false,
   "properties": {
     "backend": {
-      "description": "Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend",
+      "description": "Backend holding the model; without it the model is resolved across backends, as list_serving_backends names it; optional with one backend",
       "type": "string"
     },
     "branch": {
@@ -1340,7 +1340,7 @@ Deprecated: call stop_serving_model, which takes the same arguments; model-manag
   "additionalProperties": false,
   "properties": {
     "backend": {
-      "description": "Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend",
+      "description": "Backend holding the model; without it the model is resolved across backends, as list_serving_backends names it; optional with one backend",
       "type": "string"
     },
     "branch": {
@@ -1392,7 +1392,7 @@ Also removes a leftover without an instance label (written before model-manager 
   "additionalProperties": false,
   "properties": {
     "backend": {
-      "description": "Backend the ModelConfig belongs to; else found among the wired ones (conflict when ambiguous), as list_backends names it; optional with one backend",
+      "description": "Backend the ModelConfig belongs to, as list_serving_backends names it; else found among the wired ones (conflict when ambiguous)",
       "type": "string"
     },
     "branch": {
@@ -1456,7 +1456,7 @@ The backend decides how the ModelConfig authenticates (a kserve model on the mod
       "type": "string"
     },
     "backend": {
-      "description": "Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend",
+      "description": "Backend holding the model; without it the model is resolved across backends, as list_serving_backends names it; optional with one backend",
       "type": "string"
     },
     "branch": {

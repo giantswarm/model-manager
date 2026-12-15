@@ -16,7 +16,7 @@ import (
 // 4 vCPU / 16 GiB sat Pending for ten minutes on a pool of g6.xlarge nodes
 // (giantswarm/agent-platform#502). With the pool's shapes in the backend
 // document (backend.GPUPool.Instances, written by cluster-manager) the fit
-// check says so first, and load_model refuses before a predictor exists.
+// check says so first, and serve_model refuses before a predictor exists.
 
 // predictorNeeds is what the predictor composed for a model asks of the
 // node: the preset's CPU and memory requests (zero without a preset or a

@@ -388,7 +388,7 @@ func TestServingReportsTheInterfacesOfAReadyModel(t *testing.T) {
 	status, body = f.do(t, http.MethodGet, Prefix+"/models", nil)
 	require.Equal(t, http.StatusOK, status)
 	running := body["models"].([]any)[0].(map[string]any)["running"].(map[string]any)
-	assert.Equal(t, lm["interfaces"], running["interfaces"], "list_models shows a loaded model's interfaces")
+	assert.Equal(t, lm["interfaces"], running["interfaces"], "list_downloaded_models shows a loaded model's interfaces")
 
 	status, body = f.do(t, http.MethodGet, Prefix+"/presets", nil)
 	require.Equal(t, http.StatusOK, status)

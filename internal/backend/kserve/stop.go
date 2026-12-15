@@ -89,7 +89,7 @@ func (b *Backend) StopDownload(ctx context.Context, req backend.StopDownloadRequ
 
 // downloadNamed reports whether the download Job is the one ref and req name:
 // ref is a repository (with an optional revision) or a preset name, the way
-// pull_model takes it.
+// download_model takes it.
 func downloadNamed(job *batchv1.Job, ref string, req backend.StopDownloadRequest) bool {
 	if req.Node != "" && job.Annotations[NodeAnnotation] != req.Node {
 		return false

@@ -90,7 +90,7 @@ func (s *Service) unwiring(ctx context.Context, b backend.Name, model string) (*
 	return plan, nil
 }
 
-// PlanPull is pull_model's dry run: whether the model is there already, on
+// PlanPull is download_model's dry run: whether the model is there already, on
 // kserve the fit verdict and the node the download would go to, and the
 // ModelConfig a successful pull would wire. No download starts.
 func (s *Service) PlanPull(ctx context.Context, opts PullOptions) (*OpPlan, error) {
@@ -129,7 +129,7 @@ func (s *Service) PlanPull(ctx context.Context, opts PullOptions) (*OpPlan, erro
 	return plan, nil
 }
 
-// PlanLoad is load_model's dry run: on kserve the fit verdict and the
+// PlanLoad is serve_model's dry run: on kserve the fit verdict and the
 // serving object the load would create (or where it serves already), on
 // every backend the loaded state and the ModelConfig the auto-wire would
 // ensure. Nothing is loaded, created or wired.
@@ -166,7 +166,7 @@ func (s *Service) PlanLoad(ctx context.Context, opts LoadOptions) (*OpPlan, erro
 	return plan, nil
 }
 
-// PlanUnload is unload_model's dry run: on kserve the serving objects the
+// PlanUnload is stop_serving_model's dry run: on kserve the serving objects the
 // unload would delete and the ModelConfig it would unwire, refused as the
 // unload is for a serving object Flux applies from git; elsewhere the
 // loaded state. Nothing is unloaded.
@@ -230,7 +230,7 @@ func (s *Service) stopPlan(ctx context.Context, name, ref string) (backend.Backe
 	return b, stop, true, err
 }
 
-// PlanDelete is delete_model's dry run: whether the model is loaded and the
+// PlanDelete is delete_downloaded_model's dry run: whether the model is loaded and the
 // ModelConfig the delete would unwire, or the refusal the backend's delete
 // would answer. Nothing is deleted.
 func (s *Service) PlanDelete(ctx context.Context, name, ref string, unwire bool) (*OpPlan, error) {
@@ -294,7 +294,7 @@ func errCommitsOnKServe(tool string, b backend.Name) error {
 	return fmt.Errorf("%w: mode commit on %s: %s serves no manifest a repository could hold (only kserve's serving object is one); use mode apply, and wire_model mode commit for the ModelConfig", backend.ErrUnsupported, tool, b)
 }
 
-// CommitLoad is load_model in mode commit (kserve): the serving object and
+// CommitLoad is serve_model in mode commit (kserve): the serving object and
 // the ModelConfig wiring it — its address is known from the object's name —
 // as files in the repository that owns the serving namespace, one pull
 // request opened as the caller. No load job follows: the ModelConfig becomes
@@ -309,7 +309,7 @@ func (s *Service) CommitLoad(ctx context.Context, opts LoadOptions, target gitop
 	}
 	b, _ := s.lookup(plan.Backend)
 	if _, ok := b.(backend.Server); !ok {
-		return nil, errCommitsOnKServe("load_model", plan.Backend)
+		return nil, errCommitsOnKServe("serve_model", plan.Backend)
 	}
 	if plan.AlreadyServing || len(plan.objects) == 0 {
 		return plan, nil
@@ -317,7 +317,7 @@ func (s *Service) CommitLoad(ctx context.Context, opts LoadOptions, target gitop
 	serving := plan.objects[0]
 	req := gitops.Request{
 		Namespace: serving.GetNamespace(), Target: target,
-		Verb: "serve", Subject: serving.GetName(), Tool: "load_model", DryRun: dryRun,
+		Verb: "serve", Subject: serving.GetName(), Tool: "serve_model", DryRun: dryRun,
 		Summary: fmt.Sprintf("Serves the model `%s` as %s `%s/%s`, wired into kagent", plan.Model, serving.GetKind(), serving.GetNamespace(), serving.GetName()),
 	}
 	var wiring []*unstructured.Unstructured
@@ -331,7 +331,7 @@ func (s *Service) CommitLoad(ctx context.Context, opts LoadOptions, target gitop
 	if err != nil {
 		return nil, err
 	}
-	plan.Commit.LiveSteps = append(plan.Commit.LiveSteps, "the ModelConfig turns ready once the served model does; its entry on the platform's LLM endpoint follows with the next read of list_loaded_models")
+	plan.Commit.LiveSteps = append(plan.Commit.LiveSteps, "the ModelConfig turns ready once the served model does; its entry on the platform's LLM endpoint follows with the next read of list_served_models")
 	return plan, nil
 }
 
@@ -370,7 +370,7 @@ func splitForTarget(req *gitops.Request, b backend.Backend, serving, wiring []*u
 	return nil
 }
 
-// CommitUnload is unload_model in mode commit (kserve): the removing pull
+// CommitUnload is stop_serving_model in mode commit (kserve): the removing pull
 // request of the serving object's file and its ModelConfig's. The serving
 // object being applied from git is the case here, no refusal.
 func (s *Service) CommitUnload(ctx context.Context, name, ref string, target gitops.Target, dryRun bool) (*OpPlan, error) {
@@ -383,12 +383,12 @@ func (s *Service) CommitUnload(ctx context.Context, name, ref string, target git
 	}
 	b, _ := s.lookup(plan.Backend)
 	if _, ok := b.(backend.StopPlanner); !ok {
-		return nil, errCommitsOnKServe("unload_model", plan.Backend)
+		return nil, errCommitsOnKServe("stop_serving_model", plan.Backend)
 	}
 	serving := plan.objects[0]
 	req := gitops.Request{
 		Namespace: serving.GetNamespace(), Existing: serving, Target: target,
-		Verb: "unserve", Subject: serving.GetName(), Tool: "unload_model", DryRun: dryRun,
+		Verb: "unserve", Subject: serving.GetName(), Tool: "stop_serving_model", DryRun: dryRun,
 		Summary: fmt.Sprintf("Stops serving the model `%s`: removes %s `%s/%s` and its ModelConfig", plan.Model, serving.GetKind(), serving.GetNamespace(), serving.GetName()),
 	}
 	var wiring []*unstructured.Unstructured

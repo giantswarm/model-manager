@@ -254,7 +254,7 @@ func TestFitCheckPoolShapesBudgetTheRequestedGPUs(t *testing.T) {
 // TestFitCheckPoolShapesNameTheDeclaration: the pool was sized on the form
 // from the preset's declared weights; the fit sizes them from the hub. When
 // the hub holds more than the preset declares, both verdicts say so beside
-// declaredWeightsBytes and load_model's refusal carries the same words; a
+// declaredWeightsBytes and serve_model's refusal carries the same words; a
 // declaration that covers the hub adds nothing.
 func TestFitCheckPoolShapesNameTheDeclaration(t *testing.T) {
 	ctx := context.Background()
@@ -283,7 +283,7 @@ func TestFitCheckPoolShapesNameTheDeclaration(t *testing.T) {
 	assert.Contains(t, res.Reason, "widen the pool's sizes or pick a smaller preset; the preset declares 15.0 GiB of weights; the Hub holds 100.0 GiB, which is what does not fit — correct the preset")
 	err = f.b.Load(ctx, backend.LoadRequest{Preset: "wishful"})
 	require.ErrorIs(t, err, backend.ErrUnfit)
-	assert.Contains(t, err.Error(), "the Hub holds 100.0 GiB, which is what does not fit — correct the preset", "load_model echoes the fit")
+	assert.Contains(t, err.Error(), "the Hub holds 100.0 GiB, which is what does not fit — correct the preset", "serve_model echoes the fit")
 	assert.Equal(t, 0, servingObjects(t, f, ctx))
 
 	// The shipped preset for the repository declares what the hub holds.
@@ -409,7 +409,7 @@ func TestFitCheckTakesThePoolPathOnceTheDocumentNamesThePool(t *testing.T) {
 // (spec.kserve.gpuPools) and pins no pool on every predictor. With no node
 // up, a model goes to the pool whose smallest hosting size is the smallest —
 // the L4 pool for a small preset, the L40S pool for one only its size hosts
-// — and load_model pins the predictor to that pool, which list_loaded_models
+// — and serve_model pins the predictor to that pool, which list_served_models
 // names. A ready node is the placement while it hosts the model, its pool the
 // pin; one that does not leaves the model to the pool with no node yet whose
 // size does.
@@ -457,7 +457,7 @@ func TestFitCheckPlacesOnThePoolThatHostsIt(t *testing.T) {
 	loaded, err := f.b.ListLoaded(ctx)
 	require.NoError(t, err)
 	require.Len(t, loaded, 1)
-	assert.Equal(t, l4, loaded[0].Pool, "list_loaded_models names the pool")
+	assert.Equal(t, l4, loaded[0].Pool, "list_served_models names the pool")
 
 	// A ready node of the L40S pool hosts the small model: it is the
 	// placement, its pool the pin.

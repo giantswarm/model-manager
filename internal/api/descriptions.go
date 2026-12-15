@@ -56,15 +56,15 @@ var toolDocs = map[string]toolDoc{
 	},
 	ToolListServingPresets: {
 		summary: "List the kserve serving presets, the only way to serve a model there: model, runtime, GPUs and memory requirements.",
-		details: "A preset states no API interfaces; list_loaded_models reads them from the running server. " +
+		details: "A preset states no API interfaces; list_served_models reads them from the running server. " +
 			"kserve: unavailable, naming the backend and what it waits on, while it publishes no preset and its llm-d control plane is not ready.",
 	},
 	ToolSearchModelCatalog: {
 		summary: "Search the model hub (kserve: Hugging Face Hub) by free text; each hit with gated and private flags and its presets.",
-		details: "Run check_fit before pulling.",
+		details: "Run check_model_fit before pulling.",
 	},
 	ToolCheckModelFit: {
-		summary: "Check whether a model or serving preset fits a kserve node before pulling or loading: the verdict load_model reaches.",
+		summary: "Check whether a model or serving preset fits a kserve node before pulling or loading: the verdict serve_model reaches.",
 		details: "Sizes hub weights (OCI presets from the image), adds serving overhead and vLLM's KV cache at --max-model-len, " +
 			"and compares with the node's free budget less what served models reserve. " +
 			"fits covers the checks made: skippedChecks names those it could not make, reason any estimate. " +
@@ -72,18 +72,18 @@ var toolDocs = map[string]toolDoc{
 	},
 	ToolListServingNodes: {
 		summary: "List the nodes a backend serves on, with memory budget, what loaded models reserve and the download cache each holds.",
-		details: "kserve: accelerator nodes only; eligible and eligibilityReason say whether a model can be served there, and load_model, pull_model and check_fit refuse an ineligible node with that reason. " +
+		details: "kserve: accelerator nodes only; eligible and eligibilityReason say whether a model can be served there, and serve_model, download_model and check_model_fit refuse an ineligible node with that reason. " +
 			"modelImageEligible says the same for a preset served from an OCI model image. " +
 			"ollama and lemonade: the proxied host, always eligible. lmstudio answers unsupported: LM Studio exposes no host hardware. " + inventoryEffects,
 	},
 	ToolStopServingModel: {
 		summary: "Unload a model from memory, or on kserve stop serving it and unwire its ModelConfig; the download stays.",
 		details: "On kserve only a ModelConfig this model-manager created is unwired; any other is named in modelConfigLeft. " +
-			"next says what list_loaded_models shows meanwhile. mode commit is kserve only.",
+			"next says what list_served_models shows meanwhile. mode commit is kserve only.",
 	},
 	ToolDeleteDownloadedModel: {
 		summary: "Delete a downloaded model and, by default, its kagent ModelConfig.",
-		details: "lmstudio answers unsupported (LM Studio removes models only with `lms rm` on the host): check list_backends' delete capability, and use unwire_model there to drop only the ModelConfig.",
+		details: "lmstudio answers unsupported (LM Studio removes models only with `lms rm` on the host): check list_serving_backends' delete capability, and use unwire_model there to drop only the ModelConfig.",
 	},
 	ToolWireModel: {
 		summary: "Create or refresh the kagent ModelConfig for a downloaded model so agents can use it.",
@@ -106,13 +106,13 @@ var toolDocs = map[string]toolDoc{
 	},
 	ToolCancelJob: {
 		summary: "Cancel your pull or load task; a KServe download or serving resource continues independently.",
-		details: "KServe cancellation stops this task's tracking and follow-up wiring. Stop shared Kubernetes work through its resource API with the required RBAC permissions; unload_model stops serving.",
+		details: "KServe cancellation stops this task's tracking and follow-up wiring. Stop shared Kubernetes work through its resource API with the required RBAC permissions; stop_serving_model stops serving.",
 	},
 	ToolStopModelDownload: {
 		summary: "Stop a running kserve download for everyone: delete its download Job as you.",
 		details: "Every task observing the download fails with download stopped; cancel_job only detaches your own task. " +
 			"Your Kubernetes RBAC decides (delete on batch/jobs in the serving namespace); without downstream OAuth it answers unsupported. " +
-			"Partial files stay in the cache for the next pull_model.",
+			"Partial files stay in the cache for the next download_model.",
 	},
 	ToolAddServingBackend: {
 		summary: "Register a serving backend at runtime by writing its backend document, a ConfigMap in model-manager's namespace, as you.",

@@ -481,7 +481,7 @@ func TestPullRunsAJobWithProgress(t *testing.T) {
 }
 
 // A download that stalls ends as a failed pull whose error is the script's
-// stall line — what pullProgress and list_models show — not an endless
+// stall line — what pullProgress and list_downloaded_models show — not an endless
 // "downloading" (giantswarm/model-manager#106).
 func TestPullFailsAStalledDownloadWithTheReason(t *testing.T) {
 	f := newFixture(t)
@@ -631,7 +631,7 @@ func TestListNodes(t *testing.T) {
 	require.NoError(t, err)
 	assert.EqualValues(t, 0, res.Result.ReservedBytes)
 	assert.True(t, res.Result.Fits)
-	// check_fit reads the reservation the load reads, and judges the same
+	// check_model_fit reads the reservation the load reads, and judges the same
 	// (giantswarm/model-manager#149).
 	fit, err := f.b.FitCheck(ctx, backend.FitRequest{Model: bigRepo, Node: testCacheNode})
 	require.NoError(t, err)
@@ -1039,7 +1039,7 @@ func TestCacheIndexToleratesAMissingPermission(t *testing.T) {
 
 // giantswarm/model-manager#130: no cache, no index. With the serving layer's
 // cache off — or its claim without a volume — the storage-initializer fills
-// storage that goes with the pod: load_model records nothing, unload_model
+// storage that goes with the pod: serve_model records nothing, stop_serving_model
 // drops what an older release (or another cache) recorded for the model and
 // leaves other directories' entries alone, and the ConfigMap goes with its
 // last entry.

@@ -159,7 +159,7 @@ environment variable named next to it; flags win over the environment.`,
 	f.DurationVar(&o.toolTimeout, "tool-timeout", envDuration("MODEL_MANAGER_TOOL_TIMEOUT", 30*time.Second), "MCP tool deadline; nonpositive disables (MODEL_MANAGER_TOOL_TIMEOUT)")
 	f.IntVar(&o.maxResponseBytes, "max-response-bytes", envInt("MODEL_MANAGER_MAX_RESPONSE_BYTES", 128*1024), "Maximum complete JSON MCP tool result; nonpositive disables (MODEL_MANAGER_MAX_RESPONSE_BYTES)")
 	f.DurationVar(&o.shutdownTimeout, "shutdown-timeout", envDuration("MODEL_MANAGER_SHUTDOWN_TIMEOUT", defaultShutdownTimeout), "Total shutdown budget, including five seconds reserved for telemetry; must exceed 5s (MODEL_MANAGER_SHUTDOWN_TIMEOUT)")
-	f.StringVar(&o.backendName, "backend", envOr("MODEL_MANAGER_BACKEND", ""), "Static serving backend: ollama|kserve|lemonade|lmstudio — the one-backend form of --backends. Empty, like --backends, starts with no backend: backends are then registered at runtime with add_backend (MODEL_MANAGER_BACKEND)")
+	f.StringVar(&o.backendName, "backend", envOr("MODEL_MANAGER_BACKEND", ""), "Static serving backend: ollama|kserve|lemonade|lmstudio — the one-backend form of --backends. Empty, like --backends, starts with no backend: backends are then registered at runtime with add_serving_backend (MODEL_MANAGER_BACKEND)")
 	f.StringVar(&o.namespace, "namespace", envOr("MODEL_MANAGER_NAMESPACE", envOr("POD_NAMESPACE", "")), "model-manager's own namespace, where backend documents (ConfigMaps labelled agent-platform.giantswarm.io/model-backend=true) are watched and written; empty disables runtime registration (MODEL_MANAGER_NAMESPACE, POD_NAMESPACE)")
 	f.StringVar(&o.backends, "backends", envOr("MODEL_MANAGER_BACKENDS", ""), "Comma-separated serving backends to run at once (ollama,lemonade,lmstudio,kserve), each at most once, in the operator's order: the first is the default backend, the one GET /api/v1/backend describes and an unqualified pull goes to. Empty runs --backend alone; when both are set the single value must be listed (MODEL_MANAGER_BACKENDS)")
 	f.StringVar(&o.ollamaEndpoint, "ollama-endpoint", envOr("OLLAMA_ENDPOINT", "http://127.0.0.1:11434"), "Ollama API base URL as reached by model-manager (OLLAMA_ENDPOINT)")
@@ -186,7 +186,7 @@ environment variable named next to it; flags win over the environment.`,
 	f.StringVar(&k.hfEndpoint, "kserve-hf-endpoint", envOr("KSERVE_HF_ENDPOINT", kserve.DefaultHFEndpoint), "Hugging Face Hub base URL (KSERVE_HF_ENDPOINT)")
 	f.StringVar(&k.hfTokenSecret, "kserve-hf-token-secret", envOr("KSERVE_HF_TOKEN_SECRET", ""), "Secret in the serving namespace holding a Hugging Face token for gated repositories (KSERVE_HF_TOKEN_SECRET)")
 	f.StringVar(&k.hfTokenSecretKey, "kserve-hf-token-secret-key", envOr("KSERVE_HF_TOKEN_SECRET_KEY", kserve.DefaultHFTokenSecretKey), "Key of the token in that Secret (KSERVE_HF_TOKEN_SECRET_KEY)")
-	f.DurationVar(&k.hfTimeout, "kserve-hf-timeout", envDuration("KSERVE_HF_TIMEOUT", kserve.DefaultHFTimeout), "Time budget of the Hugging Face Hub lookups of one fit check (repository metadata, file tree, safetensors index) or search; a hub that does not answer (egress blocked) lets check_fit fall back to the preset's requirements within a client's meta-tool deadline. Download Jobs are not affected (KSERVE_HF_TIMEOUT)")
+	f.DurationVar(&k.hfTimeout, "kserve-hf-timeout", envDuration("KSERVE_HF_TIMEOUT", kserve.DefaultHFTimeout), "Time budget of the Hugging Face Hub lookups of one fit check (repository metadata, file tree, safetensors index) or search; a hub that does not answer (egress blocked) lets check_model_fit fall back to the preset's requirements within a client's meta-tool deadline. Download Jobs are not affected (KSERVE_HF_TIMEOUT)")
 	f.StringVar(&k.downloadImage, "kserve-download-image", envOr("KSERVE_DOWNLOAD_IMAGE", kserve.DefaultDownloadImage), "Image of the pre-warm download Job (the KServe storage-initializer) (KSERVE_DOWNLOAD_IMAGE)")
 	f.DurationVar(&k.downloadStall, "kserve-download-stall-timeout", envDuration("KSERVE_DOWNLOAD_STALL_TIMEOUT", kserve.DefaultDownloadStallTimeout), "A download Job that writes nothing to its target directory for this long fails with a reason the pull job shows instead of hanging; partial files stay for a retry (KSERVE_DOWNLOAD_STALL_TIMEOUT)")
 	f.StringVar(&k.downloadEphRequest, "kserve-download-ephemeral-storage-request", envOr("KSERVE_DOWNLOAD_EPHEMERAL_STORAGE_REQUEST", kserve.DefaultDownloadStorageRequest), "ephemeral-storage request of the download Job's container (KSERVE_DOWNLOAD_EPHEMERAL_STORAGE_REQUEST)")
@@ -429,7 +429,7 @@ func runServe(ctx context.Context, o *serveOptions) error {
 	}
 	svc := service.New(backends, jm, wirer, wiringInfo, service.Config{AutoWire: o.autoWire, DefaultKeepAlive: o.defaultKeepAlive, ReconcileInterval: o.reconcileInterval, CallerOnly: o.downstreamOAuth, Instance: o.instance, Version: build.Version, DocumentNamespace: documentNamespace}, log)
 	if clients != nil {
-		// The serving presets published on this cluster answer check_fit
+		// The serving presets published on this cluster answer check_model_fit
 		// while no backend is registered (giantswarm/model-manager#274).
 		catalog, err := kserve.NewCatalog(opts.KServe)
 		if err != nil {

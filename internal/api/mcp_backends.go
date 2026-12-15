@@ -11,7 +11,7 @@ import (
 	"github.com/giantswarm/model-manager/internal/backend"
 )
 
-// Backend registration tools: add_backend / remove_backend write a backend
+// Backend registration tools: add_serving_backend / remove_serving_backend write a backend
 // document (docs/backends.md) as the caller. Both take dryRun and mode; mode
 // apply is the only accepted value until the commit path (a pull request
 // through the broker grant) lands.

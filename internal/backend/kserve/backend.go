@@ -1101,7 +1101,7 @@ func (b *Backend) FitCheck(ctx context.Context, req backend.FitRequest) (*backen
 
 // placementCheck is the fit check of a placement: a split's, else the
 // copies'; verdicts adds each node's verdict of one copy to a check that
-// names no node (check_fit, not load_model).
+// names no node (check_model_fit, not serve_model).
 func (b *Backend) placementCheck(ctx context.Context, req backend.FitRequest, verdicts bool) (*fitPlan, error) {
 	if req.Placement == backend.PlacementSplit {
 		return b.splitCheck(ctx, req, true)

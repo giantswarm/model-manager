@@ -360,7 +360,7 @@ func (b *Backend) Delete(ctx context.Context, name string) error {
 // Load implements backend.Backend. Loading a model that is already resident
 // is a no-op, as on ollama and lemonade: LM Studio loads an *instance*, and
 // one model can hold several, so a second load would pin another copy of a
-// multi-GB model rather than answer "already loaded" — and load_model is
+// multi-GB model rather than answer "already loaded" — and serve_model is
 // annotated idempotent for MCP clients, which retry.
 func (b *Backend) Load(ctx context.Context, req backend.LoadRequest) error {
 	name := strings.TrimSpace(req.Name)

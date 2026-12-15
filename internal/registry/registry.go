@@ -1,6 +1,6 @@
 // Package registry loads backend documents — ConfigMaps in model-manager's
 // namespace carrying backend.DocumentLabel — into the service as they
-// appear, change and go, and writes them for add_backend / remove_backend.
+// appear, change and go, and writes them for add_serving_backend / remove_serving_backend.
 package registry
 
 import (
@@ -235,7 +235,7 @@ func (s *Store) Remove(ctx context.Context, name backend.Name) (bool, error) {
 
 // WaitFor blocks until the service's view of the backend name matches present (the
 // informer has delivered the write) or the timeout passes; it is what makes
-// add_backend / remove_backend answer with the resulting state.
+// add_serving_backend / remove_serving_backend answer with the resulting state.
 func WaitFor(ctx context.Context, svc *service.Service, name backend.Name, present bool, timeout time.Duration) bool {
 	deadline := time.Now().Add(timeout)
 	for {

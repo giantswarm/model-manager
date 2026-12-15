@@ -28,7 +28,7 @@ type operations struct {
 // Option tunes NewMCPServer and NewREST.
 type Option func(*operations)
 
-// WithBackendStore enables add_backend / remove_backend over store; without
+// WithBackendStore enables add_serving_backend / remove_serving_backend over store; without
 // it both answer that registration needs Kubernetes access.
 func WithBackendStore(store *registry.Store) Option {
 	return func(o *operations) { o.store = store }
@@ -102,9 +102,9 @@ func (o *operations) getInfo(context.Context, GetInfoInput) (*Info, error) {
 	return &info, nil
 }
 
-// GetBackendInput is get_backend's input.
+// GetBackendInput is get_serving_backend's input.
 type GetBackendInput struct {
-	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend to describe, as list_backends names it; optional with one backend"`
+	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend to describe, as list_serving_backends names it; optional with one backend"`
 }
 
 func (o *operations) getBackend(ctx context.Context, in GetBackendInput) (*service.BackendResponse, error) {
@@ -115,10 +115,10 @@ func (o *operations) getBackend(ctx context.Context, in GetBackendInput) (*servi
 	return &resp, nil
 }
 
-// ListBackendsInput is list_backends' input: none.
+// ListBackendsInput is list_serving_backends' input: none.
 type ListBackendsInput struct{}
 
-// ListBackendsOutput is list_backends' answer: the backends read and, when
+// ListBackendsOutput is list_serving_backends' answer: the backends read and, when
 // there is none, backendsReason — the no_backend wording — so an empty list
 // says no backend is registered rather than leaving a caller to guess whether
 // the read missed one.
@@ -142,12 +142,12 @@ func (o *operations) listBackends(ctx context.Context, _ ListBackendsInput) (*Li
 	return &out, nil
 }
 
-// ListModelsInput is list_models' input.
+// ListModelsInput is list_downloaded_models' input.
 type ListModelsInput struct {
-	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend to list, as list_backends names it; optional with one backend"`
+	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend to list, as list_serving_backends names it; optional with one backend"`
 }
 
-// ListModelsOutput is list_models' answer.
+// ListModelsOutput is list_downloaded_models' answer.
 type ListModelsOutput struct {
 	Models []service.ModelView `json:"models"`
 	BackendFailures
@@ -161,24 +161,24 @@ func (o *operations) listModels(ctx context.Context, in ListModelsInput) (*ListM
 	return &ListModelsOutput{Models: models, BackendFailures: failures(errs)}, nil
 }
 
-// GetModelInput is get_model's input. On REST the model reference is one
+// GetModelInput is get_downloaded_model's input. On REST the model reference is one
 // path segment, URL-encoded: a reference such as hf.co/org/repo:Q4_K_M
 // carries slashes.
 type GetModelInput struct {
 	Model   string `json:"model" path:"name" doc:"Model reference, e.g. smollm2:135m or hf.co/org/repo:Q4_K_M"`
-	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend holding the model; else resolved across backends (conflict when several hold it), as list_backends names it; optional with one backend"`
+	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend holding the model; else resolved across backends (conflict when several hold it), as list_serving_backends names it; optional with one backend"`
 }
 
 func (o *operations) getModel(ctx context.Context, in GetModelInput) (*service.ModelView, error) {
 	return o.svc.GetModel(ctx, in.Backend, in.Model)
 }
 
-// ListLoadedModelsInput is list_loaded_models' input.
+// ListLoadedModelsInput is list_served_models' input.
 type ListLoadedModelsInput struct {
-	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend to list, as list_backends names it; optional with one backend"`
+	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend to list, as list_serving_backends names it; optional with one backend"`
 }
 
-// ListLoadedModelsOutput is list_loaded_models' answer.
+// ListLoadedModelsOutput is list_served_models' answer.
 type ListLoadedModelsOutput struct {
 	Loaded []service.LoadedView `json:"loaded"`
 	BackendFailures
@@ -192,12 +192,12 @@ func (o *operations) listLoadedModels(ctx context.Context, in ListLoadedModelsIn
 	return &ListLoadedModelsOutput{Loaded: loaded, BackendFailures: failures(errs)}, nil
 }
 
-// ListPresetsInput is list_presets' input.
+// ListPresetsInput is list_serving_presets' input.
 type ListPresetsInput struct {
-	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend to list presets of, as list_backends names it; optional with one backend"`
+	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend to list presets of, as list_serving_backends names it; optional with one backend"`
 }
 
-// ListPresetsOutput is list_presets' answer.
+// ListPresetsOutput is list_serving_presets' answer.
 type ListPresetsOutput struct {
 	Presets []backend.Preset `json:"presets"`
 	BackendFailures
@@ -211,15 +211,15 @@ func (o *operations) listPresets(ctx context.Context, in ListPresetsInput) (*Lis
 	return &ListPresetsOutput{Presets: presets, BackendFailures: failures(errs)}, nil
 }
 
-// SearchModelsInput is search_models' input. On REST the search text is the
+// SearchModelsInput is search_model_catalog' input. On REST the search text is the
 // q query parameter.
 type SearchModelsInput struct {
 	Query   string `json:"query" query:"q" required:"true" doc:"Search text"`
-	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend whose hub to search, as list_backends names it; optional with one backend"`
+	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend whose hub to search, as list_serving_backends names it; optional with one backend"`
 	Limit   int    `json:"limit,omitempty" query:"limit" doc:"Maximum results (default 20, max 50)"`
 }
 
-// SearchModelsOutput is search_models' answer.
+// SearchModelsOutput is search_model_catalog' answer.
 type SearchModelsOutput struct {
 	Query   string                 `json:"query"`
 	Results []backend.SearchResult `json:"results"`
@@ -237,10 +237,10 @@ func (o *operations) searchModels(ctx context.Context, in SearchModelsInput) (*S
 	return &SearchModelsOutput{Query: in.Query, Results: hits, BackendFailures: failures(errs)}, nil
 }
 
-// CheckFitInput is check_fit's input.
+// CheckFitInput is check_model_fit's input.
 type CheckFitInput struct {
 	Model     string   `json:"model,omitempty" doc:"Hugging Face repository owner/name (required unless preset is given)"`
-	Backend   string   `json:"backend,omitempty" doc:"Backend to check on; required when several backends offer fit checks, as list_backends names it; optional with one backend"`
+	Backend   string   `json:"backend,omitempty" doc:"Backend to check on; required when several backends offer fit checks, as list_serving_backends names it; optional with one backend"`
 	Preset    string   `json:"preset,omitempty" doc:"Serving preset (overhead, model id)"`
 	Node      string   `json:"node,omitempty" doc:"Node to check against; default: the best eligible node"`
 	Placement string   `json:"placement,omitempty" enum:"copies,split" doc:"kserve: copies (default; each holds the whole model) or split across one fast link's nodes (each its share); the answer recommends one"`
@@ -251,12 +251,12 @@ func (o *operations) checkFit(ctx context.Context, in CheckFitInput) (*backend.F
 	return o.svc.FitCheck(ctx, in.Backend, backend.FitRequest{Model: in.Model, Preset: in.Preset, Node: in.Node, Placement: in.Placement, Nodes: in.Nodes})
 }
 
-// ListNodesInput is list_nodes' input.
+// ListNodesInput is list_serving_nodes' input.
 type ListNodesInput struct {
-	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend to list nodes of, as list_backends names it; optional with one backend"`
+	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend to list nodes of, as list_serving_backends names it; optional with one backend"`
 }
 
-// ListNodesOutput is list_nodes' answer.
+// ListNodesOutput is list_serving_nodes' answer.
 type ListNodesOutput struct {
 	Nodes []backend.NodeInfo `json:"nodes"`
 	BackendFailures
@@ -272,7 +272,7 @@ func (o *operations) listNodes(ctx context.Context, in ListNodesInput) (*ListNod
 
 // ListJobsInput is list_jobs' input.
 type ListJobsInput struct {
-	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend to list jobs of, as list_backends names it; optional with one backend"`
+	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend to list jobs of, as list_serving_backends names it; optional with one backend"`
 }
 
 // ListJobsOutput is list_jobs' answer.
@@ -290,7 +290,7 @@ func (o *operations) listJobs(ctx context.Context, in ListJobsInput) (*ListJobsO
 
 // GetJobInput is get_job's input.
 type GetJobInput struct {
-	ID string `json:"id" path:"id" doc:"Job id from pull_model"`
+	ID string `json:"id" path:"id" doc:"Job id from download_model"`
 }
 
 func (o *operations) getJob(ctx context.Context, in GetJobInput) (*jobs.Job, error) {
