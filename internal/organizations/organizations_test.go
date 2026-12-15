@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 	authorizationv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -178,8 +179,27 @@ func TestPlaceRefusals(t *testing.T) {
 	require.ErrorIs(t, err, backend.ErrInvalid)
 
 	_, err = s.Place(t.Context(), Owner{Organization: acme})
-	require.ErrorIs(t, err, backend.ErrNotFound, "an organization the caller is not admitted to is not found")
+	require.ErrorIs(t, err, backend.ErrNotFound, "an organization the caller is not authorized for is not found")
 
 	_, err = s.Place(t.Context(), Owner{Organization: "other"})
 	require.ErrorIs(t, err, backend.ErrNotFound)
+}
+
+func TestPlaceKeepsARefusedToken(t *testing.T) {
+	s := service(t, everything, acmeOrganization())
+	callers := s.cfg.Callers
+	s.cfg.Callers = func(ctx context.Context) (*toolkitk8s.Clients, error) {
+		caller, err := callers(ctx)
+		if err != nil {
+			return nil, err
+		}
+		refused := fake.NewClientset()
+		refused.PrependReactor("create", "selfsubjectaccessreviews", func(k8stesting.Action) (bool, runtime.Object, error) {
+			return true, nil, apierrors.NewUnauthorized("token expired")
+		})
+		return &toolkitk8s.Clients{Dynamic: caller.Dynamic, Clientset: refused}, nil
+	}
+
+	_, err := s.Place(t.Context(), Owner{Organization: acme})
+	require.True(t, apierrors.IsUnauthorized(err), "a refused token answers unauthorized, not a kind of its own: %v", err)
 }
