@@ -19,9 +19,9 @@ import (
 // restNames are the REST spellings of tool arguments that differ: a path
 // segment or query parameter named for the URL.
 var restNames = map[string]map[string]string{
-	ToolGetModel:     {"name": "model"},
-	ToolDeleteModel:  {"name": "model"},
-	ToolSearchModels: {"q": "query"},
+	ToolGetDownloadedModel:    {"name": "model"},
+	ToolDeleteDownloadedModel: {"name": "model"},
+	ToolSearchModelCatalog:    {"q": "query"},
 }
 
 // jsonSchema is the part of a JSON Schema both transports' documents are
@@ -130,6 +130,9 @@ func TestOperationsAreTheSameOnBothTransports(t *testing.T) {
 		}
 	}
 	tools := NewMCPServer(svc, build).ListTools()
+	for name := range deprecatedTools {
+		delete(tools, name)
+	}
 	require.ElementsMatch(t, slices.Collect(maps.Keys(tools)), slices.Collect(maps.Keys(operations)), "every operation on both transports")
 	require.ElementsMatch(t, ToolNames(), slices.Collect(maps.Keys(tools)))
 

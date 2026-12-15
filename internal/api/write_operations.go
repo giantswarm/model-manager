@@ -92,7 +92,7 @@ type PullModelOutput struct {
 func (o *PullModelOutput) accepted() bool { return !o.DryRun }
 
 func (o *operations) pullModel(ctx context.Context, in PullModelInput) (*PullModelOutput, error) {
-	if err := refuseCommit(in.Mode, ToolPullModel, noCommitPull); err != nil {
+	if err := refuseCommit(in.Mode, ToolDownloadModel, noCommitPull); err != nil {
 		return nil, err
 	}
 	opts := service.PullOptions{Backend: in.Backend, Model: in.Model, Wire: in.Wire, Preset: in.Preset, Node: in.Node}
@@ -288,7 +288,7 @@ type DeleteModelOutput struct {
 }
 
 func (o *operations) deleteModel(ctx context.Context, in DeleteModelInput) (*DeleteModelOutput, error) {
-	if err := refuseCommit(in.Mode, ToolDeleteModel, noCommitDelete); err != nil {
+	if err := refuseCommit(in.Mode, ToolDeleteDownloadedModel, noCommitDelete); err != nil {
 		return nil, err
 	}
 	if in.DryRun {
@@ -524,7 +524,7 @@ type AddBackendOutput struct {
 }
 
 func (o *operations) addBackend(ctx context.Context, in AddBackendInput) (*AddBackendOutput, error) {
-	if err := refuseCommit(in.Mode, ToolAddBackend, noCommitBackends); err != nil {
+	if err := refuseCommit(in.Mode, ToolAddServingBackend, noCommitBackends); err != nil {
 		return nil, err
 	}
 	doc, err := documentFrom(in)
@@ -634,7 +634,7 @@ type RemoveBackendOutput struct {
 }
 
 func (o *operations) removeBackend(ctx context.Context, in RemoveBackendInput) (*RemoveBackendOutput, error) {
-	if err := refuseCommit(in.Mode, ToolRemoveBackend, noCommitBackends); err != nil {
+	if err := refuseCommit(in.Mode, ToolRemoveServingBackend, noCommitBackends); err != nil {
 		return nil, err
 	}
 	name := backend.Name(strings.TrimSpace(in.Name))

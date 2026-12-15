@@ -197,7 +197,8 @@ muster:  # @schema hidden: true
     # shown as not reviewed. On a governed platform muster asks an agent caller before
     # every tool not on its safe list, whatever these settings say; on a trusted
     # platform these settings apply.
-    # Muster's built-in floor asks agents in both modes for `add_backend`.
+    # Muster's built-in floor asks agents in both modes for `add_backend` and, from
+    # giantswarm/muster#2160, `add_serving_backend`.
     # Needs a muster whose MCPServer CRD carries `spec.approval`. Details:
     # https://github.com/giantswarm/agent-platform/blob/main/docs/tool-approval.md
     approval:
@@ -225,6 +226,22 @@ muster:  # @schema hidden: true
         stop_download: Allow
         add_backend: Allow
         remove_backend: Allow
+        get_serving_backend: Allow
+        list_serving_backends: Allow
+        list_downloaded_models: Allow
+        get_downloaded_model: Allow
+        list_served_models: Allow
+        download_model: Allow
+        serve_model: Allow
+        list_serving_presets: Allow
+        search_model_catalog: Allow
+        check_model_fit: Allow
+        list_serving_nodes: Allow
+        stop_serving_model: Allow
+        delete_downloaded_model: Allow
+        stop_model_download: Allow
+        add_serving_backend: Allow
+        remove_serving_backend: Allow
 
 ciliumNetworkPolicy:  # @schema hidden: true
   egress:

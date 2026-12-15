@@ -391,7 +391,7 @@ func TestAModelConfigAppliedFromANonGitSourceIsChangedInThatSource(t *testing.T)
 		assert.Contains(t, text, source+": a live write would be undone on the next reconciliation. Change it in that source", tool)
 		assert.NotContains(t, text, "mode commit", tool)
 	}
-	text, isErr = callTool(t, srv, ToolDeleteModel, map[string]any{"model": "qwen3:0.6b"})
+	text, isErr = callTool(t, srv, ToolDeleteDownloadedModel, map[string]any{"model": "qwen3:0.6b"})
 	require.True(t, isErr, text)
 	assert.Contains(t, text, "gitops_owned: ")
 	assert.Contains(t, text, source+": a live write would be undone on the next reconciliation. Change it in that source; nothing was deleted — repeat with unwire=false to delete the weights alone")
@@ -440,7 +440,7 @@ func TestRemoveBackendNamesWhereAModelConfigFluxAppliesIsRemoved(t *testing.T) {
 				}))
 			tc.owner(t, client)
 
-			text, isErr := callTool(t, srv, ToolRemoveBackend, map[string]any{"kind": "ollama", "dryRun": true})
+			text, isErr := callTool(t, srv, ToolRemoveServingBackend, map[string]any{"kind": "ollama", "dryRun": true})
 			require.False(t, isErr, text)
 			var dry struct {
 				ModelConfigs []string                      `json:"modelConfigs"`
@@ -496,7 +496,7 @@ func TestRemoveBackendWithoutCommitModeNamesNoMode(t *testing.T) {
 			srv := documentBackendServer(t, client, nil)
 			tc.owner(t, client)
 
-			text, isErr := callTool(t, srv, ToolRemoveBackend, map[string]any{"kind": "ollama", "dryRun": true})
+			text, isErr := callTool(t, srv, ToolRemoveServingBackend, map[string]any{"kind": "ollama", "dryRun": true})
 			require.False(t, isErr, text)
 			var dry struct {
 				BlockedBy []service.BlockingModelConfig `json:"blockedBy"`
@@ -691,7 +691,7 @@ func TestUnloadModelOnARemoteTargetCommitsWhereTheTargetsKustomizationListsIt(t 
 
 			args := map[string]any{"model": "tiny", "mode": "commit", "dryRun": true}
 			maps.Copy(args, tc.target)
-			text, isErr := callTool(t, srv, ToolUnloadModel, args)
+			text, isErr := callTool(t, srv, ToolStopServingModel, args)
 			assert.Empty(t, fake.PullRequests())
 			if tc.refusal != "" {
 				require.True(t, isErr, text)
@@ -737,7 +737,7 @@ func TestUnloadModelCommitsNothingWhereForgedLabelsLead(t *testing.T) {
 			srv, fake, _ := fluxServer(t, fluxKustomization("flux", labGitops.Name, kagentNamespaceID), servingBackend{fakeBackend: newFakeBackend(), serving: serving})
 			args := map[string]any{"model": "tiny", "mode": "commit"}
 			maps.Copy(args, tc.target)
-			text, isErr := callTool(t, srv, ToolUnloadModel, args)
+			text, isErr := callTool(t, srv, ToolStopServingModel, args)
 			if tc.target != nil {
 				require.False(t, isErr, text)
 				var plan struct {

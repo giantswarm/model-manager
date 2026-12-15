@@ -81,16 +81,16 @@ func TestMCPToolsMirrorREST(t *testing.T) {
 	for _, want := range ToolNames() {
 		assert.True(t, names[want], "tool %s missing", want)
 	}
-	assert.Len(t, listed.Result.Tools, len(ToolNames()))
+	assert.Len(t, listed.Result.Tools, len(ToolNames())+len(deprecatedTools))
 
-	text, isErr := callTool(t, srv, ToolGetBackend, nil)
+	text, isErr := callTool(t, srv, ToolGetServingBackend, nil)
 	require.False(t, isErr, text)
 	var be map[string]any
 	require.NoError(t, json.Unmarshal([]byte(text), &be))
 	assert.Equal(t, "ollama", be["backend"])
 	assert.Equal(t, true, be["capabilities"].(map[string]any)["wire"])
 
-	text, isErr = callTool(t, srv, ToolPullModel, map[string]any{"model": "smollm2:135m"})
+	text, isErr = callTool(t, srv, ToolDownloadModel, map[string]any{"model": "smollm2:135m"})
 	require.False(t, isErr, text)
 	var pulled map[string]any
 	require.NoError(t, json.Unmarshal([]byte(text), &pulled))
@@ -110,17 +110,17 @@ func TestMCPToolsMirrorREST(t *testing.T) {
 	assert.NotContains(t, job, "node", "ollama jobs carry no placement")
 	assert.NotContains(t, job, "preset")
 
-	text, isErr = callTool(t, srv, ToolListModels, nil)
+	text, isErr = callTool(t, srv, ToolListDownloadedModels, nil)
 	require.False(t, isErr, text)
 	assert.Contains(t, text, `"smollm2:135m"`)
 	assert.Contains(t, text, `"modelConfig"`)
 
-	text, isErr = callTool(t, srv, ToolLoadModel, map[string]any{"model": "smollm2:135m", "keepAlive": "1m"})
+	text, isErr = callTool(t, srv, ToolServeModel, map[string]any{"model": "smollm2:135m", "keepAlive": "1m"})
 	require.False(t, isErr, text)
-	text, isErr = callTool(t, srv, ToolListLoadedModels, nil)
+	text, isErr = callTool(t, srv, ToolListServedModels, nil)
 	require.False(t, isErr, text)
 	assert.Contains(t, text, `"smollm2:135m"`)
-	text, isErr = callTool(t, srv, ToolUnloadModel, map[string]any{"model": "smollm2:135m"})
+	text, isErr = callTool(t, srv, ToolStopServingModel, map[string]any{"model": "smollm2:135m"})
 	require.False(t, isErr, text)
 
 	text, isErr = callTool(t, srv, ToolWireModel, map[string]any{"model": "smollm2:135m", "apiKeyPassthrough": true})
@@ -130,15 +130,15 @@ func TestMCPToolsMirrorREST(t *testing.T) {
 	require.True(t, isErr, text)
 	assert.Contains(t, text, "mutually exclusive", "refused with the reason")
 
-	text, isErr = callTool(t, srv, ToolGetModel, map[string]any{"model": "missing:1b"})
+	text, isErr = callTool(t, srv, ToolGetDownloadedModel, map[string]any{"model": "missing:1b"})
 	assert.True(t, isErr)
 	assert.Contains(t, text, "not_found")
 
-	text, isErr = callTool(t, srv, ToolDeleteModel, map[string]any{"model": "smollm2:135m"})
+	text, isErr = callTool(t, srv, ToolDeleteDownloadedModel, map[string]any{"model": "smollm2:135m"})
 	require.False(t, isErr, text)
 	assert.Zero(t, fw.count(), "delete unwires")
 
-	text, isErr = callTool(t, srv, ToolPullModel, map[string]any{})
+	text, isErr = callTool(t, srv, ToolDownloadModel, map[string]any{})
 	assert.True(t, isErr, text)
 }
 

@@ -37,6 +37,9 @@ func TestChartApprovalMapNamesTheRegisteredTools(t *testing.T) {
 		inChart = append(inChart, name)
 	}
 	registered := append([]string(nil), ToolNames()...)
+	for name := range deprecatedTools {
+		registered = append(registered, name)
+	}
 	sort.Strings(inChart)
 	sort.Strings(registered)
 

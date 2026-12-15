@@ -21,37 +21,37 @@ import (
 // MCP tool names. Through muster they appear as x_<server>_<tool>, e.g.
 // x_model-manager_list_models.
 const (
-	ToolGetInfo          = "get_info"
-	ToolGetBackend       = "get_backend"
-	ToolListBackends     = "list_backends"
-	ToolListModels       = "list_models"
-	ToolGetModel         = "get_model"
-	ToolListLoadedModels = "list_loaded_models"
-	ToolPullModel        = "pull_model"
-	ToolLoadModel        = "load_model"
-	ToolUnloadModel      = "unload_model"
-	ToolDeleteModel      = "delete_model"
-	ToolWireModel        = "wire_model"
-	ToolUnwireModel      = "unwire_model"
-	ToolListJobs         = "list_jobs"
-	ToolGetJob           = "get_job"
-	ToolCancelJob        = "cancel_job"
-	ToolStopDownload     = "stop_download"
+	ToolGetInfo               = "get_info"
+	ToolGetServingBackend     = "get_serving_backend"
+	ToolListServingBackends   = "list_serving_backends"
+	ToolListDownloadedModels  = "list_downloaded_models"
+	ToolGetDownloadedModel    = "get_downloaded_model"
+	ToolListServedModels      = "list_served_models"
+	ToolDownloadModel         = "download_model"
+	ToolServeModel            = "serve_model"
+	ToolStopServingModel      = "stop_serving_model"
+	ToolDeleteDownloadedModel = "delete_downloaded_model"
+	ToolWireModel             = "wire_model"
+	ToolUnwireModel           = "unwire_model"
+	ToolListJobs              = "list_jobs"
+	ToolGetJob                = "get_job"
+	ToolCancelJob             = "cancel_job"
+	ToolStopModelDownload     = "stop_model_download"
 	// kserve capabilities; unsupported on other backends.
-	ToolListPresets  = "list_presets"
-	ToolSearchModels = "search_models"
-	ToolCheckFit     = "check_fit"
-	ToolListNodes    = "list_nodes"
+	ToolListServingPresets = "list_serving_presets"
+	ToolSearchModelCatalog = "search_model_catalog"
+	ToolCheckModelFit      = "check_model_fit"
+	ToolListServingNodes   = "list_serving_nodes"
 )
 
 // ToolNames lists every tool the MCP server registers.
 func ToolNames() []string {
 	return []string{
-		ToolGetInfo, ToolGetBackend, ToolListBackends, ToolListModels, ToolGetModel, ToolListLoadedModels,
-		ToolPullModel, ToolLoadModel, ToolUnloadModel, ToolDeleteModel,
-		ToolWireModel, ToolUnwireModel, ToolListJobs, ToolGetJob, ToolCancelJob, ToolStopDownload,
-		ToolListPresets, ToolSearchModels, ToolCheckFit, ToolListNodes,
-		ToolAddBackend, ToolRemoveBackend,
+		ToolGetInfo, ToolGetServingBackend, ToolListServingBackends, ToolListDownloadedModels, ToolGetDownloadedModel, ToolListServedModels,
+		ToolDownloadModel, ToolServeModel, ToolStopServingModel, ToolDeleteDownloadedModel,
+		ToolWireModel, ToolUnwireModel, ToolListJobs, ToolGetJob, ToolCancelJob, ToolStopModelDownload,
+		ToolListServingPresets, ToolSearchModelCatalog, ToolCheckModelFit, ToolListServingNodes,
+		ToolAddServingBackend, ToolRemoveServingBackend,
 	}
 }
 
@@ -101,77 +101,77 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 		mcp.WithOpenWorldHintAnnotation(false),
 	), o.getInfo)
 
-	addTool(s, mcp.NewTool(ToolGetBackend,
-		describe(ToolGetBackend),
+	addTool(s, mcp.NewTool(ToolGetServingBackend,
+		describe(ToolGetServingBackend),
 		readOnly(),
 	), o.getBackend)
 
-	addTool(s, mcp.NewTool(ToolListBackends,
-		describe(ToolListBackends),
+	addTool(s, mcp.NewTool(ToolListServingBackends,
+		describe(ToolListServingBackends),
 		readOnly(),
 	), o.listBackends)
 
-	addTool(s, mcp.NewTool(ToolListModels,
-		describe(ToolListModels),
+	addTool(s, mcp.NewTool(ToolListDownloadedModels,
+		describe(ToolListDownloadedModels),
 		inventoryOperation(),
 	), o.listModels)
 
-	addTool(s, mcp.NewTool(ToolGetModel,
-		describe(ToolGetModel),
+	addTool(s, mcp.NewTool(ToolGetDownloadedModel,
+		describe(ToolGetDownloadedModel),
 		inventoryOperation(),
 	), o.getModel)
 
-	addTool(s, mcp.NewTool(ToolListLoadedModels,
-		describe(ToolListLoadedModels),
+	addTool(s, mcp.NewTool(ToolListServedModels,
+		describe(ToolListServedModels),
 		inventoryOperation(),
 	), o.listLoadedModels)
 
-	addTool(s, mcp.NewTool(ToolPullModel,
-		describe(ToolPullModel),
+	addTool(s, mcp.NewTool(ToolDownloadModel,
+		describe(ToolDownloadModel),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(false),
 		mcp.WithIdempotentHintAnnotation(false),
 	), o.pullModel)
 
-	addTool(s, mcp.NewTool(ToolLoadModel,
-		describe(ToolLoadModel),
+	addTool(s, mcp.NewTool(ToolServeModel,
+		describe(ToolServeModel),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(false),
 		mcp.WithIdempotentHintAnnotation(true),
 	), o.loadModel)
 
-	addTool(s, mcp.NewTool(ToolListPresets,
-		describe(ToolListPresets),
+	addTool(s, mcp.NewTool(ToolListServingPresets,
+		describe(ToolListServingPresets),
 		readOnly(),
 	), o.listPresets)
 
-	addTool(s, mcp.NewTool(ToolSearchModels,
-		describe(ToolSearchModels),
+	addTool(s, mcp.NewTool(ToolSearchModelCatalog,
+		describe(ToolSearchModelCatalog),
 		readOnly(),
 	), o.searchModels)
 
-	addTool(s, mcp.NewTool(ToolCheckFit,
-		describe(ToolCheckFit),
+	addTool(s, mcp.NewTool(ToolCheckModelFit,
+		describe(ToolCheckModelFit),
 		inventoryOperation(),
 	), o.checkFit)
 
-	addTool(s, mcp.NewTool(ToolListNodes,
-		describe(ToolListNodes),
+	addTool(s, mcp.NewTool(ToolListServingNodes,
+		describe(ToolListServingNodes),
 		inventoryOperation(),
 	), o.listNodes)
 
-	addTool(s, mcp.NewTool(ToolUnloadModel,
-		describe(ToolUnloadModel),
+	addTool(s, mcp.NewTool(ToolStopServingModel,
+		describe(ToolStopServingModel),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(true),
 		mcp.WithIdempotentHintAnnotation(true),
 	), o.unloadModel)
 
-	addTool(s, mcp.NewTool(ToolDeleteModel,
-		describe(ToolDeleteModel),
+	addTool(s, mcp.NewTool(ToolDeleteDownloadedModel,
+		describe(ToolDeleteDownloadedModel),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(true),
@@ -212,14 +212,15 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 		mcp.WithIdempotentHintAnnotation(true),
 	), o.cancelJob)
 
-	addTool(s, mcp.NewTool(ToolStopDownload,
-		describe(ToolStopDownload),
+	addTool(s, mcp.NewTool(ToolStopModelDownload,
+		describe(ToolStopModelDownload),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(true),
 		mcp.WithIdempotentHintAnnotation(false),
 	), o.stopDownload)
 
+	registerDeprecatedTools(s)
 	return s
 }
 

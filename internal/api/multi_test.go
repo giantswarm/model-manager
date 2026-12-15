@@ -454,34 +454,34 @@ func TestMultiBackendMCPTools(t *testing.T) {
 	f := newMultiFixture(t)
 	srv := NewMCPServer(f.svc, buildinfo.Info{Version: "test"})
 
-	out, isErr := callTool(t, srv, ToolListBackends, nil)
+	out, isErr := callTool(t, srv, ToolListServingBackends, nil)
 	require.False(t, isErr, out)
 	assert.Contains(t, out, `"backend":"ollama"`)
 	assert.Contains(t, out, `"backend":"lemonade"`)
 
-	out, isErr = callTool(t, srv, ToolGetBackend, map[string]any{"backend": "lemonade"})
+	out, isErr = callTool(t, srv, ToolGetServingBackend, map[string]any{"backend": "lemonade"})
 	require.False(t, isErr, out)
 	assert.True(t, strings.Contains(out, `"backend":"lemonade"`), out)
 
-	out, isErr = callTool(t, srv, ToolGetModel, map[string]any{"model": "shared:1b"})
+	out, isErr = callTool(t, srv, ToolGetDownloadedModel, map[string]any{"model": "shared:1b"})
 	assert.True(t, isErr)
 	assert.Contains(t, out, "conflict")
-	out, isErr = callTool(t, srv, ToolGetModel, map[string]any{"model": "shared:1b", "backend": "lemonade"})
+	out, isErr = callTool(t, srv, ToolGetDownloadedModel, map[string]any{"model": "shared:1b", "backend": "lemonade"})
 	require.False(t, isErr, out)
 	assert.Contains(t, out, `"backend":"lemonade"`)
 
-	out, isErr = callTool(t, srv, ToolPullModel, map[string]any{"model": "new:1b", "backend": "lemonade"})
+	out, isErr = callTool(t, srv, ToolDownloadModel, map[string]any{"model": "new:1b", "backend": "lemonade"})
 	require.False(t, isErr, out)
 	assert.Contains(t, out, `"backend":"lemonade"`)
 
-	out, isErr = callTool(t, srv, ToolListModels, map[string]any{"backend": "ollama"})
+	out, isErr = callTool(t, srv, ToolListDownloadedModels, map[string]any{"backend": "ollama"})
 	require.False(t, isErr, out)
 	assert.NotContains(t, out, "qwen3-it-4b-FLM")
-	out, isErr = callTool(t, srv, ToolListModels, map[string]any{"backend": "nope"})
+	out, isErr = callTool(t, srv, ToolListDownloadedModels, map[string]any{"backend": "nope"})
 	assert.True(t, isErr)
 	assert.Contains(t, out, "invalid_request")
 
-	out, isErr = callTool(t, srv, ToolDeleteModel, map[string]any{"model": "qwen3-it-4b-FLM"})
+	out, isErr = callTool(t, srv, ToolDeleteDownloadedModel, map[string]any{"model": "qwen3-it-4b-FLM"})
 	require.False(t, isErr, out)
 	assert.Contains(t, out, `"backend":"lemonade"`)
 }

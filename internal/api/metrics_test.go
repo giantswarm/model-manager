@@ -22,7 +22,7 @@ func TestRegisteredToolDuration(t *testing.T) {
 	server := NewMCPServer(svc, buildinfo.Info{Version: "test"}, WithToolPolicy(toolpolicy.Options{Meter: provider.Meter(TracerName)}))
 	_, failed := callTool(t, server, ToolGetInfo, nil)
 	require.False(t, failed)
-	_, failed = callTool(t, server, ToolGetModel, map[string]any{"model": "missing"})
+	_, failed = callTool(t, server, ToolGetDownloadedModel, map[string]any{"model": "missing"})
 	require.True(t, failed)
 	var resource metricdata.ResourceMetrics
 	require.NoError(t, reader.Collect(t.Context(), &resource))
@@ -44,7 +44,7 @@ func TestRegisteredToolDuration(t *testing.T) {
 		failure, _ := point.Attributes.Value("error.type")
 		outcomes[tool.AsString()] = failure.AsString()
 	}
-	require.Equal(t, map[string]string{ToolGetInfo: "", ToolGetModel: "tool_error"}, outcomes)
+	require.Equal(t, map[string]string{ToolGetInfo: "", ToolGetDownloadedModel: "tool_error"}, outcomes)
 }
 
 func TestRegisteredToolWholeResultLimit(t *testing.T) {

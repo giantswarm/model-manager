@@ -1,33 +1,143 @@
 # The tools
 
-Generated from the registered tools (`make tools-doc`); through muster every tool is `x_<server>_<name>`. Every configuration registers all of them; `add_backend` and `remove_backend` refuse without Kubernetes access.
+Generated from the registered tools (`make tools-doc`); through muster every tool is `x_<server>_<name>`. Every configuration registers all of them; `add_serving_backend` and `remove_serving_backend` refuse without Kubernetes access.
 
 | Tool | Kind |
 |---|---|
 | `add_backend` | write, destructive |
+| `add_serving_backend` | write, destructive |
 | `cancel_job` | write, destructive |
 | `check_fit` | write |
+| `check_model_fit` | write |
+| `delete_downloaded_model` | write, destructive |
 | `delete_model` | write, destructive |
+| `download_model` | write |
 | `get_backend` | read-only |
+| `get_downloaded_model` | write |
 | `get_info` | read-only |
 | `get_job` | read-only |
 | `get_model` | write |
+| `get_serving_backend` | read-only |
 | `list_backends` | read-only |
+| `list_downloaded_models` | write |
 | `list_jobs` | read-only |
 | `list_loaded_models` | write |
 | `list_models` | write |
 | `list_nodes` | write |
 | `list_presets` | read-only |
+| `list_served_models` | write |
+| `list_serving_backends` | read-only |
+| `list_serving_nodes` | write |
+| `list_serving_presets` | read-only |
 | `load_model` | write |
 | `pull_model` | write |
 | `remove_backend` | write, destructive |
+| `remove_serving_backend` | write, destructive |
+| `search_model_catalog` | read-only |
 | `search_models` | read-only |
+| `serve_model` | write |
 | `stop_download` | write, destructive |
+| `stop_model_download` | write, destructive |
+| `stop_serving_model` | write, destructive |
 | `unload_model` | write, destructive |
 | `unwire_model` | write, destructive |
 | `wire_model` | write, destructive |
 
 ## `add_backend`
+
+```text
+Deprecated: call add_serving_backend, which takes the same arguments; model-manager 3.0 removes this name.
+```
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "agentEndpoint": {
+      "description": "Host backend base URL as reached by agent pods (default: endpoint)",
+      "type": "string"
+    },
+    "apiServer": {
+      "description": "kserve: the target apiserver URL (required unless cluster is local)",
+      "type": "string"
+    },
+    "caBundle": {
+      "description": "kserve: the target apiserver's CA bundle, PEM (required unless cluster is local)",
+      "type": "string"
+    },
+    "cluster": {
+      "description": "kserve: target cluster name; local (default) is the cluster model-manager runs on",
+      "type": "string"
+    },
+    "credentialsKey": {
+      "description": "Key in that Secret (default token)",
+      "type": "string"
+    },
+    "credentialsSecret": {
+      "description": "kserve: Secret in the serving namespace holding the Hugging Face token (optional)",
+      "type": "string"
+    },
+    "discoveryName": {
+      "description": "kserve: name of the discovery ConfigMap (default agent-platform-model-serving)",
+      "type": "string"
+    },
+    "discoveryNamespace": {
+      "description": "kserve: namespace of the model-serving discovery ConfigMap (default: the serving namespace)",
+      "type": "string"
+    },
+    "dryRun": {
+      "description": "Render the document and the ConfigMap without writing (default false)",
+      "type": "boolean"
+    },
+    "endpoint": {
+      "description": "Host backend base URL as reached by model-manager (ollama, lmstudio, lemonade)",
+      "type": "string"
+    },
+    "gpuPoolNodeSelector": {
+      "description": "kserve: the GPU pool's node labels, key=value[,key=value] (giantswarm.io/machine-pool=<cluster>-<pool>); replaces the discovery's gpuPool.nodeSelector",
+      "type": "string"
+    },
+    "gpuPoolTaint": {
+      "description": "kserve: the GPU pool's taint, key[=value][:effect] (nvidia.com/gpu:NoSchedule); replaces the discovery ConfigMap's gpuPool.taint",
+      "type": "string"
+    },
+    "kind": {
+      "description": "Backend kind: ollama|lmstudio|lemonade|kserve",
+      "type": "string"
+    },
+    "mode": {
+      "description": "apply (default): write the ConfigMap as you. commit is not available yet",
+      "enum": [
+        "apply",
+        "commit"
+      ],
+      "type": "string"
+    },
+    "name": {
+      "description": "Backend name (default: the kind); kserve also takes kserve-<cluster>, one backend per serving cluster",
+      "type": "string"
+    },
+    "organization": {
+      "description": "kserve: target organization, naming Secret org-<organization>/<cluster>-kubeconfig (none: no commit target; Flux-labelled objects not unloaded live)",
+      "type": "string"
+    },
+    "servingNamespace": {
+      "description": "kserve: the serving namespace on the target (required)",
+      "type": "string"
+    },
+    "source": {
+      "description": "Who registers it: person (default) or cluster-manager",
+      "type": "string"
+    }
+  },
+  "required": [
+    "kind"
+  ],
+  "type": "object"
+}
+```
+
+## `add_serving_backend`
 
 ```text
 Register a serving backend at runtime by writing its backend document, a ConfigMap in model-manager's namespace, as you.
@@ -154,6 +264,55 @@ KServe cancellation stops this task's tracking and follow-up wiring. Stop shared
 ## `check_fit`
 
 ```text
+Deprecated: call check_model_fit, which takes the same arguments; model-manager 3.0 removes this name.
+```
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "backend": {
+      "description": "Backend to check on; required when several backends offer fit checks, as list_backends names it; optional with one backend",
+      "type": "string"
+    },
+    "model": {
+      "description": "Hugging Face repository owner/name (required unless preset is given)",
+      "type": "string"
+    },
+    "node": {
+      "description": "Node to check against; default: the best eligible node",
+      "type": "string"
+    },
+    "nodes": {
+      "description": "kserve: split, the nodes to split across (default: the first fast link hosting the model); copies, one copy on each, fitting when every copy does",
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "placement": {
+      "description": "kserve: copies (default; each holds the whole model) or split across one fast link's nodes (each its share); the answer recommends one",
+      "enum": [
+        "copies",
+        "split"
+      ],
+      "type": "string"
+    },
+    "preset": {
+      "description": "Serving preset (overhead, model id)",
+      "type": "string"
+    }
+  },
+  "type": "object"
+}
+```
+
+## `check_model_fit`
+
+```text
 Check whether a model or serving preset fits a kserve node before pulling or loading: the verdict load_model reaches.
 
 Sizes hub weights (OCI presets from the image), adds serving overhead and vLLM's KV cache at --max-model-len, and compares with the node's free budget less what served models reserve. fits covers the checks made: skippedChecks names those it could not make, reason any estimate. A GPU pool with no ready node is judged on its instance shapes (unverified without them). Says whether the model is cached there and needs a hub token. KServe inventory may write Jobs and indexes.
@@ -202,7 +361,7 @@ Sizes hub weights (OCI presets from the image), adds serving overhead and vLLM's
 }
 ```
 
-## `delete_model`
+## `delete_downloaded_model`
 
 ```text
 Delete a downloaded model and, by default, its kagent ModelConfig.
@@ -247,12 +406,105 @@ lmstudio answers unsupported (LM Studio removes models only with `lms rm` on the
 }
 ```
 
+## `delete_model`
+
+```text
+Deprecated: call delete_downloaded_model, which takes the same arguments; model-manager 3.0 removes this name.
+```
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "backend": {
+      "description": "Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend",
+      "type": "string"
+    },
+    "dryRun": {
+      "description": "Write nothing; return the plan: whether the model is loaded and the ModelConfig the delete would unwire, or the backend's refusal",
+      "type": "boolean"
+    },
+    "mode": {
+      "description": "apply only: mode commit answers unsupported, naming what to do instead",
+      "enum": [
+        "apply",
+        "commit"
+      ],
+      "type": "string"
+    },
+    "model": {
+      "description": "Model reference",
+      "type": "string"
+    },
+    "unwire": {
+      "default": true,
+      "description": "Also remove the ModelConfig (default true)",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "model"
+  ],
+  "type": "object"
+}
+```
+
+## `download_model`
+
+```text
+Download a model onto a backend: start a pull job and return at once; poll get_job for progress.
+
+The reference is an Ollama tag or hf.co/… GGUF (ollama), a Lemonade catalog name such as Qwen3-0.6B-GGUF (lemonade), an LM Studio hub reference such as ibm/granite-4-micro (lmstudio), or a Hugging Face repository owner/name (kserve: a download Job into a node's cache after a fit check). On ollama, lemonade and lmstudio the model is wired into kagent on success unless wire=false; on kserve it is wired when served.
+```
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "backend": {
+      "description": "Backend to pull on; default: the first configured, as list_backends names it; optional with one backend",
+      "type": "string"
+    },
+    "dryRun": {
+      "description": "Write nothing; return the plan: whether the model is there, on kserve the fit verdict and target node, and the ModelConfig it would wire",
+      "type": "boolean"
+    },
+    "mode": {
+      "description": "apply only: mode commit answers unsupported, naming what to do instead",
+      "enum": [
+        "apply",
+        "commit"
+      ],
+      "type": "string"
+    },
+    "model": {
+      "description": "Model reference to pull",
+      "type": "string"
+    },
+    "node": {
+      "description": "kserve: node whose cache receives the download; default: the cache node or the node with the largest budget",
+      "type": "string"
+    },
+    "preset": {
+      "description": "kserve: the serving preset the download is for, whose serving object mounts the cache; default: the one preset serving the model",
+      "type": "string"
+    },
+    "wire": {
+      "description": "Create a kagent ModelConfig when the pull completes (ollama, lemonade, lmstudio; default: the server's autoWire setting)",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "model"
+  ],
+  "type": "object"
+}
+```
+
 ## `get_backend`
 
 ```text
-Report one serving backend (default: the first configured): health, version, load semantics and capability flags.
-
-Clients must honor the capability flags.
+Deprecated: call get_serving_backend, which takes the same arguments; model-manager 3.0 removes this name.
 ```
 
 ```json
@@ -264,6 +516,34 @@ Clients must honor the capability flags.
       "type": "string"
     }
   },
+  "type": "object"
+}
+```
+
+## `get_downloaded_model`
+
+```text
+Get one downloaded model with its loaded state and kagent ModelConfig.
+
+KServe inventory may write Jobs and indexes.
+```
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "backend": {
+      "description": "Backend holding the model; else resolved across backends (conflict when several hold it), as list_backends names it; optional with one backend",
+      "type": "string"
+    },
+    "model": {
+      "description": "Model reference, e.g. smollm2:135m or hf.co/org/repo:Q4_K_M",
+      "type": "string"
+    }
+  },
+  "required": [
+    "model"
+  ],
   "type": "object"
 }
 ```
@@ -308,9 +588,7 @@ Other callers' task IDs return not_found; Kubernetes resource access is checked 
 ## `get_model`
 
 ```text
-Get one downloaded model with its loaded state and kagent ModelConfig.
-
-KServe inventory may write Jobs and indexes.
+Deprecated: call get_downloaded_model, which takes the same arguments; model-manager 3.0 removes this name.
 ```
 
 ```json
@@ -333,17 +611,57 @@ KServe inventory may write Jobs and indexes.
 }
 ```
 
-## `list_backends`
+## `get_serving_backend`
 
 ```text
-List the serving backends this model-manager runs, in order (the first is the default), with health and capabilities.
+Report one serving backend (default: the first configured): health, version, load semantics and capability flags.
 
-Call it first: most tools take an optional backend. An empty list comes with backendsReason: no backend is registered and how to register one. A ModelConfig labelled with a backend not listed is left over from one that went.
+Clients must honor the capability flags.
 ```
 
 ```json
 {
   "additionalProperties": false,
+  "properties": {
+    "backend": {
+      "description": "Backend to describe, as list_backends names it; optional with one backend",
+      "type": "string"
+    }
+  },
+  "type": "object"
+}
+```
+
+## `list_backends`
+
+```text
+Deprecated: call list_serving_backends, which takes the same arguments; model-manager 3.0 removes this name.
+```
+
+```json
+{
+  "additionalProperties": false,
+  "type": "object"
+}
+```
+
+## `list_downloaded_models`
+
+```text
+List downloaded models with backend, size, family and parameters, whether each is loaded, and its kagent ModelConfig.
+
+Without backend every backend is listed; one that fails to answer is reported under errors while the others' models are returned. KServe inventory may write Jobs and indexes.
+```
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "backend": {
+      "description": "Backend to list, as list_backends names it; optional with one backend",
+      "type": "string"
+    }
+  },
   "type": "object"
 }
 ```
@@ -372,9 +690,7 @@ Tasks are bound to the validated user, client and actor. Kubernetes tasks requir
 ## `list_loaded_models`
 
 ```text
-List the models loaded or serving now, with memory use and expiry; on kserve phase, steps, API interfaces and endpoint.
-
-On kserve, a managed served model without a ModelConfig is wired as you (wiring.reason "wired on read"). A Ready kserve model carries runtime and interfaces, the APIs its server registered ([] with interfacesReason when unreadable); on the platform's LLM endpoint publicName is the model name clients send there. gitops names the Flux object applying a serving object from git: change it there. KServe inventory may write Jobs and indexes.
+Deprecated: call list_served_models, which takes the same arguments; model-manager 3.0 removes this name.
 ```
 
 ```json
@@ -393,9 +709,7 @@ On kserve, a managed served model without a ModelConfig is wired as you (wiring.
 ## `list_models`
 
 ```text
-List downloaded models with backend, size, family and parameters, whether each is loaded, and its kagent ModelConfig.
-
-Without backend every backend is listed; one that fails to answer is reported under errors while the others' models are returned. KServe inventory may write Jobs and indexes.
+Deprecated: call list_downloaded_models, which takes the same arguments; model-manager 3.0 removes this name.
 ```
 
 ```json
@@ -412,6 +726,80 @@ Without backend every backend is listed; one that fails to answer is reported un
 ```
 
 ## `list_nodes`
+
+```text
+Deprecated: call list_serving_nodes, which takes the same arguments; model-manager 3.0 removes this name.
+```
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "backend": {
+      "description": "Backend to list nodes of, as list_backends names it; optional with one backend",
+      "type": "string"
+    }
+  },
+  "type": "object"
+}
+```
+
+## `list_presets`
+
+```text
+Deprecated: call list_serving_presets, which takes the same arguments; model-manager 3.0 removes this name.
+```
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "backend": {
+      "description": "Backend to list presets of, as list_backends names it; optional with one backend",
+      "type": "string"
+    }
+  },
+  "type": "object"
+}
+```
+
+## `list_served_models`
+
+```text
+List the models loaded or serving now, with memory use and expiry; on kserve phase, steps, API interfaces and endpoint.
+
+On kserve, a managed served model without a ModelConfig is wired as you (wiring.reason "wired on read"). A Ready kserve model carries runtime and interfaces, the APIs its server registered ([] with interfacesReason when unreadable); on the platform's LLM endpoint publicName is the model name clients send there. gitops names the Flux object applying a serving object from git: change it there. KServe inventory may write Jobs and indexes.
+```
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "backend": {
+      "description": "Backend to list, as list_backends names it; optional with one backend",
+      "type": "string"
+    }
+  },
+  "type": "object"
+}
+```
+
+## `list_serving_backends`
+
+```text
+List the serving backends this model-manager runs, in order (the first is the default), with health and capabilities.
+
+Call it first: most tools take an optional backend. An empty list comes with backendsReason: no backend is registered and how to register one. A ModelConfig labelled with a backend not listed is left over from one that went.
+```
+
+```json
+{
+  "additionalProperties": false,
+  "type": "object"
+}
+```
+
+## `list_serving_nodes`
 
 ```text
 List the nodes a backend serves on, with memory budget, what loaded models reserve and the download cache each holds.
@@ -432,7 +820,7 @@ kserve: accelerator nodes only; eligible and eligibilityReason say whether a mod
 }
 ```
 
-## `list_presets`
+## `list_serving_presets`
 
 ```text
 List the kserve serving presets, the only way to serve a model there: model, runtime, GPUs and memory requirements.
@@ -454,6 +842,273 @@ A preset states no API interfaces; list_loaded_models reads them from the runnin
 ```
 
 ## `load_model`
+
+```text
+Deprecated: call serve_model, which takes the same arguments; model-manager 3.0 removes this name.
+```
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "backend": {
+      "description": "Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend",
+      "type": "string"
+    },
+    "branch": {
+      "description": "mode commit: the base branch of repository",
+      "type": "string"
+    },
+    "dryRun": {
+      "description": "Write nothing; return the plan: the fit verdict, the serving object it would create or where it serves already, and the ModelConfig it would wire",
+      "type": "boolean"
+    },
+    "keepAlive": {
+      "description": "Keep the model loaded this long after the last request: ollama a duration (10m) or -1 forever; lemonade only -1 (pins it); lmstudio ignores it",
+      "type": "string"
+    },
+    "mode": {
+      "description": "apply (default): write live as you (gitops_owned where Flux applies it from git). commit: open a pull request as you in its GitOps repository",
+      "enum": [
+        "apply",
+        "commit"
+      ],
+      "type": "string"
+    },
+    "model": {
+      "description": "Model reference (required unless preset is given)",
+      "type": "string"
+    },
+    "node": {
+      "description": "kserve: pin the workload to this node",
+      "type": "string"
+    },
+    "nodes": {
+      "description": "kserve: split, the nodes in rank order, the first serving the API (default: the first fast link hosting the model); copies, one copy on each",
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "path": {
+      "description": "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under <path>/model-manager/",
+      "type": "string"
+    },
+    "placement": {
+      "description": "kserve: copies (default: one per node in nodes, else on node or the fit check's pick) or split: one model across one fast link's nodes",
+      "enum": [
+        "copies",
+        "split"
+      ],
+      "type": "string"
+    },
+    "preset": {
+      "description": "kserve: serving preset to compose the LLMInferenceService from; default: the single preset serving the model",
+      "type": "string"
+    },
+    "repository": {
+      "description": "mode commit: owner/name where Flux provenance gives none; else it, branch and path must name the target found (remote kserve: serving object only)",
+      "type": "string"
+    },
+    "tracing": {
+      "description": "kserve: export the served model's traces under the caller's trace (default false: costs throughput); switching on a served preset answers conflict",
+      "type": "boolean"
+    }
+  },
+  "type": "object"
+}
+```
+
+## `pull_model`
+
+```text
+Deprecated: call download_model, which takes the same arguments; model-manager 3.0 removes this name.
+```
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "backend": {
+      "description": "Backend to pull on; default: the first configured, as list_backends names it; optional with one backend",
+      "type": "string"
+    },
+    "dryRun": {
+      "description": "Write nothing; return the plan: whether the model is there, on kserve the fit verdict and target node, and the ModelConfig it would wire",
+      "type": "boolean"
+    },
+    "mode": {
+      "description": "apply only: mode commit answers unsupported, naming what to do instead",
+      "enum": [
+        "apply",
+        "commit"
+      ],
+      "type": "string"
+    },
+    "model": {
+      "description": "Model reference to pull",
+      "type": "string"
+    },
+    "node": {
+      "description": "kserve: node whose cache receives the download; default: the cache node or the node with the largest budget",
+      "type": "string"
+    },
+    "preset": {
+      "description": "kserve: the serving preset the download is for, whose serving object mounts the cache; default: the one preset serving the model",
+      "type": "string"
+    },
+    "wire": {
+      "description": "Create a kagent ModelConfig when the pull completes (ollama, lemonade, lmstudio; default: the server's autoWire setting)",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "model"
+  ],
+  "type": "object"
+}
+```
+
+## `remove_backend`
+
+```text
+Deprecated: call remove_serving_backend, which takes the same arguments; model-manager 3.0 removes this name.
+```
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "dryRun": {
+      "description": "Report the ConfigMap and ModelConfigs that would be removed (default false)",
+      "type": "boolean"
+    },
+    "kind": {
+      "description": "Backend kind, the name of a backend registered under its kind (ollama|lmstudio|lemonade|kserve)",
+      "type": "string"
+    },
+    "mode": {
+      "description": "apply (default): delete as you. commit is not available yet",
+      "enum": [
+        "apply",
+        "commit"
+      ],
+      "type": "string"
+    },
+    "name": {
+      "description": "Backend name as list_backends shows it (kserve, kserve-<cluster>, ollama, ...); required unless kind is given",
+      "type": "string"
+    }
+  },
+  "type": "object"
+}
+```
+
+## `remove_serving_backend`
+
+```text
+Remove a backend registered at runtime: unwire model-manager's ModelConfigs for it, then delete its backend document.
+
+Refused with conflict, nothing removed, while a ModelConfig of the backend no model-manager deletes (no instance label, or applied by Flux) would be left pointing at nothing; the refusal names each and where it is removed. Its served models keep running: unload them first. A backend the chart configures cannot be removed here. dryRun reports what would go and blockedBy.
+```
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "dryRun": {
+      "description": "Report the ConfigMap and ModelConfigs that would be removed (default false)",
+      "type": "boolean"
+    },
+    "kind": {
+      "description": "Backend kind, the name of a backend registered under its kind (ollama|lmstudio|lemonade|kserve)",
+      "type": "string"
+    },
+    "mode": {
+      "description": "apply (default): delete as you. commit is not available yet",
+      "enum": [
+        "apply",
+        "commit"
+      ],
+      "type": "string"
+    },
+    "name": {
+      "description": "Backend name as list_backends shows it (kserve, kserve-<cluster>, ollama, ...); required unless kind is given",
+      "type": "string"
+    }
+  },
+  "type": "object"
+}
+```
+
+## `search_model_catalog`
+
+```text
+Search the model hub (kserve: Hugging Face Hub) by free text; each hit with gated and private flags and its presets.
+
+Run check_fit before pulling.
+```
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "backend": {
+      "description": "Backend whose hub to search, as list_backends names it; optional with one backend",
+      "type": "string"
+    },
+    "limit": {
+      "description": "Maximum results (default 20, max 50)",
+      "format": "int64",
+      "type": "integer"
+    },
+    "query": {
+      "description": "Search text",
+      "type": "string"
+    }
+  },
+  "required": [
+    "query"
+  ],
+  "type": "object"
+}
+```
+
+## `search_models`
+
+```text
+Deprecated: call search_model_catalog, which takes the same arguments; model-manager 3.0 removes this name.
+```
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "backend": {
+      "description": "Backend whose hub to search, as list_backends names it; optional with one backend",
+      "type": "string"
+    },
+    "limit": {
+      "description": "Maximum results (default 20, max 50)",
+      "format": "int64",
+      "type": "integer"
+    },
+    "query": {
+      "description": "Search text",
+      "type": "string"
+    }
+  },
+  "required": [
+    "query"
+  ],
+  "type": "object"
+}
+```
+
+## `serve_model`
 
 ```text
 Load a model into memory, or on kserve serve it from a preset after a fit check; auto-wire writes its ModelConfig.
@@ -536,12 +1191,10 @@ kserve: refused with unavailable, nothing created, without the llm-d control pla
 }
 ```
 
-## `pull_model`
+## `stop_download`
 
 ```text
-Download a model onto a backend: start a pull job and return at once; poll get_job for progress.
-
-The reference is an Ollama tag or hf.co/… GGUF (ollama), a Lemonade catalog name such as Qwen3-0.6B-GGUF (lemonade), an LM Studio hub reference such as ibm/granite-4-micro (lmstudio), or a Hugging Face repository owner/name (kserve: a download Job into a node's cache after a fit check). On ollama, lemonade and lmstudio the model is wired into kagent on success unless wire=false; on kserve it is wired when served.
+Deprecated: call stop_model_download, which takes the same arguments; model-manager 3.0 removes this name.
 ```
 
 ```json
@@ -549,36 +1202,28 @@ The reference is an Ollama tag or hf.co/… GGUF (ollama), a Lemonade catalog na
   "additionalProperties": false,
   "properties": {
     "backend": {
-      "description": "Backend to pull on; default: the first configured, as list_backends names it; optional with one backend",
+      "description": "Backend running the download, as list_backends names it; optional with one backend",
       "type": "string"
     },
     "dryRun": {
-      "description": "Write nothing; return the plan: whether the model is there, on kserve the fit verdict and target node, and the ModelConfig it would wire",
+      "description": "Write nothing; return the plan: the download Job it would delete, with the cluster checking your delete permission",
       "type": "boolean"
     },
-    "mode": {
-      "description": "apply only: mode commit answers unsupported, naming what to do instead",
-      "enum": [
-        "apply",
-        "commit"
-      ],
-      "type": "string"
-    },
     "model": {
-      "description": "Model reference to pull",
+      "description": "Repository (owner/name[:revision]) or preset name, as pull_model took it",
       "type": "string"
     },
     "node": {
-      "description": "kserve: node whose cache receives the download; default: the cache node or the node with the largest budget",
+      "description": "Only the download to this node's cache; required when the model downloads to several",
       "type": "string"
     },
     "preset": {
-      "description": "kserve: the serving preset the download is for, whose serving object mounts the cache; default: the one preset serving the model",
+      "description": "Only the download for this preset",
       "type": "string"
     },
-    "wire": {
-      "description": "Create a kagent ModelConfig when the pull completes (ollama, lemonade, lmstudio; default: the server's autoWire setting)",
-      "type": "boolean"
+    "uid": {
+      "description": "Stop only the download Job with this uid (a job's object.uid)",
+      "type": "string"
     }
   },
   "required": [
@@ -588,77 +1233,7 @@ The reference is an Ollama tag or hf.co/… GGUF (ollama), a Lemonade catalog na
 }
 ```
 
-## `remove_backend`
-
-```text
-Remove a backend registered at runtime: unwire model-manager's ModelConfigs for it, then delete its backend document.
-
-Refused with conflict, nothing removed, while a ModelConfig of the backend no model-manager deletes (no instance label, or applied by Flux) would be left pointing at nothing; the refusal names each and where it is removed. Its served models keep running: unload them first. A backend the chart configures cannot be removed here. dryRun reports what would go and blockedBy.
-```
-
-```json
-{
-  "additionalProperties": false,
-  "properties": {
-    "dryRun": {
-      "description": "Report the ConfigMap and ModelConfigs that would be removed (default false)",
-      "type": "boolean"
-    },
-    "kind": {
-      "description": "Backend kind, the name of a backend registered under its kind (ollama|lmstudio|lemonade|kserve)",
-      "type": "string"
-    },
-    "mode": {
-      "description": "apply (default): delete as you. commit is not available yet",
-      "enum": [
-        "apply",
-        "commit"
-      ],
-      "type": "string"
-    },
-    "name": {
-      "description": "Backend name as list_backends shows it (kserve, kserve-<cluster>, ollama, ...); required unless kind is given",
-      "type": "string"
-    }
-  },
-  "type": "object"
-}
-```
-
-## `search_models`
-
-```text
-Search the model hub (kserve: Hugging Face Hub) by free text; each hit with gated and private flags and its presets.
-
-Run check_fit before pulling.
-```
-
-```json
-{
-  "additionalProperties": false,
-  "properties": {
-    "backend": {
-      "description": "Backend whose hub to search, as list_backends names it; optional with one backend",
-      "type": "string"
-    },
-    "limit": {
-      "description": "Maximum results (default 20, max 50)",
-      "format": "int64",
-      "type": "integer"
-    },
-    "query": {
-      "description": "Search text",
-      "type": "string"
-    }
-  },
-  "required": [
-    "query"
-  ],
-  "type": "object"
-}
-```
-
-## `stop_download`
+## `stop_model_download`
 
 ```text
 Stop a running kserve download for everyone: delete its download Job as you.
@@ -702,12 +1277,62 @@ Every task observing the download fails with download stopped; cancel_job only d
 }
 ```
 
-## `unload_model`
+## `stop_serving_model`
 
 ```text
 Unload a model from memory, or on kserve stop serving it and unwire its ModelConfig; the download stays.
 
 On kserve only a ModelConfig this model-manager created is unwired; any other is named in modelConfigLeft. next says what list_loaded_models shows meanwhile. mode commit is kserve only.
+```
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "backend": {
+      "description": "Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend",
+      "type": "string"
+    },
+    "branch": {
+      "description": "mode commit: the base branch of repository",
+      "type": "string"
+    },
+    "dryRun": {
+      "description": "Write nothing; return the plan: on kserve the serving objects it would delete and the ModelConfig to unwire, elsewhere whether it is loaded",
+      "type": "boolean"
+    },
+    "mode": {
+      "description": "apply (default): write live as you (gitops_owned where Flux applies it from git). commit: open a pull request as you in its GitOps repository",
+      "enum": [
+        "apply",
+        "commit"
+      ],
+      "type": "string"
+    },
+    "model": {
+      "description": "Model reference",
+      "type": "string"
+    },
+    "path": {
+      "description": "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under <path>/model-manager/",
+      "type": "string"
+    },
+    "repository": {
+      "description": "mode commit: owner/name where Flux provenance gives none; else it, branch and path must name the target found (remote kserve: serving object only)",
+      "type": "string"
+    }
+  },
+  "required": [
+    "model"
+  ],
+  "type": "object"
+}
+```
+
+## `unload_model`
+
+```text
+Deprecated: call stop_serving_model, which takes the same arguments; model-manager 3.0 removes this name.
 ```
 
 ```json

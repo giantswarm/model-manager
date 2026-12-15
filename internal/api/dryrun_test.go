@@ -95,14 +95,14 @@ func TestCommitModeRefusals(t *testing.T) {
 	require.True(t, isErr)
 	assert.Equal(t, "invalid_request: validation failed: arguments.bogus: unexpected property", text)
 
-	text, _ = callTool(t, srv, ToolGetBackend, nil)
+	text, _ = callTool(t, srv, ToolGetServingBackend, nil)
 	assert.Contains(t, text, `"commit":false`)
 
 	// Flux applies the kagent namespace, so commit mode finds the commit
 	// target before it asks for the person's GitHub authorization.
 	client := fluxClient(t, fluxKustomization("flux", labGitops.Name, kagentNamespaceID))
 	svc.WithCommitter(gitops.NewCommitter(func(string) (gitops.Remote, error) { return forgetest.NewRemote(), nil }, func(context.Context) (dynamic.Interface, error) { return client, nil }, gitopstest.DiscoveryFor))
-	text, _ = callTool(t, srv, ToolGetBackend, nil)
+	text, _ = callTool(t, srv, ToolGetServingBackend, nil)
 	assert.Contains(t, text, `"commit":true`)
 
 	text, isErr = callTool(t, srv, ToolUnwireModel, map[string]any{"model": "qwen3:0.6b", "mode": "commit"})
@@ -123,10 +123,10 @@ func TestOperationalDryRunsDoNothing(t *testing.T) {
 	srv := NewMCPServer(svc, buildinfo.Info{Version: "test"})
 
 	for tool, args := range map[string]map[string]any{
-		ToolPullModel:   {"model": "smollm2:135m", "dryRun": true},
-		ToolLoadModel:   {"model": "qwen3:0.6b", "dryRun": true},
-		ToolUnloadModel: {"model": "qwen3:0.6b", "dryRun": true},
-		ToolDeleteModel: {"model": "qwen3:0.6b", "dryRun": true},
+		ToolDownloadModel:         {"model": "smollm2:135m", "dryRun": true},
+		ToolServeModel:            {"model": "qwen3:0.6b", "dryRun": true},
+		ToolStopServingModel:      {"model": "qwen3:0.6b", "dryRun": true},
+		ToolDeleteDownloadedModel: {"model": "qwen3:0.6b", "dryRun": true},
 	} {
 		text, isErr := callTool(t, srv, tool, args)
 		require.False(t, isErr, "%s: %s", tool, text)
@@ -139,16 +139,16 @@ func TestOperationalDryRunsDoNothing(t *testing.T) {
 	assert.Empty(t, fb.loaded, "the load dry run loaded nothing")
 	assert.Zero(t, fw.count(), "no dry run wired anything")
 
-	text, _ := callTool(t, srv, ToolLoadModel, map[string]any{"model": "qwen3:0.6b", "dryRun": true})
+	text, _ := callTool(t, srv, ToolServeModel, map[string]any{"model": "qwen3:0.6b", "dryRun": true})
 	assert.Contains(t, text, `"wiring"`, "the load plan names the ModelConfig the auto-wire would ensure")
 
-	for _, tool := range []string{ToolPullModel, ToolDeleteModel} {
+	for _, tool := range []string{ToolDownloadModel, ToolDeleteDownloadedModel} {
 		text, isErr := callTool(t, srv, tool, map[string]any{"model": "qwen3:0.6b", "mode": "commit"})
 		require.True(t, isErr, tool)
 		assert.Contains(t, text, "unsupported: ", tool)
 	}
 	svc.WithCommitter(gitops.NewCommitter(func(string) (gitops.Remote, error) { return forgetest.NewRemote(), nil }, func(context.Context) (dynamic.Interface, error) { return nil, nil }, gitopstest.DiscoveryFor))
-	text, isErr := callTool(t, srv, ToolLoadModel, map[string]any{"model": "qwen3:0.6b", "mode": "commit"})
+	text, isErr := callTool(t, srv, ToolServeModel, map[string]any{"model": "qwen3:0.6b", "mode": "commit"})
 	require.True(t, isErr)
 	assert.Contains(t, text, "only kserve")
 }

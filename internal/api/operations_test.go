@@ -125,19 +125,19 @@ func TestReadOperationsAnswerAlikeOnBothTransports(t *testing.T) {
 		code   string
 	}{
 		{tool: ToolGetInfo, method: http.MethodGet, path: "/info", status: http.StatusOK},
-		{tool: ToolGetBackend, method: http.MethodGet, path: "/backend", status: http.StatusOK},
-		{tool: ToolGetBackend, args: map[string]any{"backend": "nope"}, method: http.MethodGet, path: "/backend?backend=nope", status: http.StatusBadRequest, code: "invalid_request"},
-		{tool: ToolListBackends, method: http.MethodGet, path: "/backends", status: http.StatusOK},
-		{tool: ToolListModels, method: http.MethodGet, path: "/models", status: http.StatusOK},
-		{tool: ToolGetModel, args: map[string]any{"model": "hf.co/org/repo:Q4_K_M"}, method: http.MethodGet, path: "/models/hf.co%2Forg%2Frepo:Q4_K_M", status: http.StatusOK},
-		{tool: ToolGetModel, args: map[string]any{"model": "missing:1b"}, method: http.MethodGet, path: "/models/missing:1b", status: http.StatusNotFound, code: "not_found"},
-		{tool: ToolListLoadedModels, method: http.MethodGet, path: "/loaded", status: http.StatusOK},
-		{tool: ToolListPresets, method: http.MethodGet, path: "/presets", status: http.StatusNotImplemented, code: "unsupported"},
-		{tool: ToolSearchModels, args: map[string]any{"query": "tiny"}, method: http.MethodGet, path: "/search?q=tiny", status: http.StatusNotImplemented, code: "unsupported"},
-		{tool: ToolSearchModels, args: map[string]any{"query": "tiny", "limit": -1}, method: http.MethodGet, path: "/search?q=tiny&limit=-1", status: http.StatusBadRequest, code: "invalid_request"},
-		{tool: ToolCheckFit, args: map[string]any{"model": "org/tiny"}, method: http.MethodPost, path: "/models/fit-check", body: map[string]any{"model": "org/tiny"}, status: http.StatusNotImplemented, code: "unsupported"},
-		{tool: ToolCheckFit, args: map[string]any{}, method: http.MethodPost, path: "/models/fit-check", body: map[string]any{}, status: http.StatusBadRequest, code: "invalid_request"},
-		{tool: ToolListNodes, method: http.MethodGet, path: "/nodes", status: http.StatusNotImplemented, code: "unsupported"},
+		{tool: ToolGetServingBackend, method: http.MethodGet, path: "/backend", status: http.StatusOK},
+		{tool: ToolGetServingBackend, args: map[string]any{"backend": "nope"}, method: http.MethodGet, path: "/backend?backend=nope", status: http.StatusBadRequest, code: "invalid_request"},
+		{tool: ToolListServingBackends, method: http.MethodGet, path: "/backends", status: http.StatusOK},
+		{tool: ToolListDownloadedModels, method: http.MethodGet, path: "/models", status: http.StatusOK},
+		{tool: ToolGetDownloadedModel, args: map[string]any{"model": "hf.co/org/repo:Q4_K_M"}, method: http.MethodGet, path: "/models/hf.co%2Forg%2Frepo:Q4_K_M", status: http.StatusOK},
+		{tool: ToolGetDownloadedModel, args: map[string]any{"model": "missing:1b"}, method: http.MethodGet, path: "/models/missing:1b", status: http.StatusNotFound, code: "not_found"},
+		{tool: ToolListServedModels, method: http.MethodGet, path: "/loaded", status: http.StatusOK},
+		{tool: ToolListServingPresets, method: http.MethodGet, path: "/presets", status: http.StatusNotImplemented, code: "unsupported"},
+		{tool: ToolSearchModelCatalog, args: map[string]any{"query": "tiny"}, method: http.MethodGet, path: "/search?q=tiny", status: http.StatusNotImplemented, code: "unsupported"},
+		{tool: ToolSearchModelCatalog, args: map[string]any{"query": "tiny", "limit": -1}, method: http.MethodGet, path: "/search?q=tiny&limit=-1", status: http.StatusBadRequest, code: "invalid_request"},
+		{tool: ToolCheckModelFit, args: map[string]any{"model": "org/tiny"}, method: http.MethodPost, path: "/models/fit-check", body: map[string]any{"model": "org/tiny"}, status: http.StatusNotImplemented, code: "unsupported"},
+		{tool: ToolCheckModelFit, args: map[string]any{}, method: http.MethodPost, path: "/models/fit-check", body: map[string]any{}, status: http.StatusBadRequest, code: "invalid_request"},
+		{tool: ToolListServingNodes, method: http.MethodGet, path: "/nodes", status: http.StatusNotImplemented, code: "unsupported"},
 		{tool: ToolListJobs, method: http.MethodGet, path: "/jobs", status: http.StatusOK},
 		{tool: ToolGetJob, args: map[string]any{"id": "nope"}, method: http.MethodGet, path: "/jobs/nope", status: http.StatusNotFound, code: "not_found"},
 	} {
@@ -162,7 +162,7 @@ func TestUnknownMembersAreRefusedOnBothTransports(t *testing.T) {
 	require.Contains(t, body["detail"], "keepAlive")
 	require.NotContains(t, fmt.Sprint(body), "5m", "the refusal does not repeat the request's values")
 
-	text, isErr := callTool(t, NewMCPServer(f.svc, buildinfo.Info{Version: "test"}), ToolCheckFit, map[string]any{"model": "org/tiny", "keepAlive": "5m"})
+	text, isErr := callTool(t, NewMCPServer(f.svc, buildinfo.Info{Version: "test"}), ToolCheckModelFit, map[string]any{"model": "org/tiny", "keepAlive": "5m"})
 	require.True(t, isErr)
 	require.Contains(t, text, "keepAlive")
 }
@@ -201,29 +201,29 @@ func TestWriteOperationsAnswerAlikeOnBothTransports(t *testing.T) {
 		// runs, with its own text and no invalid_request prefix.
 		schemaRefusal bool
 	}{
-		{name: "pull dry run", tool: ToolPullModel, args: map[string]any{"model": "new:1b", "dryRun": true}, method: http.MethodPost, path: "/models/pull", status: http.StatusOK},
-		{name: "pull commit", tool: ToolPullModel, args: map[string]any{"model": "new:1b", "mode": "commit"}, method: http.MethodPost, path: "/models/pull", status: http.StatusNotImplemented, code: "unsupported"},
-		{name: "pull without model", tool: ToolPullModel, args: map[string]any{}, method: http.MethodPost, path: "/models/pull", status: http.StatusUnprocessableEntity, code: "invalid_request", schemaRefusal: true},
-		{name: "load", tool: ToolLoadModel, args: map[string]any{"model": model}, method: http.MethodPost, path: "/models/load", status: http.StatusOK},
-		{name: "load dry run", tool: ToolLoadModel, args: map[string]any{"model": model, "dryRun": true}, method: http.MethodPost, path: "/models/load", status: http.StatusOK},
-		{name: "load commit without GitHub", tool: ToolLoadModel, args: map[string]any{"model": model, "mode": "commit"}, method: http.MethodPost, path: "/models/load", status: http.StatusNotImplemented, code: "unsupported"},
-		{name: "load neither model nor preset", tool: ToolLoadModel, args: map[string]any{}, method: http.MethodPost, path: "/models/load", status: http.StatusBadRequest, code: "invalid_request"},
-		{name: "unload", tool: ToolUnloadModel, args: map[string]any{"model": model}, method: http.MethodPost, path: "/models/unload", status: http.StatusOK},
-		{name: "unload dry run", tool: ToolUnloadModel, args: map[string]any{"model": model, "dryRun": true}, method: http.MethodPost, path: "/models/unload", status: http.StatusOK},
-		{name: "delete", tool: ToolDeleteModel, args: map[string]any{"model": model}, method: http.MethodDelete, path: encoded, status: http.StatusOK},
-		{name: "delete keeping the ModelConfig", tool: ToolDeleteModel, args: map[string]any{"model": model, "unwire": false}, method: http.MethodDelete, path: encoded + "?unwire=false", status: http.StatusOK},
-		{name: "delete dry run", tool: ToolDeleteModel, args: map[string]any{"model": model, "dryRun": true}, method: http.MethodDelete, path: encoded + "?dryRun=true", status: http.StatusOK},
-		{name: "delete commit", tool: ToolDeleteModel, args: map[string]any{"model": model, "mode": "commit"}, method: http.MethodDelete, path: encoded + "?mode=commit", status: http.StatusNotImplemented, code: "unsupported"},
-		{name: "delete missing", tool: ToolDeleteModel, args: map[string]any{"model": "missing:1b"}, method: http.MethodDelete, path: "/models/missing:1b", status: http.StatusNotFound, code: "not_found"},
+		{name: "pull dry run", tool: ToolDownloadModel, args: map[string]any{"model": "new:1b", "dryRun": true}, method: http.MethodPost, path: "/models/pull", status: http.StatusOK},
+		{name: "pull commit", tool: ToolDownloadModel, args: map[string]any{"model": "new:1b", "mode": "commit"}, method: http.MethodPost, path: "/models/pull", status: http.StatusNotImplemented, code: "unsupported"},
+		{name: "pull without model", tool: ToolDownloadModel, args: map[string]any{}, method: http.MethodPost, path: "/models/pull", status: http.StatusUnprocessableEntity, code: "invalid_request", schemaRefusal: true},
+		{name: "load", tool: ToolServeModel, args: map[string]any{"model": model}, method: http.MethodPost, path: "/models/load", status: http.StatusOK},
+		{name: "load dry run", tool: ToolServeModel, args: map[string]any{"model": model, "dryRun": true}, method: http.MethodPost, path: "/models/load", status: http.StatusOK},
+		{name: "load commit without GitHub", tool: ToolServeModel, args: map[string]any{"model": model, "mode": "commit"}, method: http.MethodPost, path: "/models/load", status: http.StatusNotImplemented, code: "unsupported"},
+		{name: "load neither model nor preset", tool: ToolServeModel, args: map[string]any{}, method: http.MethodPost, path: "/models/load", status: http.StatusBadRequest, code: "invalid_request"},
+		{name: "unload", tool: ToolStopServingModel, args: map[string]any{"model": model}, method: http.MethodPost, path: "/models/unload", status: http.StatusOK},
+		{name: "unload dry run", tool: ToolStopServingModel, args: map[string]any{"model": model, "dryRun": true}, method: http.MethodPost, path: "/models/unload", status: http.StatusOK},
+		{name: "delete", tool: ToolDeleteDownloadedModel, args: map[string]any{"model": model}, method: http.MethodDelete, path: encoded, status: http.StatusOK},
+		{name: "delete keeping the ModelConfig", tool: ToolDeleteDownloadedModel, args: map[string]any{"model": model, "unwire": false}, method: http.MethodDelete, path: encoded + "?unwire=false", status: http.StatusOK},
+		{name: "delete dry run", tool: ToolDeleteDownloadedModel, args: map[string]any{"model": model, "dryRun": true}, method: http.MethodDelete, path: encoded + "?dryRun=true", status: http.StatusOK},
+		{name: "delete commit", tool: ToolDeleteDownloadedModel, args: map[string]any{"model": model, "mode": "commit"}, method: http.MethodDelete, path: encoded + "?mode=commit", status: http.StatusNotImplemented, code: "unsupported"},
+		{name: "delete missing", tool: ToolDeleteDownloadedModel, args: map[string]any{"model": "missing:1b"}, method: http.MethodDelete, path: "/models/missing:1b", status: http.StatusNotFound, code: "not_found"},
 		{name: "wire", tool: ToolWireModel, args: map[string]any{"model": model}, method: http.MethodPost, path: "/models/wire", status: http.StatusOK},
 		{name: "wire dry run", tool: ToolWireModel, args: map[string]any{"model": model, "dryRun": true}, method: http.MethodPost, path: "/models/wire", status: http.StatusOK},
 		{name: "unwire", tool: ToolUnwireModel, args: map[string]any{"model": model}, method: http.MethodPost, path: "/models/unwire", status: http.StatusOK},
 		{name: "unwire dry run", tool: ToolUnwireModel, args: map[string]any{"model": model, "dryRun": true}, method: http.MethodPost, path: "/models/unwire", status: http.StatusOK},
 		{name: "cancel missing job", tool: ToolCancelJob, args: map[string]any{"id": "nope"}, method: http.MethodDelete, path: "/jobs/nope", status: http.StatusNotFound, code: "not_found"},
-		{name: "stop download", tool: ToolStopDownload, args: map[string]any{"model": "org/tiny"}, method: http.MethodPost, path: "/models/stop-download", status: http.StatusNotImplemented, code: "unsupported"},
-		{name: "add backend without Kubernetes", tool: ToolAddBackend, args: map[string]any{"kind": "lmstudio", "endpoint": "http://lmstudio:1234"}, method: http.MethodPost, path: "/backends", status: http.StatusNotImplemented, code: "unsupported"},
-		{name: "add backend commit", tool: ToolAddBackend, args: map[string]any{"kind": "ollama", "mode": "commit"}, method: http.MethodPost, path: "/backends", status: http.StatusNotImplemented, code: "unsupported"},
-		{name: "remove backend without Kubernetes", tool: ToolRemoveBackend, args: map[string]any{"name": "other"}, method: http.MethodDelete, path: "/backends/other", status: http.StatusNotImplemented, code: "unsupported"},
+		{name: "stop download", tool: ToolStopModelDownload, args: map[string]any{"model": "org/tiny"}, method: http.MethodPost, path: "/models/stop-download", status: http.StatusNotImplemented, code: "unsupported"},
+		{name: "add backend without Kubernetes", tool: ToolAddServingBackend, args: map[string]any{"kind": "lmstudio", "endpoint": "http://lmstudio:1234"}, method: http.MethodPost, path: "/backends", status: http.StatusNotImplemented, code: "unsupported"},
+		{name: "add backend commit", tool: ToolAddServingBackend, args: map[string]any{"kind": "ollama", "mode": "commit"}, method: http.MethodPost, path: "/backends", status: http.StatusNotImplemented, code: "unsupported"},
+		{name: "remove backend without Kubernetes", tool: ToolRemoveServingBackend, args: map[string]any{"name": "other"}, method: http.MethodDelete, path: "/backends/other", status: http.StatusNotImplemented, code: "unsupported"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			body := test.body
@@ -254,7 +254,7 @@ func TestPullAnswersAcceptedOverREST(t *testing.T) {
 	require.Equal(t, true, answer["created"])
 	require.Equal(t, "new:1b", answer["job"].(map[string]any)["model"])
 
-	overMCP := newTransports(t).mcpCall(t, ToolPullModel, map[string]any{"model": "new:1b"}).body.(map[string]any)
+	overMCP := newTransports(t).mcpCall(t, ToolDownloadModel, map[string]any{"model": "new:1b"}).body.(map[string]any)
 	require.Equal(t, true, overMCP["created"])
 	require.Equal(t, "new:1b", overMCP["job"].(map[string]any)["model"])
 }

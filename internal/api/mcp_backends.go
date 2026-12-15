@@ -16,8 +16,8 @@ import (
 // apply is the only accepted value until the commit path (a pull request
 // through the broker grant) lands.
 const (
-	ToolAddBackend    = "add_backend"
-	ToolRemoveBackend = "remove_backend"
+	ToolAddServingBackend    = "add_serving_backend"
+	ToolRemoveServingBackend = "remove_serving_backend"
 
 	argGPUPoolTaint    = "gpuPoolTaint"
 	argGPUPoolSelector = "gpuPoolNodeSelector"
@@ -32,16 +32,16 @@ const (
 )
 
 func (o *operations) registerBackendTools(s *mcpserver.MCPServer) {
-	addTool(s, mcp.NewTool(ToolAddBackend,
-		describe(ToolAddBackend),
+	addTool(s, mcp.NewTool(ToolAddServingBackend,
+		describe(ToolAddServingBackend),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(true),
 		mcp.WithIdempotentHintAnnotation(true),
 	), o.addBackend)
 
-	addTool(s, mcp.NewTool(ToolRemoveBackend,
-		describe(ToolRemoveBackend),
+	addTool(s, mcp.NewTool(ToolRemoveServingBackend,
+		describe(ToolRemoveServingBackend),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(true),
