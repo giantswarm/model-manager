@@ -522,7 +522,7 @@ func TestPullFlowWiresAndEnrichesInventory(t *testing.T) {
 
 func TestPullWithoutWire(t *testing.T) {
 	f := newFixture(t, true)
-	status, body := f.do(t, http.MethodPost, Prefix+"/models/pull", map[string]any{"model": "tiny:1m", "createModel": false})
+	status, body := f.do(t, http.MethodPost, Prefix+"/models/pull", map[string]any{"model": "tiny:1m", "wire": false})
 	require.Equal(t, http.StatusAccepted, status)
 	done := f.waitJob(t, body["job"].(map[string]any)["id"].(string))
 	assert.Equal(t, "succeeded", done["phase"])
@@ -623,6 +623,18 @@ func TestDeleteTheBackendFailsKeepsTheModelConfig(t *testing.T) {
 	assert.Zero(t, f.wirer.count(), "the delete unwired once the weights were gone")
 }
 
+func TestDeleteWithUnwireFalseKeepsTheModelConfig(t *testing.T) {
+	f := newFixture(t, true)
+	status, body := f.do(t, http.MethodPost, Prefix+"/models/wire", map[string]any{"model": "qwen3:0.6b"})
+	require.Equal(t, http.StatusOK, status, body)
+
+	status, body = f.do(t, http.MethodDelete, Prefix+"/models/qwen3:0.6b?unwire=false", nil)
+	require.Equal(t, http.StatusOK, status, body)
+	require.Equal(t, true, body["deleted"])
+	require.Equal(t, false, body["unwired"])
+	require.Equal(t, 1, f.wirer.count())
+}
+
 // A delete repeated after the weights went, its ModelConfig left, removes
 // the ModelConfig: the delete is idempotent. With nothing left, it is a 404.
 func TestDeleteRepeatedAfterTheWeightsWentUnwires(t *testing.T) {
@@ -647,7 +659,7 @@ func TestDeleteRepeatedAfterTheWeightsWentUnwires(t *testing.T) {
 
 	status, _ = f.do(t, http.MethodDelete, Prefix+"/models/qwen3:0.6b", nil)
 	assert.Equal(t, http.StatusNotFound, status)
-	status, _ = f.do(t, http.MethodDelete, Prefix+"/models/qwen3:0.6b?deleteModels=false", nil)
+	status, _ = f.do(t, http.MethodDelete, Prefix+"/models/qwen3:0.6b?unwire=false", nil)
 	assert.Equal(t, http.StatusNotFound, status)
 }
 
@@ -708,7 +720,7 @@ func TestWireUnwireAndDisabled(t *testing.T) {
 	status, body = nf.do(t, http.MethodPost, Prefix+"/models/wire", map[string]any{"model": "qwen3:0.6b"})
 	assert.Equal(t, http.StatusNotImplemented, status)
 	assert.Equal(t, "unsupported", body["code"])
-	status, _ = nf.do(t, http.MethodPost, Prefix+"/models/pull", map[string]any{"model": "x:1", "createModel": true})
+	status, _ = nf.do(t, http.MethodPost, Prefix+"/models/pull", map[string]any{"model": "x:1", "wire": true})
 	assert.Equal(t, http.StatusNotImplemented, status, "explicit wire=true without Kubernetes access is refused")
 	status, body = nf.do(t, http.MethodPost, Prefix+"/models/pull", map[string]any{"model": "x:1"})
 	assert.Equal(t, http.StatusAccepted, status)

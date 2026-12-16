@@ -12,22 +12,22 @@ import (
 	"github.com/giantswarm/model-manager/internal/backend"
 )
 
-// The inputs of the deprecated tools whose replacement renamed or regrouped
-// arguments: each keeps its old members and answers as its replacement.
-
-// legacyPullInput is pull_model's input.
 type legacyPullInput struct {
-	PullModelInput
-	Wire *bool `json:"wire,omitempty" doc:"Same as download_model's createModel"`
+	Model   string `json:"model" doc:"Model reference to pull"`
+	Backend string `json:"backend,omitempty" doc:"Backend to pull on; default: the first configured, as list_backends names it; optional with one backend"`
+	Wire    *bool  `json:"wire,omitempty" doc:"Create a kagent ModelConfig when the pull completes (ollama, lemonade, lmstudio; default: the server's autoWire setting)"`
+	Preset  string `json:"preset,omitempty" doc:"kserve: the serving preset the download is for, whose serving object mounts the cache; default: the one preset serving the model"`
+	Node    string `json:"node,omitempty" doc:"kserve: node whose cache receives the download; default: the cache node or the node with the largest budget"`
+	DryRun  bool   `json:"dryRun,omitempty" doc:"Write nothing; return the plan: whether the model is there, on kserve the fit verdict and target node, and the ModelConfig it would wire"`
+	Mode    string `json:"mode,omitempty" enum:"apply,commit" doc:"apply only: mode commit answers unsupported, naming what to do instead"`
 }
 
-// legacyDeleteInput is delete_model's input.
 type legacyDeleteInput struct {
-	Model   string `json:"model" doc:"Model reference"`
-	Backend string `json:"backend,omitempty" doc:"Backend holding the model, as list_serving_backends names it; optional with one backend"`
-	Unwire  bool   `json:"unwire,omitempty" doc:"Same as delete_downloaded_model's deleteModels (default true)"`
-	DryRun  bool   `json:"dryRun,omitempty" doc:"Write nothing; return the plan"`
-	Mode    string `json:"mode,omitempty" enum:"apply,commit" doc:"apply only"`
+	Model   string `json:"model" path:"name" doc:"Model reference"`
+	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend"`
+	Unwire  bool   `json:"unwire,omitempty" query:"unwire" default:"true" doc:"Also remove the ModelConfig (default true)"`
+	DryRun  bool   `json:"dryRun,omitempty" query:"dryRun" doc:"Write nothing; return the plan: whether the model is loaded and the ModelConfig the delete would unwire, or the backend's refusal"`
+	Mode    string `json:"mode,omitempty" query:"mode" enum:"apply,commit" doc:"apply only: mode commit answers unsupported, naming what to do instead"`
 }
 
 // UnmarshalJSON defaults unwire to true.
@@ -41,37 +41,39 @@ func (in *legacyDeleteInput) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// legacyStopDownloadInput is stop_download's input.
 type legacyStopDownloadInput struct {
-	StopDownloadInput
-	UID string `json:"uid,omitempty" doc:"Same as stop_model_download's downloadId"`
+	Model   string `json:"model" doc:"Repository (owner/name[:revision]) or preset name, as pull_model took it"`
+	Backend string `json:"backend,omitempty" doc:"Backend running the download, as list_backends names it; optional with one backend"`
+	Preset  string `json:"preset,omitempty" doc:"Only the download for this preset"`
+	Node    string `json:"node,omitempty" doc:"Only the download to this node's cache; required when the model downloads to several"`
+	UID     string `json:"uid,omitempty" doc:"Stop only the download Job with this uid (a job's object.uid)"`
+	DryRun  bool   `json:"dryRun,omitempty" doc:"Write nothing; return the plan: the download Job it would delete, with the cluster checking your delete permission"`
 }
 
 // legacyAddBackendInput is add_backend's input: every member flat, and
 // source, the provenance label the document records.
 type legacyAddBackendInput struct {
 	Kind                string `json:"kind" doc:"Backend kind: ollama|lmstudio|lemonade|kserve"`
-	Name                string `json:"name,omitempty" doc:"Backend name (default: the kind)"`
-	Endpoint            string `json:"endpoint,omitempty" doc:"Same as add_serving_backend's host.endpoint"`
-	AgentEndpoint       string `json:"agentEndpoint,omitempty" doc:"Same as host.agentEndpoint"`
+	Name                string `json:"name,omitempty" doc:"Backend name (default: the kind); kserve also takes kserve-<cluster>, one backend per serving cluster"`
+	Endpoint            string `json:"endpoint,omitempty" doc:"Host backend base URL as reached by model-manager (ollama, lmstudio, lemonade)"`
+	AgentEndpoint       string `json:"agentEndpoint,omitempty" doc:"Host backend base URL as reached by agent pods (default: endpoint)"`
 	Source              string `json:"source,omitempty" doc:"Who registers it: person (default) or cluster-manager"`
-	CredentialsSecret   string `json:"credentialsSecret,omitempty" doc:"Same as kserve.huggingFaceToken.secret"`
-	CredentialsKey      string `json:"credentialsKey,omitempty" doc:"Same as kserve.huggingFaceToken.key"`
-	Cluster             string `json:"cluster,omitempty" doc:"Same as kserve.cluster"`
-	Organization        string `json:"organization,omitempty" doc:"Same as kserve.clusterOrganization"`
-	APIServer           string `json:"apiServer,omitempty" doc:"Same as kserve.apiServer"`
-	CABundle            string `json:"caBundle,omitempty" doc:"Same as kserve.caBundle"`
-	ServingNamespace    string `json:"servingNamespace,omitempty" doc:"Same as kserve.servingNamespace"`
-	DiscoveryNamespace  string `json:"discoveryNamespace,omitempty" doc:"Same as kserve.discovery.namespace"`
-	DiscoveryName       string `json:"discoveryName,omitempty" doc:"Same as kserve.discovery.name"`
-	GPUPoolTaint        string `json:"gpuPoolTaint,omitempty" doc:"Same as kserve.gpuPool.taint"`
-	GPUPoolNodeSelector string `json:"gpuPoolNodeSelector,omitempty" doc:"Same as kserve.gpuPool.nodeSelector, as key=value[,key=value]"`
-	DryRun              bool   `json:"dryRun,omitempty" doc:"Render without writing"`
-	Mode                string `json:"mode,omitempty" enum:"apply,commit" doc:"apply only"`
+	CredentialsSecret   string `json:"credentialsSecret,omitempty" doc:"kserve: Secret in the serving namespace holding the Hugging Face token (optional)"`
+	CredentialsKey      string `json:"credentialsKey,omitempty" doc:"Key in that Secret (default token)"`
+	Cluster             string `json:"cluster,omitempty" doc:"kserve: target cluster name; local (default) is the cluster model-manager runs on"`
+	Organization        string `json:"organization,omitempty" doc:"kserve: target organization, naming Secret org-<organization>/<cluster>-kubeconfig (none: no commit target; Flux-labelled objects not unloaded live)"`
+	APIServer           string `json:"apiServer,omitempty" doc:"kserve: the target apiserver URL (required unless cluster is local)"`
+	CABundle            string `json:"caBundle,omitempty" doc:"kserve: the target apiserver's CA bundle, PEM (required unless cluster is local)"`
+	ServingNamespace    string `json:"servingNamespace,omitempty" doc:"kserve: the serving namespace on the target (required)"`
+	DiscoveryNamespace  string `json:"discoveryNamespace,omitempty" doc:"kserve: namespace of the model-serving discovery ConfigMap (default: the serving namespace)"`
+	DiscoveryName       string `json:"discoveryName,omitempty" doc:"kserve: name of the discovery ConfigMap (default agent-platform-model-serving)"`
+	GPUPoolTaint        string `json:"gpuPoolTaint,omitempty" doc:"kserve: the GPU pool's taint, key[=value][:effect] (nvidia.com/gpu:NoSchedule); replaces the discovery ConfigMap's gpuPool.taint"`
+	GPUPoolNodeSelector string `json:"gpuPoolNodeSelector,omitempty" doc:"kserve: the GPU pool's node labels, key=value[,key=value] (giantswarm.io/machine-pool=<cluster>-<pool>); replaces the discovery's gpuPool.nodeSelector"`
+	DryRun              bool   `json:"dryRun,omitempty" doc:"Render the document and the ConfigMap without writing (default false)"`
+	Mode                string `json:"mode,omitempty" enum:"apply,commit" doc:"apply (default): write the ConfigMap as you. commit is not available yet"`
 }
 
-// current is in as add_serving_backend takes it.
-func (in legacyAddBackendInput) current() (AddBackendInput, error) {
+func (in legacyAddBackendInput) servingBackend() (AddBackendInput, error) {
 	out := AddBackendInput{Kind: in.Kind, Name: in.Name, DryRun: in.DryRun, Mode: in.Mode}
 	if in.Endpoint != "" || in.AgentEndpoint != "" {
 		out.Host = &HostBackendInput{Endpoint: in.Endpoint, AgentEndpoint: in.AgentEndpoint}
@@ -126,30 +128,33 @@ func (o *operations) registerLegacyTools(s *mcpserver.MCPServer) {
 		tool.Description = deprecationNotice(deprecatedTools[name])
 		return tool
 	}
-	addTool(s, legacy("pull_model"), func(ctx context.Context, in legacyPullInput) (*PullModelOutput, error) {
-		if in.Wire != nil && in.CreateModel == nil {
-			in.CreateModel = in.Wire
-		}
-		return o.pullModel(ctx, in.PullModelInput)
-	})
-	addTool(s, legacy("delete_model"), func(ctx context.Context, in legacyDeleteInput) (*DeleteModelOutput, error) {
-		return o.deleteModel(ctx, DeleteModelInput{Model: in.Model, Backend: in.Backend, DeleteModels: in.Unwire, DryRun: in.DryRun, Mode: in.Mode})
-	})
-	addTool(s, legacy("stop_download"), func(ctx context.Context, in legacyStopDownloadInput) (*StopDownloadOutput, error) {
-		if in.DownloadID == "" {
-			in.DownloadID = in.UID
-		}
-		return o.stopDownload(ctx, in.StopDownloadInput)
-	})
-	addTool(s, legacy("add_backend"), func(ctx context.Context, in legacyAddBackendInput) (*AddBackendOutput, error) {
-		current, err := in.current()
-		if err != nil {
-			return nil, err
-		}
-		source := strings.TrimSpace(in.Source)
-		if source == "" {
-			source = backend.SourcePerson
-		}
-		return o.registerBackend(ctx, current, source)
-	})
+	addTool(s, legacy("list_models"), o.listModels)
+	addTool(s, legacy("pull_model"), o.legacyPullModel)
+	addTool(s, legacy("delete_model"), o.legacyDeleteModel)
+	addTool(s, legacy("stop_download"), o.legacyStopDownload)
+	addTool(s, legacy("add_backend"), o.legacyAddBackend)
+}
+
+func (o *operations) legacyPullModel(ctx context.Context, in legacyPullInput) (*PullModelOutput, error) {
+	return o.pullModel(ctx, PullModelInput{Model: in.Model, Backend: in.Backend, CreateModel: in.Wire, Preset: in.Preset, Node: in.Node, DryRun: in.DryRun, Mode: in.Mode})
+}
+
+func (o *operations) legacyDeleteModel(ctx context.Context, in legacyDeleteInput) (*DeleteModelOutput, error) {
+	return o.deleteModel(ctx, DeleteModelInput{Model: in.Model, Backend: in.Backend, DeleteModels: in.Unwire, DryRun: in.DryRun, Mode: in.Mode})
+}
+
+func (o *operations) legacyStopDownload(ctx context.Context, in legacyStopDownloadInput) (*StopDownloadOutput, error) {
+	return o.stopDownload(ctx, StopDownloadInput{Model: in.Model, Backend: in.Backend, Preset: in.Preset, Node: in.Node, DownloadID: in.UID, DryRun: in.DryRun})
+}
+
+func (o *operations) legacyAddBackend(ctx context.Context, in legacyAddBackendInput) (*AddBackendOutput, error) {
+	servingBackend, err := in.servingBackend()
+	if err != nil {
+		return nil, err
+	}
+	source := strings.TrimSpace(in.Source)
+	if source == "" {
+		source = backend.SourcePerson
+	}
+	return o.registerBackend(ctx, servingBackend, source)
 }

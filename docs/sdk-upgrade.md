@@ -69,9 +69,16 @@ keys. A rejected credential needs fresh sign-in. If a configuration migration
 fails, restore the previous values through GitOps and retry with the same
 caller RBAC; keep OAuth and downstream authentication enabled.
 
-The platform's forwarded OpenID Provider ID token is an authentication token,
-not an OAuth access token for this MCP resource. The chart explicitly sets
-`oauth.resourceServer.requireResourceAccessTokens: false` to accept it.
+The chart defaults to resource-bound access tokens and inherits an empty
+trusted issuer list. Before upgrading a deployment where muster forwards the
+person's ID token, set `oauth.resourceServer.requireResourceAccessTokens: false`
+and configure `oauth.resourceServer.trustedIssuers` in the deployment values.
+List the OpenID Provider explicitly with `openIDProvider: true`, its issuer and
+JWKS URLs, and the forwarding client's audience (typically `muster` for Dex).
+Include the issuer's CA and private JWKS hostname allowance where needed. Keep
+the Kubernetes cross-client audience configured separately in the MCPServer's
+`requiredAudiences`.
+See the [helm-mcp-lib Dex example](https://github.com/giantswarm/helm-mcp-lib/blob/v0.10.0/docs/oauth.md#authorization-policy).
 Forwarding it to the Kubernetes API is token passthrough, prohibited by the
 [MCP authorization specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization#token-handling).
 Full compliance requires resource-specific access tokens and separate backend
@@ -122,8 +129,8 @@ credentials:
 - The caller needs `delete` on `batch/jobs` in the serving namespace. The
   cluster refuses everyone else with 403.
 - The delete carries the Job's UID as a precondition, so a Job recreated under
-  the same name is never stopped by mistake. `uid` narrows it to the object a
-  task reported.
+  the same name is never stopped by mistake. Pass the Job's `object.uid` as
+  `downloadId` to `stop_model_download` or as `uid` to REST or `stop_download`.
 - `dryRun` asks the cluster to admit the delete without performing it.
 - Every task observing the Job fails with `download stopped`. Partial files
   stay in the cache for the next `download_model`.

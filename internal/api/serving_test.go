@@ -410,7 +410,7 @@ func TestServingReadsAreUnsupportedOnOllama(t *testing.T) {
 func TestServingPullRefusesWireAndUnfit(t *testing.T) {
 	f := newServingFixture(t)
 	// wire=true makes no sense on a serve-lifecycle backend.
-	status, body := f.do(t, http.MethodPost, Prefix+"/models/pull", map[string]any{"model": "org/new", "createModel": true})
+	status, body := f.do(t, http.MethodPost, Prefix+"/models/pull", map[string]any{"model": "org/new", "wire": true})
 	assert.Equal(t, http.StatusBadRequest, status)
 	assert.Contains(t, body["detail"], "wired when loaded")
 

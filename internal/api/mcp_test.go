@@ -81,7 +81,7 @@ func TestMCPToolsMirrorREST(t *testing.T) {
 	for _, want := range ToolNames() {
 		assert.True(t, names[want], "tool %s missing", want)
 	}
-	assert.Len(t, listed.Result.Tools, len(ToolNames())+len(deprecatedTools))
+	assert.Len(t, listed.Result.Tools, len(ToolNames()))
 
 	text, isErr := callTool(t, srv, ToolGetServingBackend, nil)
 	require.False(t, isErr, text)

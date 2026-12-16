@@ -105,9 +105,9 @@ func TestZeroBackends(t *testing.T) {
 	text, isErr := callTool(t, f.srv, ToolCheckModelFit, map[string]any{"preset": "qwen3"})
 	assert.True(t, isErr)
 	assert.Contains(t, text, "no_backend: no backend registered on model-manager mm-test 1.2.3: 0 valid backend documents in namespace "+testNamespace)
-	assert.Contains(t, text, "add_serving_backend kind=kserve servingNamespace=<namespace>")
+	assert.Contains(t, text, "add_serving_backend kind=kserve kserve.servingNamespace=<namespace>")
 	assert.Contains(t, text, "cluster-manager registers model-backend-kserve-<cluster> with the first GPU node pool it creates on a cluster")
-	assert.Contains(t, text, "add_serving_backend kind=ollama|lmstudio|lemonade endpoint=<url>")
+	assert.Contains(t, text, "add_serving_backend kind=ollama|lmstudio|lemonade host.endpoint=<url>")
 	text, isErr = callTool(t, f.srv, ToolDownloadModel, map[string]any{"model": "x"})
 	assert.True(t, isErr)
 	assert.Contains(t, text, "no backend registered")
@@ -195,7 +195,7 @@ func TestZeroBackendsCheckFitAnswersThePresetCatalog(t *testing.T) {
 	assert.Equal(t, "8.9", res.ComputeCapabilityRequired)
 	assert.Equal(t, int64(2), res.DevicesPerPod)
 	assert.True(t, strings.HasPrefix(res.Reason, "no_backend: no backend registered on model-manager mm-test 1.2.3: 0 valid backend documents in namespace "+testNamespace), res.Reason)
-	assert.Contains(t, res.Reason, "add_serving_backend kind=kserve servingNamespace=<namespace>")
+	assert.Contains(t, res.Reason, "add_serving_backend kind=kserve kserve.servingNamespace=<namespace>")
 	assert.True(t, strings.HasSuffix(res.Reason, " — the fit of preset qwen3 is unverified until a backend is registered: it declares 2 GPUs"), res.Reason)
 
 	// The same answer when the caller names kserve; another backend's name

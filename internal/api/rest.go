@@ -1,7 +1,6 @@
 // Package api exposes the service twice from one process: REST/JSON under
 // /api/v1 for the portal backend, and MCP tools for muster. Both map onto the
-// same operations, with one input and one output type each, so behavior and
-// schemas cannot drift between them.
+// same operations. REST keeps the published v1 request schemas.
 package api
 
 import (
@@ -50,6 +49,18 @@ func (h *REST) Register(mux *http.ServeMux) {
 // whose document api/openapi.yaml is.
 func (h *REST) mount(mux *http.ServeMux) huma.API {
 	config := openapi.Config("model-manager API", "1.0.0")
+	config.Components.Schemas = huma.NewMapRegistry("#/components/schemas/", func(t reflect.Type, hint string) string {
+		switch t {
+		case reflect.TypeFor[legacyAddBackendInput]():
+			return "AddBackendInput"
+		case reflect.TypeFor[legacyPullInput]():
+			return "PullModelInput"
+		case reflect.TypeFor[legacyStopDownloadInput]():
+			return "StopDownloadInput"
+		default:
+			return huma.DefaultSchemaNamer(t, hint)
+		}
+	})
 	config.Info.Description = apiDescription
 	config.Components.SecuritySchemes = map[string]*huma.SecurityScheme{
 		bearerScheme: {
@@ -63,29 +74,29 @@ func (h *REST) mount(mux *http.ServeMux) huma.API {
 	documentProbes(api)
 
 	get(h, api, ToolGetInfo, "/info", h.ops.getInfo)
-	get(h, api, ToolGetServingBackend, "/backend", h.ops.getBackend)
-	get(h, api, ToolListServingBackends, "/backends", h.ops.listBackends)
-	get(h, api, ToolListDownloadedModels, "/models", h.ops.listModels)
-	get(h, api, ToolGetDownloadedModel, "/models/{name}", h.ops.getModel)
-	get(h, api, ToolListServedModels, "/loaded", h.ops.listLoadedModels)
+	get(h, api, "get_backend", "/backend", h.ops.getBackend)
+	get(h, api, "list_backends", "/backends", h.ops.listBackends)
+	get(h, api, "list_models", "/models", h.ops.listModels)
+	get(h, api, "get_model", "/models/{name}", h.ops.getModel)
+	get(h, api, "list_loaded_models", "/loaded", h.ops.listLoadedModels)
 	get(h, api, ToolListJobs, "/jobs", h.ops.listJobs)
 	get(h, api, ToolGetJob, "/jobs/{id}", h.ops.getJob)
 	// kserve capabilities (501 unsupported on other backends).
-	get(h, api, ToolListServingPresets, "/presets", h.ops.listPresets)
-	get(h, api, ToolSearchModelCatalog, "/search", h.ops.searchModels)
-	get(h, api, ToolListServingNodes, "/nodes", h.ops.listNodes)
-	post(h, api, ToolCheckModelFit, "/models/fit-check", h.ops.checkFit)
+	get(h, api, "list_presets", "/presets", h.ops.listPresets)
+	get(h, api, "search_models", "/search", h.ops.searchModels)
+	get(h, api, "list_nodes", "/nodes", h.ops.listNodes)
+	post(h, api, "check_fit", "/models/fit-check", h.ops.checkFit)
 
-	post(h, api, ToolDownloadModel, "/models/pull", h.ops.pullModel)
-	post(h, api, ToolServeModel, "/models/load", h.ops.loadModel)
-	post(h, api, ToolStopServingModel, "/models/unload", h.ops.unloadModel)
+	post(h, api, "pull_model", "/models/pull", h.ops.legacyPullModel)
+	post(h, api, "load_model", "/models/load", h.ops.loadModel)
+	post(h, api, "unload_model", "/models/unload", h.ops.unloadModel)
 	post(h, api, ToolWireModel, "/models/wire", h.ops.wireModel)
 	post(h, api, ToolUnwireModel, "/models/unwire", h.ops.unwireModel)
-	post(h, api, ToolStopModelDownload, "/models/stop-download", h.ops.stopDownload)
-	del(h, api, ToolDeleteDownloadedModel, "/models/{name}", h.ops.deleteModel)
+	post(h, api, "stop_download", "/models/stop-download", h.ops.legacyStopDownload)
+	del(h, api, "delete_model", "/models/{name}", h.ops.legacyDeleteModel)
 	del(h, api, ToolCancelJob, "/jobs/{id}", h.ops.cancelJob)
-	post(h, api, ToolAddServingBackend, "/backends", h.ops.addBackend)
-	del(h, api, ToolRemoveServingBackend, "/backends/{name}", h.ops.removeBackend)
+	post(h, api, "add_backend", "/backends", h.ops.legacyAddBackend)
+	del(h, api, "remove_backend", "/backends/{name}", h.ops.removeBackend)
 	return api
 }
 
@@ -93,6 +104,16 @@ func (h *REST) mount(mux *http.ServeMux) huma.API {
 // describes them, and x-mcp-tool naming the tool.
 func operation(method, tool, path string) huma.Operation {
 	d := toolDocs[tool]
+	if replacement, ok := deprecatedTools[tool]; ok {
+		d = toolDocs[replacement]
+	}
+	if tool == "list_models" {
+		d.summary = "List downloaded models and the ModelConfigs of the installation or an organization."
+		d.details = "With organization, lists only ModelConfigs. Set public to select the organization's public namespace."
+	}
+	if tool == "add_backend" {
+		d.details = "Host backends take endpoint. KServe takes servingNamespace and defaults to the local cluster. A remote target takes cluster, apiServer and caBundle. An existing runtime backend document with the same name is replaced."
+	}
 	return huma.Operation{
 		OperationID: tool, Method: method, Path: Prefix + path,
 		Summary: d.summary, Description: d.details,

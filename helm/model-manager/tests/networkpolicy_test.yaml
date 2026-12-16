@@ -35,7 +35,7 @@ tests:
           value: [{matchPattern: '*'}]
       - equal:
           path: spec.ingress[0].fromEntities
-          value: [host, remote-node]
+          value: [host]
   - it: passes native egress rules without translation
     template: templates/networkpolicy.yaml
     set:

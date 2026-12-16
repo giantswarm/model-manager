@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
 	brandmcpgo "github.com/giantswarm/mcp-toolkit/brand/mcpgo"
@@ -46,13 +48,14 @@ const (
 
 // ToolNames lists every tool the MCP server registers.
 func ToolNames() []string {
-	return []string{
+	names := []string{
 		ToolGetInfo, ToolGetServingBackend, ToolListServingBackends, ToolListDownloadedModels, ToolGetDownloadedModel, ToolListServedModels,
 		ToolDownloadModel, ToolServeModel, ToolStopServingModel, ToolDeleteDownloadedModel,
 		ToolWireModel, ToolUnwireModel, ToolListJobs, ToolGetJob, ToolCancelJob, ToolStopModelDownload,
 		ToolListServingPresets, ToolSearchModelCatalog, ToolCheckModelFit, ToolListServingNodes,
 		ToolAddServingBackend, ToolRemoveServingBackend,
 	}
+	return append(names, slices.Sorted(maps.Keys(deprecatedTools))...)
 }
 
 // readOnly annotates a tool that changes nothing; mcp-go defaults every tool
@@ -114,7 +117,7 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 	addTool(s, mcp.NewTool(ToolListDownloadedModels,
 		describe(ToolListDownloadedModels),
 		inventoryOperation(),
-	), o.listModels)
+	), o.listDownloadedModels)
 
 	addTool(s, mcp.NewTool(ToolGetDownloadedModel,
 		describe(ToolGetDownloadedModel),

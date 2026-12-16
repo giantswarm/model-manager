@@ -36,10 +36,7 @@ func TestChartApprovalMapNamesTheRegisteredTools(t *testing.T) {
 	for name := range values.Muster.MCPServer.Approval.Tools {
 		inChart = append(inChart, name)
 	}
-	registered := append([]string(nil), ToolNames()...)
-	for name := range deprecatedTools {
-		registered = append(registered, name)
-	}
+	registered := ToolNames()
 	sort.Strings(inChart)
 	sort.Strings(registered)
 

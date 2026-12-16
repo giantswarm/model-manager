@@ -42,7 +42,7 @@ func (c CommitTarget) mode() string {
 // registration does not yet.
 const (
 	noCommitPull     = "a download is no object of a GitOps repository; wire the model with wire_model mode commit"
-	noCommitDelete   = "the weights are no object of a GitOps repository; remove a committed ModelConfig with unwire_model mode commit, then delete with deleteModels=false"
+	noCommitDelete   = "the weights are no object of a GitOps repository; remove a committed ModelConfig with unwire_model mode commit, then delete the weights alone (MCP deleteModels=false, REST or legacy MCP unwire=false)"
 	noCommitBackends = "a pull request through the broker grant is not available yet; use mode apply"
 )
 

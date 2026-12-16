@@ -7,9 +7,7 @@ import (
 	mcpserver "github.com/mark3labs/mcp-go/server"
 )
 
-// deprecatedTools maps each deprecated tool name to the tool that replaced
-// it. A deprecated name answers as its replacement until model-manager 3.0
-// removes it; it has no REST operation of its own.
+// deprecatedTools maps deprecated MCP names to their replacements.
 var deprecatedTools = map[string]string{
 	"search_models":      ToolSearchModelCatalog,
 	"pull_model":         ToolDownloadModel,
@@ -29,8 +27,10 @@ var deprecatedTools = map[string]string{
 	"remove_backend":     ToolRemoveServingBackend,
 }
 
-// deprecationNotice is the description of a deprecated tool.
 func deprecationNotice(replacement string) string {
+	if replacement == ToolListDownloadedModels {
+		return "Deprecated for downloaded inventory: call list_downloaded_models instead. Use list_models for organization ModelConfigs."
+	}
 	return "Deprecated: call " + replacement + " instead; model-manager 3.0 removes this name."
 }
 

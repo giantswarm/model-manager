@@ -16,7 +16,7 @@ func TestDeprecatedToolsAnswerAsTheirReplacement(t *testing.T) {
 	tools := NewMCPServer(svc, buildinfo.Info{Version: "test"}).ListTools()
 	for name, replacement := range deprecatedTools {
 		t.Run(name, func(t *testing.T) {
-			require.NotContains(t, ToolNames(), name)
+			require.Contains(t, ToolNames(), name)
 			alias, current := tools[name], tools[replacement]
 			require.NotNil(t, alias)
 			require.NotNil(t, current)
@@ -26,12 +26,23 @@ func TestDeprecatedToolsAnswerAsTheirReplacement(t *testing.T) {
 	}
 }
 
+func TestDownloadedInventoryAndLegacyModelListingHaveDistinctSchemas(t *testing.T) {
+	svc := service.New(nil, jobs.NewManager(jobs.WithAnonymousAccess(true)), nil, nil, service.Config{}, nil)
+	tools := NewMCPServer(svc, buildinfo.Info{}).ListTools()
+	legacy := tools["list_models"].Tool
+	downloaded := tools[ToolListDownloadedModels].Tool
+	require.Contains(t, string(legacy.RawInputSchema), `"organization"`)
+	require.Contains(t, string(legacy.RawOutputSchema), `"modelConfigs"`)
+	require.NotContains(t, string(downloaded.RawInputSchema), `"organization"`)
+	require.NotContains(t, string(downloaded.RawOutputSchema), `"modelConfigs"`)
+}
+
 func TestLegacyAddBackendTakesTheFlatArguments(t *testing.T) {
 	current, err := legacyAddBackendInput{
 		Kind: "kserve", Name: "kserve-wc1", Cluster: "wc1", Organization: "acme", APIServer: "https://wc1", CABundle: "PEM",
 		ServingNamespace: "model-serving", DiscoveryName: "d", CredentialsSecret: "hf", CredentialsKey: "token",
 		GPUPoolTaint: "nvidia.com/gpu:NoSchedule", GPUPoolNodeSelector: "pool=gpu",
-	}.current()
+	}.servingBackend()
 	require.NoError(t, err)
 	require.Equal(t, AddBackendInput{Kind: "kserve", Name: "kserve-wc1", KServe: &KServeInput{
 		Cluster: "wc1", ClusterOrganization: "acme", APIServer: "https://wc1", CABundle: "PEM", ServingNamespace: "model-serving",
@@ -40,7 +51,7 @@ func TestLegacyAddBackendTakesTheFlatArguments(t *testing.T) {
 		HuggingFaceToken: &SecretKeyInput{Secret: "hf", Key: "token"},
 	}}, current)
 
-	current, err = legacyAddBackendInput{Kind: "ollama", Endpoint: "http://x", AgentEndpoint: "http://y"}.current()
+	current, err = legacyAddBackendInput{Kind: "ollama", Endpoint: "http://x", AgentEndpoint: "http://y"}.servingBackend()
 	require.NoError(t, err)
 	require.Equal(t, AddBackendInput{Kind: "ollama", Host: &HostBackendInput{Endpoint: "http://x", AgentEndpoint: "http://y"}}, current)
 }

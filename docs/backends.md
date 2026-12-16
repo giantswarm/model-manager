@@ -430,12 +430,18 @@ ServiceAccount otherwise) and take `dryRun` and `mode`. `mode: apply` writes the
 and is the only accepted value; `mode: commit` — a pull request through the broker grant — is not
 available yet and is refused with that message.
 
-**`add_serving_backend`** — `kind` (required), `name` (default the kind; `kserve-<cluster>` for a further
-kserve backend), `source` (default `person`), `endpoint`, `agentEndpoint`,
-`credentialsSecret`, `credentialsKey`, and for kserve `cluster`, `organization`, `apiServer`,
-`caBundle`, `servingNamespace`, `discoveryNamespace`, `discoveryName`, `gpuPoolTaint`
-(`key[=value][:effect]`, kubectl's taint notation) and `gpuPoolNodeSelector`
-(`key=value[,key=value]`). With `dryRun: true` it
+**`add_serving_backend`** takes `kind` and an optional `name` (the kind by default, or
+`kserve-<cluster>` for another KServe backend). Ollama, LM Studio and Lemonade use
+`host.endpoint` and optional `host.agentEndpoint`. KServe uses `kserve.servingNamespace`
+and optional target settings under `kserve`: `cluster`, `clusterOrganization`, `apiServer`
+and `caBundle`. `clusterOrganization` identifies the Giant Swarm organization of the
+target cluster. Configure discovery with `kserve.discovery`, GPU placement with
+`kserve.gpuPool`, and a Hugging Face Secret reference with `kserve.huggingFaceToken`.
+This tool records `source: person` in the document. The `add_backend` alias and REST
+`POST /api/v1/backends` accept the flat inputs documented in
+[the REST contract](../api/openapi.yaml).
+
+With `dryRun: true` it
 answers the rendered document and the ConfigMap's namespace, name and labels without writing.
 Applied, it creates or replaces the name's ConfigMap (`created: true|false`), waits for the watch
 to deliver it (`registered: true`) and returns the backend as `list_serving_backends` reports it. A name
@@ -474,9 +480,9 @@ every backend-scoped tool (`check_model_fit`, `serve_model`,
 ```
 no_backend: no backend registered on model-manager <instance> <version>: 0 valid backend documents
 in namespace <namespace> (ConfigMaps labelled agent-platform.giantswarm.io/model-backend=true);
-register one with add_serving_backend kind=kserve servingNamespace=<namespace> (cluster-manager registers
+register one with add_serving_backend kind=kserve kserve.servingNamespace=<namespace> (cluster-manager registers
 model-backend-kserve-<cluster> with the first GPU node pool it creates on a cluster, one per serving
-cluster) or add_serving_backend kind=ollama|lmstudio|lemonade endpoint=<url>, or configure --backends
+cluster) or add_serving_backend kind=ollama|lmstudio|lemonade host.endpoint=<url>, or configure --backends
 ```
 
 With runtime registration off (`--namespace` empty) the answer says so and names `--backends` as

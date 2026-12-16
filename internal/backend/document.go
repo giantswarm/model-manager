@@ -86,9 +86,9 @@ func (e *NoBackendError) Error() string {
 	if e.Invalid > 0 {
 		fmt.Fprintf(&b, ", %d invalid (list_serving_backends names the problem)", e.Invalid)
 	}
-	b.WriteString("; register one with add_serving_backend kind=kserve servingNamespace=<namespace> " +
+	b.WriteString("; register one with add_serving_backend kind=kserve kserve.servingNamespace=<namespace> " +
 		"(cluster-manager registers " + DocumentName(kserveClusterName) + " with the first GPU node pool it creates on a cluster, one per serving cluster) " +
-		"or add_serving_backend kind=ollama|lmstudio|lemonade endpoint=<url>, or configure --backends")
+		"or add_serving_backend kind=ollama|lmstudio|lemonade host.endpoint=<url>, or configure --backends")
 	return b.String()
 }
 

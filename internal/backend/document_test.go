@@ -129,8 +129,8 @@ func TestNoBackendError(t *testing.T) {
 			want: []string{
 				"no backend registered on model-manager model-manager-model-manager 0.80.0: ",
 				"0 valid backend documents in namespace model-manager (ConfigMaps labelled agent-platform.giantswarm.io/model-backend=true); ",
-				"register one with add_serving_backend kind=kserve servingNamespace=<namespace> (cluster-manager registers model-backend-kserve-<cluster> with the first GPU node pool it creates on a cluster, one per serving cluster) ",
-				"or add_serving_backend kind=ollama|lmstudio|lemonade endpoint=<url>, or configure --backends",
+				"register one with add_serving_backend kind=kserve kserve.servingNamespace=<namespace> (cluster-manager registers model-backend-kserve-<cluster> with the first GPU node pool it creates on a cluster, one per serving cluster) ",
+				"or add_serving_backend kind=ollama|lmstudio|lemonade host.endpoint=<url>, or configure --backends",
 			},
 			not: []string{"invalid"},
 		},

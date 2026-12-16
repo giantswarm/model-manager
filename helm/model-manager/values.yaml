@@ -127,10 +127,6 @@ kagent:
 # requests use the caller's credentials; the ServiceAccount watches backend configuration.
 oauth:  # @schema hidden: true
   enabled: false
-  resourceServer:
-    # Platform callers present OpenID Provider ID tokens rather than
-    # resource-specific OAuth access tokens.
-    requireResourceAccessTokens: false
 
 github:
   # -- Offer commit mode (`mode: commit` on `wire_model` and `unwire_model`:

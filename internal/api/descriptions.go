@@ -118,7 +118,7 @@ var toolDocs = map[string]toolDoc{
 		summary: "Register a serving backend at runtime by writing its backend document, a ConfigMap in model-manager's namespace, as you.",
 		details: "One backend per name (default: the kind); kserve takes one per serving cluster, named kserve-<cluster> beside the installation's own kserve. " +
 			"An existing document of the name is replaced; a name the chart configures is refused. " +
-			"Host backends (ollama, lmstudio, lemonade) take endpoint; kserve takes the target cluster (local, else apiServer and caBundle, never credentials) and servingNamespace. " +
+			"Host backends (ollama, lmstudio, lemonade) take host.endpoint. KServe takes kserve.servingNamespace and defaults to the local cluster. A remote target takes kserve.cluster, kserve.apiServer and kserve.caBundle. " +
 			"mode commit is not available yet.",
 	},
 	ToolRemoveServingBackend: {

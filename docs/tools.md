@@ -54,51 +54,51 @@ Deprecated: call add_serving_backend instead; model-manager 3.0 removes this nam
   "additionalProperties": false,
   "properties": {
     "agentEndpoint": {
-      "description": "Same as host.agentEndpoint",
+      "description": "Host backend base URL as reached by agent pods (default: endpoint)",
       "type": "string"
     },
     "apiServer": {
-      "description": "Same as kserve.apiServer",
+      "description": "kserve: the target apiserver URL (required unless cluster is local)",
       "type": "string"
     },
     "caBundle": {
-      "description": "Same as kserve.caBundle",
+      "description": "kserve: the target apiserver's CA bundle, PEM (required unless cluster is local)",
       "type": "string"
     },
     "cluster": {
-      "description": "Same as kserve.cluster",
+      "description": "kserve: target cluster name; local (default) is the cluster model-manager runs on",
       "type": "string"
     },
     "credentialsKey": {
-      "description": "Same as kserve.huggingFaceToken.key",
+      "description": "Key in that Secret (default token)",
       "type": "string"
     },
     "credentialsSecret": {
-      "description": "Same as kserve.huggingFaceToken.secret",
+      "description": "kserve: Secret in the serving namespace holding the Hugging Face token (optional)",
       "type": "string"
     },
     "discoveryName": {
-      "description": "Same as kserve.discovery.name",
+      "description": "kserve: name of the discovery ConfigMap (default agent-platform-model-serving)",
       "type": "string"
     },
     "discoveryNamespace": {
-      "description": "Same as kserve.discovery.namespace",
+      "description": "kserve: namespace of the model-serving discovery ConfigMap (default: the serving namespace)",
       "type": "string"
     },
     "dryRun": {
-      "description": "Render without writing",
+      "description": "Render the document and the ConfigMap without writing (default false)",
       "type": "boolean"
     },
     "endpoint": {
-      "description": "Same as add_serving_backend's host.endpoint",
+      "description": "Host backend base URL as reached by model-manager (ollama, lmstudio, lemonade)",
       "type": "string"
     },
     "gpuPoolNodeSelector": {
-      "description": "Same as kserve.gpuPool.nodeSelector, as key=value[,key=value]",
+      "description": "kserve: the GPU pool's node labels, key=value[,key=value] (giantswarm.io/machine-pool=<cluster>-<pool>); replaces the discovery's gpuPool.nodeSelector",
       "type": "string"
     },
     "gpuPoolTaint": {
-      "description": "Same as kserve.gpuPool.taint",
+      "description": "kserve: the GPU pool's taint, key[=value][:effect] (nvidia.com/gpu:NoSchedule); replaces the discovery ConfigMap's gpuPool.taint",
       "type": "string"
     },
     "kind": {
@@ -106,7 +106,7 @@ Deprecated: call add_serving_backend instead; model-manager 3.0 removes this nam
       "type": "string"
     },
     "mode": {
-      "description": "apply only",
+      "description": "apply (default): write the ConfigMap as you. commit is not available yet",
       "enum": [
         "apply",
         "commit"
@@ -114,15 +114,15 @@ Deprecated: call add_serving_backend instead; model-manager 3.0 removes this nam
       "type": "string"
     },
     "name": {
-      "description": "Backend name (default: the kind)",
+      "description": "Backend name (default: the kind); kserve also takes kserve-<cluster>, one backend per serving cluster",
       "type": "string"
     },
     "organization": {
-      "description": "Same as kserve.clusterOrganization",
+      "description": "kserve: target organization, naming Secret org-<organization>/<cluster>-kubeconfig (none: no commit target; Flux-labelled objects not unloaded live)",
       "type": "string"
     },
     "servingNamespace": {
-      "description": "Same as kserve.servingNamespace",
+      "description": "kserve: the serving namespace on the target (required)",
       "type": "string"
     },
     "source": {
@@ -142,7 +142,7 @@ Deprecated: call add_serving_backend instead; model-manager 3.0 removes this nam
 ```text
 Register a serving backend at runtime by writing its backend document, a ConfigMap in model-manager's namespace, as you.
 
-One backend per name (default: the kind); kserve takes one per serving cluster, named kserve-<cluster> beside the installation's own kserve. An existing document of the name is replaced; a name the chart configures is refused. Host backends (ollama, lmstudio, lemonade) take endpoint; kserve takes the target cluster (local, else apiServer and caBundle, never credentials) and servingNamespace. mode commit is not available yet.
+One backend per name (default: the kind); kserve takes one per serving cluster, named kserve-<cluster> beside the installation's own kserve. An existing document of the name is replaced; a name the chart configures is refused. Host backends (ollama, lmstudio, lemonade) take host.endpoint. KServe takes kserve.servingNamespace and defaults to the local cluster. A remote target takes kserve.cluster, kserve.apiServer and kserve.caBundle. mode commit is not available yet.
 ```
 
 ```json
@@ -460,15 +460,15 @@ Deprecated: call delete_downloaded_model instead; model-manager 3.0 removes this
   "additionalProperties": false,
   "properties": {
     "backend": {
-      "description": "Backend holding the model, as list_serving_backends names it; optional with one backend",
+      "description": "Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend",
       "type": "string"
     },
     "dryRun": {
-      "description": "Write nothing; return the plan",
+      "description": "Write nothing; return the plan: whether the model is loaded and the ModelConfig the delete would unwire, or the backend's refusal",
       "type": "boolean"
     },
     "mode": {
-      "description": "apply only",
+      "description": "apply only: mode commit answers unsupported, naming what to do instead",
       "enum": [
         "apply",
         "commit"
@@ -480,7 +480,8 @@ Deprecated: call delete_downloaded_model instead; model-manager 3.0 removes this
       "type": "string"
     },
     "unwire": {
-      "description": "Same as delete_downloaded_model's deleteModels (default true)",
+      "default": true,
+      "description": "Also remove the ModelConfig (default true)",
       "type": "boolean"
     }
   },
@@ -751,7 +752,7 @@ Deprecated: call list_served_models instead; model-manager 3.0 removes this name
 ## `list_models`
 
 ```text
-Deprecated: call list_downloaded_models instead; model-manager 3.0 removes this name.
+Deprecated for downloaded inventory: call list_downloaded_models instead. Use list_models for organization ModelConfigs.
 ```
 
 ```json
@@ -761,6 +762,14 @@ Deprecated: call list_downloaded_models instead; model-manager 3.0 removes this 
     "backend": {
       "description": "Backend to list, as list_serving_backends names it; optional with one backend",
       "type": "string"
+    },
+    "organization": {
+      "description": "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's",
+      "type": "string"
+    },
+    "public": {
+      "description": "With organization: its public namespace, the models it shares with every person on the installation",
+      "type": "boolean"
     }
   },
   "type": "object"
@@ -975,12 +984,8 @@ Deprecated: call download_model instead; model-manager 3.0 removes this name.
   "additionalProperties": false,
   "properties": {
     "backend": {
-      "description": "Backend to pull on; default: the first configured, as list_serving_backends names it; optional with one backend",
+      "description": "Backend to pull on; default: the first configured, as list_backends names it; optional with one backend",
       "type": "string"
-    },
-    "createModel": {
-      "description": "Make the model callable by agents once downloaded (ollama, lemonade, lmstudio; default: the server's autoWire setting)",
-      "type": "boolean"
     },
     "dryRun": {
       "description": "Write nothing; return the plan: whether the model is there, on kserve the fit verdict and target node, and the ModelConfig it would wire",
@@ -1007,7 +1012,7 @@ Deprecated: call download_model instead; model-manager 3.0 removes this name.
       "type": "string"
     },
     "wire": {
-      "description": "Same as download_model's createModel",
+      "description": "Create a kagent ModelConfig when the pull completes (ollama, lemonade, lmstudio; default: the server's autoWire setting)",
       "type": "boolean"
     }
   },
@@ -1248,11 +1253,7 @@ Deprecated: call stop_model_download instead; model-manager 3.0 removes this nam
   "additionalProperties": false,
   "properties": {
     "backend": {
-      "description": "Backend running the download, as list_serving_backends names it; optional with one backend",
-      "type": "string"
-    },
-    "downloadId": {
-      "description": "Stop only this download, as get_job reports it (object.uid): never one started again under the same name",
+      "description": "Backend running the download, as list_backends names it; optional with one backend",
       "type": "string"
     },
     "dryRun": {
@@ -1260,7 +1261,7 @@ Deprecated: call stop_model_download instead; model-manager 3.0 removes this nam
       "type": "boolean"
     },
     "model": {
-      "description": "Repository (owner/name[:revision]) or preset name, as download_model took it",
+      "description": "Repository (owner/name[:revision]) or preset name, as pull_model took it",
       "type": "string"
     },
     "node": {
@@ -1272,7 +1273,7 @@ Deprecated: call stop_model_download instead; model-manager 3.0 removes this nam
       "type": "string"
     },
     "uid": {
-      "description": "Same as stop_model_download's downloadId",
+      "description": "Stop only the download Job with this uid (a job's object.uid)",
       "type": "string"
     }
   },

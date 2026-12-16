@@ -34,6 +34,7 @@ import (
 	"github.com/giantswarm/model-manager/internal/gitops"
 	"github.com/giantswarm/model-manager/internal/jobs"
 	"github.com/giantswarm/model-manager/internal/kube"
+	"github.com/giantswarm/model-manager/internal/organizations"
 	"github.com/giantswarm/model-manager/internal/registry"
 	"github.com/giantswarm/model-manager/internal/server"
 	"github.com/giantswarm/model-manager/internal/service"
@@ -376,6 +377,7 @@ func runServe(ctx context.Context, o *serveOptions) error {
 	var (
 		wirer      wiring.Wirer
 		wiringInfo *service.WiringInfo
+		orgs       *organizations.Service
 	)
 	switch {
 	case o.wiringDisabled:
@@ -412,6 +414,15 @@ func runServe(ctx context.Context, o *serveOptions) error {
 		}
 		wirer = k
 		wiringInfo = &service.WiringInfo{Namespace: k.Namespace(), APIVersion: k.APIVersion(), Instance: k.Instance()}
+		orgs, err = organizations.New(organizations.Config{
+			Own:                   clients.Clients,
+			Callers:               clients.For,
+			InstallationNamespace: k.Namespace(),
+			APIVersion:            k.APIVersion,
+		})
+		if err != nil {
+			return err
+		}
 		log.Info("agent wiring enabled", "namespace", k.Namespace(), "apiVersion", k.APIVersion(), "instance", k.Instance(), "autoWire", o.autoWire)
 	}
 
@@ -473,6 +484,9 @@ func runServe(ctx context.Context, o *serveOptions) error {
 		toolTimeout = -1
 	}
 	mcpOpts = append(mcpOpts, api.WithToolPolicy(toolpolicy.Options{Timeout: toolTimeout, MaxResultBytes: o.maxResponseBytes, Logger: log, User: validatedUser}))
+	if orgs != nil {
+		mcpOpts = append(mcpOpts, api.WithOrganizations(orgs))
+	}
 	switch {
 	case clients == nil:
 		// Already warned above.
