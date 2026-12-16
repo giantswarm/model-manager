@@ -79,6 +79,9 @@ func (in legacyAddBackendInput) servingBackend() (AddBackendInput, error) {
 		out.Host = &HostBackendInput{Endpoint: in.Endpoint, AgentEndpoint: in.AgentEndpoint}
 	}
 	if strings.TrimSpace(in.Kind) != string(backend.NameKServe) {
+		if strings.TrimSpace(in.CredentialsSecret) != "" {
+			return out, fmt.Errorf("%w: credentialsSecret is supported only for KServe backends", backend.ErrInvalid)
+		}
 		return out, nil
 	}
 	k := &KServeInput{
@@ -109,7 +112,7 @@ func parseSelector(selector string) (map[string]string, error) {
 		return nil, nil
 	}
 	out := map[string]string{}
-	for _, pair := range strings.Split(selector, ",") {
+	for pair := range strings.SplitSeq(selector, ",") {
 		key, value, ok := strings.Cut(strings.TrimSpace(pair), "=")
 		if !ok || key == "" {
 			return nil, fmt.Errorf("%w: gpuPoolNodeSelector: must be key=value[,key=value], got %q", backend.ErrInvalid, selector)

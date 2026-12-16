@@ -54,6 +54,9 @@ func TestLegacyAddBackendTakesTheFlatArguments(t *testing.T) {
 	current, err = legacyAddBackendInput{Kind: "ollama", Endpoint: "http://x", AgentEndpoint: "http://y"}.servingBackend()
 	require.NoError(t, err)
 	require.Equal(t, AddBackendInput{Kind: "ollama", Host: &HostBackendInput{Endpoint: "http://x", AgentEndpoint: "http://y"}}, current)
+
+	_, err = (legacyAddBackendInput{Kind: "ollama", Endpoint: "http://x", CredentialsSecret: "unsupported"}).servingBackend()
+	require.ErrorContains(t, err, "credentialsSecret is supported only for KServe backends")
 }
 
 func TestLegacyDeleteDefaultsUnwireToTrue(t *testing.T) {
