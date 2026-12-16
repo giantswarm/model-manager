@@ -5,9 +5,11 @@ import (
 	"fmt"
 
 	"github.com/giantswarm/mcp-toolkit/toolpolicy"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
 	"github.com/giantswarm/model-manager/internal/backend"
 	"github.com/giantswarm/model-manager/internal/buildinfo"
+	"github.com/giantswarm/model-manager/internal/idtoken"
 	"github.com/giantswarm/model-manager/internal/jobs"
 	"github.com/giantswarm/model-manager/internal/organizations"
 	"github.com/giantswarm/model-manager/internal/registry"
@@ -212,6 +214,9 @@ func (o *operations) listModels(ctx context.Context, in ListModelsInput) (*ListM
 	if o.orgs != nil {
 		list, err := o.placeModelConfigs(ctx, in.owner())
 		if err != nil {
+			if _, callerToken := idtoken.FromContext(ctx); callerToken && apierrors.IsUnauthorized(err) {
+				return nil, err
+			}
 			out.ModelConfigsReason = publicErrorMessage(err)
 			return out, nil
 		}

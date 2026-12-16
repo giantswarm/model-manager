@@ -36,7 +36,7 @@ var toolDocs = map[string]toolDoc{
 	},
 	ToolListServedModels: {
 		summary: "List the models loaded or serving now, with memory use and expiry; on kserve phase, steps, API interfaces and endpoint.",
-		details: "On kserve, a managed served model without a ModelConfig is wired as you (wiring.reason \"wired on read\"). " +
+		details: "If wiring.reason is \"model config missing\", call wire_model to restore the ModelConfig. " +
 			"A Ready kserve model carries runtime and interfaces, the APIs its server registered ([] with interfacesReason when unreadable); " +
 			"on the platform's LLM endpoint publicName is the model name clients send there. " +
 			"gitops names the Flux object applying a serving object from git: change it there. " + inventoryEffects,

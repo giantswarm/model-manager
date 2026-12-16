@@ -9,7 +9,10 @@ package kube
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"os"
+
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/dynamic"
@@ -52,6 +55,7 @@ func New(cfg Config) (*Factory, error) {
 
 func fromRESTConfig(restCfg *rest.Config) (*Factory, error) {
 	restCfg = rest.CopyConfig(restCfg)
+	restCfg.Wrap(func(transport http.RoundTripper) http.RoundTripper { return otelhttp.NewTransport(transport) })
 	if restCfg.QPS == 0 {
 		restCfg.QPS = 100
 	}

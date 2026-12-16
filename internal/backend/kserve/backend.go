@@ -25,6 +25,8 @@ import (
 	"sync"
 	"time"
 
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -178,9 +180,9 @@ func New(opts backend.KServeOptions) (*Backend, error) {
 	// The client's timeout is the ceiling of one exchange; the interactive
 	// lookups (fit check, search) are bounded by opts.HFTimeout on their
 	// context, so a hub that does not answer cannot outlive the caller.
-	b.hub = newHubClient(opts.HFEndpoint, &http.Client{Timeout: 30 * time.Second}, b.hubToken)
-	b.agentHTTP = &http.Client{Timeout: opts.InventoryTimeout}
-	b.serverHTTP = &http.Client{Timeout: serverReadTimeout}
+	b.hub = newHubClient(opts.HFEndpoint, nil, b.hubToken)
+	b.agentHTTP = &http.Client{Timeout: opts.InventoryTimeout, Transport: otelhttp.NewTransport(nil)}
+	b.serverHTTP = &http.Client{Timeout: serverReadTimeout, Transport: otelhttp.NewTransport(nil)}
 	b.targetREST = b.callerREST
 	b.scan = b.scanNode
 	if opts.InventoryMode == InventoryModeDaemonSet {

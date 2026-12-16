@@ -100,8 +100,7 @@ type ModelView struct {
 
 // LoadedView is a loaded / served model as the loaded list answers it: the
 // backend's entry plus, on a serve-lifecycle backend, its kagent ModelConfig
-// when one exists and — when this read wired a model that had none — what
-// the read did.
+// when one exists, or a wiring status when a managed model needs repair.
 type LoadedView struct {
 	backend.LoadedModel
 	ModelConfig *wiring.ModelConfigRef `json:"modelConfig,omitempty"`
@@ -125,9 +124,8 @@ const (
 	// WiredOnLoad: load created (or refreshed) the ModelConfig in the same
 	// call, before the model is ready.
 	WiredOnLoad = "wired on load"
-	// WiredOnRead: a read found a served model model-manager manages without
-	// a ModelConfig and wired it as the caller.
-	WiredOnRead = "wired on read"
+	// ModelConfigMissing: the managed serving object has no ModelConfig.
+	ModelConfigMissing = "model config missing"
 	// AlreadyWired: a ModelConfig someone else created already points at the
 	// served model; it is reported, never duplicated.
 	AlreadyWired = "already wired"
@@ -666,9 +664,7 @@ func (s *Service) GetModel(ctx context.Context, name, ref string) (*ModelView, e
 }
 
 // ListLoaded returns the loaded/running models of the named backend, or of
-// every backend that lists them. On a serve-lifecycle backend each entry
-// carries its ModelConfig, and a served model model-manager manages that has
-// none is wired by this read, as the caller (loadedViews).
+// every backend that lists them, together with their ModelConfigs.
 func (s *Service) ListLoaded(ctx context.Context, name string) ([]LoadedView, Errors, error) {
 	targets, err := s.targetsWith(name, func(c backend.Capabilities) bool { return c.LoadedModels }, "listing loaded models")
 	if err != nil {
@@ -683,15 +679,6 @@ func (s *Service) ListLoaded(ctx context.Context, name string) ([]LoadedView, Er
 	})
 }
 
-// loadedViews joins b's loaded models with their ModelConfigs and, on a
-// serve-lifecycle backend with auto-wiring, wires — as the caller — every
-// served model model-manager manages (its managed-by label) that has none.
-// In caller-only mode no reconciler runs, and the load job that wired at
-// readiness died with every model-manager restart during a cold start,
-// leaving a served model no agent could use (giantswarm/model-manager#115);
-// the caller's reads are what runs with a caller, so they mend it and say
-// so. Objects someone else manages are theirs to wire; an object on its way
-// out is not re-wired behind the unload that removed its ModelConfig.
 func (s *Service) loadedViews(ctx context.Context, b backend.Backend, loaded []backend.LoadedModel) []LoadedView {
 	out := make([]LoadedView, 0, len(loaded))
 	_, serves := serveLifecycle(b)
@@ -707,8 +694,7 @@ func (s *Service) loadedViews(ctx context.Context, b backend.Backend, loaded []b
 			if mc, ok := wired.lookup(l.Name, &l); ok {
 				v.ModelConfig = &mc
 			} else if s.cfg.AutoWire && l.ManagedBy == wiring.ManagedByValue && !terminating(l) {
-				v.Wiring = s.wire(ctx, b, servedRef(l.Name, l.Preset), WiredOnRead)
-				v.ModelConfig = v.Wiring.ModelConfig
+				v.Wiring = &WiringResult{Reason: ModelConfigMissing}
 			}
 		}
 		out = append(out, v)
@@ -898,7 +884,7 @@ func (s *Service) loadTarget(ctx context.Context, opts LoadOptions) (backend.Bac
 }
 
 // wire wires model on b as the caller and says what it did: Wired with the
-// ModelConfig and reason as the occasion (WiredOnLoad, WiredOnRead) — or
+// ModelConfig and reason as the occasion — or
 // AlreadyWired when a ModelConfig someone else created already points at
 // the served model, which is reported and left alone — else WiringFailed
 // with the error. Never silent: the answer carries the result, the log the
@@ -1159,7 +1145,14 @@ func (s *Service) Wire(ctx context.Context, name, ref string, opts backend.WireO
 	if err != nil {
 		return nil, err
 	}
-	return s.wireModel(ctx, b, m.Name, opts)
+	return s.wireModel(ctx, b, wireReference(m, ref), opts)
+}
+
+func wireReference(model *backend.Model, ref string) string {
+	if model.Preset != "" {
+		return strings.TrimSpace(ref)
+	}
+	return model.Name
 }
 
 // ObjectRef names a Kubernetes object.

@@ -819,7 +819,7 @@ Deprecated: call list_serving_presets instead; model-manager 3.0 removes this na
 ```text
 List the models loaded or serving now, with memory use and expiry; on kserve phase, steps, API interfaces and endpoint.
 
-On kserve, a managed served model without a ModelConfig is wired as you (wiring.reason "wired on read"). A Ready kserve model carries runtime and interfaces, the APIs its server registered ([] with interfacesReason when unreadable); on the platform's LLM endpoint publicName is the model name clients send there. gitops names the Flux object applying a serving object from git: change it there. KServe inventory may write Jobs and indexes.
+If wiring.reason is "model config missing", call wire_model to restore the ModelConfig. A Ready kserve model carries runtime and interfaces, the APIs its server registered ([] with interfacesReason when unreadable); on the platform's LLM endpoint publicName is the model name clients send there. gitops names the Flux object applying a serving object from git: change it there. KServe inventory may write Jobs and indexes.
 ```
 
 ```json
@@ -1527,7 +1527,7 @@ The backend decides how the ModelConfig authenticates (a kserve model on the mod
       "type": "string"
     },
     "model": {
-      "description": "Model reference",
+      "description": "Model reference or the KServe preset name of the serving endpoint",
       "type": "string"
     },
     "path": {

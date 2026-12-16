@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
 
 // Client is a minimal LM Studio HTTP client covering the management surface
@@ -68,7 +70,7 @@ const (
 // loadTimeout bounds POST /api/v1/models/load (0: 10 minutes).
 func NewClient(endpoint string, hc *http.Client, loadTimeout time.Duration) *Client {
 	if hc == nil {
-		hc = &http.Client{Timeout: 30 * time.Second}
+		hc = &http.Client{Timeout: 30 * time.Second, Transport: otelhttp.NewTransport(nil)}
 	}
 	if loadTimeout <= 0 {
 		loadTimeout = 10 * time.Minute

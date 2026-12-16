@@ -225,7 +225,8 @@ func TestGitHubExchange(t *testing.T) {
 			}
 			require.Equal(t, want.warned, strings.Contains(logs.String(), "GitHub token exchange refused"), logs.String())
 			if scenario == "client refused" {
-				require.Contains(t, logs.String(), `error=invalid_client errorDescription="client authentication failed"`)
+				require.Contains(t, logs.String(), "error=invalid_client")
+				require.NotContains(t, logs.String(), "client authentication failed")
 				require.Contains(t, err.Error(), "invalid_client")
 			}
 			require.NotContains(t, logs.String(), "fixture-secret")

@@ -185,16 +185,16 @@ muster:  # @schema hidden: true
     labels:
       agent-platform.giantswarm.io/tool-group: agent-platform
     # -- The connector's tool approval (the MCPServer's `spec.approval`). Every tool
-    # of this release is listed explicitly ("Allow all" preset: a platform management
-    # server), so the connector arrives reviewed. `rule` covers tools without their
+    # of this release is listed explicitly so the connector arrives reviewed.
+    # `rule` covers tools without their
     # own entry, new ones included. Values: Allow | Ask | Block (Block hides and
     # refuses). Override per tool in installation values; `null` renders none (`{}`
     # does not: Helm merges it into the default) and the connector runs every tool,
     # shown as not reviewed. On a governed platform muster asks an agent caller before
     # every tool not on its safe list, whatever these settings say; on a trusted
     # platform these settings apply.
-    # Muster's built-in floor asks agents in both modes for `add_backend` and, from
-    # giantswarm/muster#2160, `add_serving_backend`.
+    # The connector requires approval for backend registration under either
+    # tool name, including outside a governed connector.
     # Needs a muster whose MCPServer CRD carries `spec.approval`. Details:
     # https://github.com/giantswarm/agent-platform/blob/main/docs/tool-approval.md
     approval:
@@ -220,7 +220,7 @@ muster:  # @schema hidden: true
         get_job: Allow
         cancel_job: Allow
         stop_download: Allow
-        add_backend: Allow
+        add_backend: Ask
         remove_backend: Allow
         get_serving_backend: Allow
         list_serving_backends: Allow
@@ -236,7 +236,7 @@ muster:  # @schema hidden: true
         stop_serving_model: Allow
         delete_downloaded_model: Allow
         stop_model_download: Allow
-        add_serving_backend: Allow
+        add_serving_backend: Ask
         remove_serving_backend: Allow
 
 ciliumNetworkPolicy:  # @schema hidden: true

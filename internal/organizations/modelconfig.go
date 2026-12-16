@@ -190,9 +190,10 @@ func markedDefaults(items []unstructured.Unstructured) []string {
 	return out
 }
 
-// kubeError keeps a Forbidden or NotFound answer recognisable.
 func kubeError(err error, what string) error {
 	switch {
+	case apierrors.IsUnauthorized(err):
+		return fmt.Errorf("%s: %w", what, err)
 	case apierrors.IsForbidden(err):
 		return fmt.Errorf("%w: %s: %v", backend.ErrForbidden, what, err)
 	case apierrors.IsNotFound(err):

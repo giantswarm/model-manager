@@ -174,7 +174,7 @@ func (b *Backend) sizeModel(ctx context.Context, plan *fitPlan) (string, error) 
 		res.DownloadBytes = downloadTotal(files, b.opts.DownloadIgnorePatterns)
 		idx, err := b.hub.SafetensorsIndex(hctx, repo, plan.Revision, files)
 		if err != nil {
-			b.log.Warn("reading the safetensors index failed; summing the tree instead", "model", repo, "error", err)
+			b.log.WarnContext(ctx, "reading the safetensors index failed; summing the tree instead", "model", repo)
 		}
 		fromIndex, indexSource := weightsFromIndex(idx, files)
 		if indexSource == weightsSourceShards {
@@ -191,7 +191,7 @@ func (b *Backend) sizeModel(ctx context.Context, plan *fitPlan) (string, error) 
 	case p != nil:
 		// Gated without token, hub down or silent: the preset's numbers still
 		// allow a fit check — and the answer says so.
-		b.log.Warn("hub lookup failed; using the preset's requirements", "model", repo, "error", err)
+		b.log.WarnContext(ctx, "hub lookup failed; using the preset's requirements", "model", repo)
 		res.WeightsBytes, res.WeightsSource = p.weightsBytes(), weightsSourcePreset
 		res.Gated = errors.Is(err, backend.ErrInvalid)
 		note = "weights from the preset's requirements: " + describeHubFailure(err, hubBudget)
@@ -219,7 +219,7 @@ func (b *Backend) sizeModelImage(ctx context.Context, plan *fitPlan) (string, er
 	var note string
 	img, err := b.modelImage(ictx, p.Spec.Model.StorageURI)
 	if err != nil {
-		b.log.Warn("reading the model image failed", "model", plan.Repo, "image", p.Spec.Model.StorageURI, "error", err)
+		b.log.WarnContext(ctx, "reading the model image failed", "model", plan.Repo)
 		note = "the download size is unknown: " + describeRegistryFailure(err, budget)
 		res.Skip(backend.CheckDownloadSize, describeRegistryFailure(err, budget))
 	} else {

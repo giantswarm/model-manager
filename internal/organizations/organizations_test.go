@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 	authorizationv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -168,6 +169,20 @@ func TestListOrganization(t *testing.T) {
 	require.Nil(t, list.ModelConfigs[0].PromptCaching, "Gemini has no prompt caching setting")
 	require.True(t, *list.ModelConfigs[0].Permissions.UpdateModelConfig)
 	require.False(t, *list.ModelConfigs[0].Permissions.DeleteModelConfig)
+}
+
+func TestListOrganizationPreservesARefusedCallerToken(t *testing.T) {
+	service := service(t, everything, acmeOrganization())
+	place, err := service.Place(t.Context(), Owner{Organization: acme})
+	require.NoError(t, err)
+	caller := place.caller.Dynamic.(*dynamicfake.FakeDynamicClient)
+	caller.PrependReactor("list", "modelconfigs", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, apierrors.NewUnauthorized("credential expired")
+	})
+
+	_, err = service.ListModelConfigs(t.Context(), place)
+	require.True(t, apierrors.IsUnauthorized(err), "%v", err)
+	require.NotErrorIs(t, err, backend.ErrUnavailable)
 }
 
 func TestPlaceRefusals(t *testing.T) {

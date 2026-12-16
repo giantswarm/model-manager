@@ -2148,7 +2148,7 @@ components:
             - commit
           type: string
         model:
-          description: Model reference
+          description: Model reference or the KServe preset name of the serving endpoint
           type: string
         path:
           description: "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under <path>/model-manager/"
@@ -2481,7 +2481,7 @@ paths:
       x-mcp-tool: get_job
   /api/v1/loaded:
     get:
-      description: "On kserve, a managed served model without a ModelConfig is wired as you (wiring.reason \"wired on read\"). A Ready kserve model carries runtime and interfaces, the APIs its server registered ([] with interfacesReason when unreadable); on the platform's LLM endpoint publicName is the model name clients send there. gitops names the Flux object applying a serving object from git: change it there. KServe inventory may write Jobs and indexes."
+      description: "If wiring.reason is \"model config missing\", call wire_model to restore the ModelConfig. A Ready kserve model carries runtime and interfaces, the APIs its server registered ([] with interfacesReason when unreadable); on the platform's LLM endpoint publicName is the model name clients send there. gitops names the Flux object applying a serving object from git: change it there. KServe inventory may write Jobs and indexes."
       operationId: list_loaded_models
       parameters:
         - description: Backend to list, as list_serving_backends names it; optional with one backend

@@ -441,8 +441,17 @@ This tool records `source: person` in the document. The `add_backend` alias and 
 `POST /api/v1/backends` accept the flat inputs documented in
 [the REST contract](../api/openapi.yaml).
 
-With `dryRun: true` it
-answers the rendered document and the ConfigMap's namespace, name and labels without writing.
+The MCPServer chart sets both registration tools to `Ask`. Keep that setting when
+deploying to a Muster that supports connector approval. For the built-in
+agent approval floor, deploy a Muster release containing
+[muster #2160](https://github.com/giantswarm/muster/pull/2160) before enabling the
+alias. Confirm the connector appears in `governance.governedServers` and remove
+`add_serving_backend` from any custom safe list. A connector rule can be
+overridden by a granted agent exception. The floor takes precedence over that
+exception on governed connectors.
+
+With `dryRun: true`, the tool returns the rendered document and the ConfigMap's
+namespace, name and labels without writing.
 Applied, it creates or replaces the name's ConfigMap (`created: true|false`), waits for the watch
 to deliver it (`registered: true`) and returns the backend as `list_serving_backends` reports it. A name
 configured statically by the chart values is refused (`conflict`); a document failing the schema is

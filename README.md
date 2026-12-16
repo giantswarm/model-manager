@@ -68,7 +68,7 @@ Lemonade-backend ADR in the team's decision log.
 | Register / remove a backend at runtime (a backend document, [docs/backends.md](docs/backends.md); `dryRun`, `mode: apply`) | `POST /api/v1/backends {"kind","name?",…}`, `DELETE /api/v1/backends/{name}[?dryRun=]` | `add_serving_backend`, `remove_serving_backend` |
 | One backend (the named one, else the default) plus the names of all | `GET /api/v1/backend[?backend=]` | `get_serving_backend` |
 | Downloaded models (with loaded state + ModelConfig), of one or every backend | `GET /api/v1/models[?backend=]`, `GET /api/v1/models/{name}[?backend=]` | `list_downloaded_models`, `get_downloaded_model` |
-| Loaded / running models (kserve: each with its `modelConfig`; a served model model-manager manages that has none is wired by the read, `wiring: {wired, reason: "wired on read", modelConfig}`) | `GET /api/v1/loaded[?backend=]` | `list_served_models` |
+| Loaded / running models (kserve: each with its `modelConfig`; a managed model missing its ModelConfig reports `wiring.reason: "model config missing"`) | `GET /api/v1/loaded[?backend=]` | `list_served_models` |
 | Pull / import (returns a job; on `backend`, else the default backend) | `POST /api/v1/models/pull {"model","backend?","wire?","preset?","node?"}` | `download_model` |
 | Job progress | `GET /api/v1/jobs[?backend=]`, `GET /api/v1/jobs/{id}`, `DELETE /api/v1/jobs/{id}` | `list_jobs`, `get_job`, `cancel_job` |
 | Load / unload (the load answers the loaded model as `result`; kserve: it carries `fit`, `running` and `wiring` — the ModelConfig created in the same call, `apiKeyPassthrough` for a model routed on the models Gateway — before the model is ready; the unload deletes the serving object and unwires within the call — only a ModelConfig this model-manager created, any other is reported as `modelConfigLeft` — never waiting for a cache scan, and answers `inventory: {refreshing, reason?}` — the cache rescanned in the background, or why it cannot be) | `POST /api/v1/models/load {"model","backend?","keepAlive?","tracing?"}`, `POST /api/v1/models/unload {"model","backend?"}` | `serve_model`, `stop_serving_model` |
@@ -170,9 +170,9 @@ answer on; the answer's `wiring` names the ModelConfig — and unwired on unload
 never after a pull, since a cached model has no endpoint. A `load` job follows
 the model to readiness and refreshes the ModelConfig from the address KServe
 published; the job lives in the process, so a restart loses only its progress
-entry. A served model model-manager manages that has no ModelConfig is wired
-by the caller's next `list_served_models` / `GET /api/v1/loaded`, whose entry
-says so (`wiring.reason: "wired on read"`).
+entry. A managed serving object missing its ModelConfig reports
+`wiring.reason: "model config missing"` in the serving inventory. Run
+`wire_model` or `POST /api/v1/models/wire` to restore it as the caller.
 
 Capability flags: `pull`, `pullProgress`, `delete`, `load`, `unload`,
 `loadedModels`, `wire` (Kubernetes access present), `presets`, `fitCheck`,
@@ -793,9 +793,8 @@ scheduling by the registered backend document (`docs/backends.md`).
   the object's `spec.model.name`, which the well-known template passes to
   vLLM) — the same rule the portal's serve flow applies; the
   `load` answer's `wiring` names it, the `load` job refreshes it from the
-  address KServe publishes once the model is ready, and a served model
-  model-manager manages that has none is wired by the caller's next
-  `list_served_models` (`wiring.reason: "wired on read"`). The address is the
+  address KServe publishes once the model is ready, and `wire_model` restores a missing
+  ModelConfig explicitly. The address is the
   one KServe published or, until then, the one the object is expected on: the
   discovery document's models Gateway (`spec.gateway.endpoint` +
   `/<namespace>/<name>`), the in-cluster workload Service otherwise. The API key follows the address: a model **routed on the models

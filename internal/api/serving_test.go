@@ -614,11 +614,7 @@ func TestServingLoadWiresARoutedModelWithPassthroughBeforeReady(t *testing.T) {
 	assert.Equal(t, "https://models.example.com/model-serving/org-tiny/v1", mc["endpoint"])
 }
 
-// A served model model-manager manages that has no ModelConfig — a load that
-// ran before this rule, or a wiring that failed — is wired by the next read
-// of the loaded list, as the caller, and the entry says so. Objects someone
-// else manages are theirs to wire.
-func TestServingReadWiresAManagedServedModelWithoutModelConfig(t *testing.T) {
+func TestServingInventoryLeavesWiringToTheCaller(t *testing.T) {
 	f := newServingFixture(t)
 	f.backend.models["org/theirs"] = backend.Model{Name: "org/theirs", SizeBytes: 10, Preset: "tiny"}
 	f.backend.fakeBackend.mu.Lock()
@@ -640,22 +636,21 @@ func TestServingReadWiresAManagedServedModelWithoutModelConfig(t *testing.T) {
 	ours := byName["org/tiny"]
 	require.NotNil(t, ours, body)
 	wiringOut := ours["wiring"].(map[string]any)
-	assert.Equal(t, true, wiringOut["wired"])
-	assert.Equal(t, service.WiredOnRead, wiringOut["reason"])
-	assert.Equal(t, "org-tiny", wiringOut["modelConfig"].(map[string]any)["name"])
-	assert.Equal(t, "org-tiny", ours["modelConfig"].(map[string]any)["name"])
-	ref, ok := f.wirer.get(backend.NameKServe, "org/tiny")
-	require.True(t, ok)
-	assert.True(t, ref.Managed)
+	assert.Equal(t, false, wiringOut["wired"])
+	assert.Equal(t, service.ModelConfigMissing, wiringOut["reason"])
+	assert.Nil(t, ours["modelConfig"])
+	require.Zero(t, f.wirer.count())
 
 	theirs := byName["org/theirs"]
 	require.NotNil(t, theirs, body)
 	assert.Nil(t, theirs["wiring"], "an object someone else manages is not wired by a read")
 	assert.Nil(t, theirs["modelConfig"])
-	_, ok = f.wirer.get(backend.NameKServe, "org/theirs")
+	_, ok := f.wirer.get(backend.NameKServe, "org/theirs")
 	assert.False(t, ok)
 
-	// The next read finds the ModelConfig and reports no wiring of its own.
+	status, body = f.do(t, http.MethodPost, Prefix+"/models/wire", map[string]any{"backend": "kserve", "model": "org/tiny"})
+	require.Equal(t, http.StatusOK, status, body)
+
 	status, body = f.do(t, http.MethodGet, Prefix+"/loaded", nil)
 	require.Equal(t, http.StatusOK, status)
 	for _, e := range body["loaded"].([]any) {
@@ -669,9 +664,7 @@ func TestServingReadWiresAManagedServedModelWithoutModelConfig(t *testing.T) {
 }
 
 // A model-manager restart between load and Ready drops the in-memory load
-// job. The model stays wired — the load wrote the ModelConfig — and a model
-// whose ModelConfig is missing all the same is wired by the caller's next
-// read, so an agent created on it answers once the model serves.
+// job. The load writes the ModelConfig before it starts waiting for Ready.
 func TestServingRestartDuringColdStartLeavesAWiredModel(t *testing.T) {
 	f := newServingFixture(t)
 	status, body := f.load(t, map[string]any{"model": "org/tiny"})
@@ -697,15 +690,17 @@ func TestServingRestartDuringColdStartLeavesAWiredModel(t *testing.T) {
 	assert.Equal(t, "org-tiny", entry["modelConfig"].(map[string]any)["name"], "wired although no job watches the model")
 	assert.Nil(t, entry["wiring"], "nothing to mend")
 
-	// A served model whose ModelConfig is missing all the same (wired by a
-	// job that died before this rule) is mended by the read.
+	// An explicit write can restore a missing ModelConfig after a restart.
 	require.NoError(t, f.wirer.Remove(context.Background(), backend.NameKServe, "org/tiny", wiring.CreatedHere))
 	status, body = after.do(t, http.MethodGet, Prefix+"/loaded", nil)
 	require.Equal(t, http.StatusOK, status, body)
 	entry = body["loaded"].([]any)[0].(map[string]any)
 	wiringOut := entry["wiring"].(map[string]any)
-	assert.Equal(t, true, wiringOut["wired"])
-	assert.Equal(t, service.WiredOnRead, wiringOut["reason"])
+	assert.Equal(t, false, wiringOut["wired"])
+	assert.Equal(t, service.ModelConfigMissing, wiringOut["reason"])
+	require.Zero(t, f.wirer.count())
+	status, body = after.do(t, http.MethodPost, Prefix+"/models/wire", map[string]any{"backend": "kserve", "model": "org/tiny"})
+	require.Equal(t, http.StatusOK, status, body)
 	_, ok = f.wirer.get(backend.NameKServe, "org/tiny")
 	assert.True(t, ok)
 

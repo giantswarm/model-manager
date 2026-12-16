@@ -15,6 +15,8 @@ import (
 	"syscall"
 	"time"
 
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
@@ -62,7 +64,7 @@ func registryTransport() http.RoundTripper {
 	t.DialContext = (&net.Dialer{Timeout: registryRequestTimeout, KeepAlive: 30 * time.Second}).DialContext
 	t.TLSHandshakeTimeout = registryRequestTimeout
 	t.ResponseHeaderTimeout = registryRequestTimeout
-	return t
+	return otelhttp.NewTransport(t)
 }
 
 // retryRegistry says which failed registry requests are retried: a timeout

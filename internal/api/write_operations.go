@@ -307,7 +307,7 @@ func (o *operations) deleteModel(ctx context.Context, in DeleteModelInput) (*Del
 
 // WireModelInput is wire_model's input.
 type WireModelInput struct {
-	Model             string `json:"model" doc:"Model reference"`
+	Model             string `json:"model" doc:"Model reference or the KServe preset name of the serving endpoint"`
 	Backend           string `json:"backend,omitempty" doc:"Backend holding the model; without it the model is resolved across backends, as list_serving_backends names it; optional with one backend"`
 	APIKeyPassthrough bool   `json:"apiKeyPassthrough,omitempty" doc:"Forward the Bearer token of the agent's request as the API key, for an endpoint that admits the person's token (the models Gateway); no Secret"`
 	APIKeySecret      string `json:"apiKeySecret,omitempty" doc:"Name of an existing Secret in the kagent namespace holding a static API key the endpoint checks; model-manager never creates or deletes it"`

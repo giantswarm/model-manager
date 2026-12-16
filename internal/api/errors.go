@@ -226,7 +226,7 @@ func init() {
 		}
 		p := humaProblem(ctx.Context(), status, message, errs)
 		if p.Status >= http.StatusInternalServerError {
-			slog.ErrorContext(ctx.Context(), "request failed", "status", p.Status, "code", p.Code, "error", message)
+			slog.ErrorContext(ctx.Context(), "request failed", "status", p.Status, "code", p.Code)
 		}
 		return p
 	}

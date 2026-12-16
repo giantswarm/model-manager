@@ -269,7 +269,7 @@ func errResult(ctx context.Context, err error) *mcp.CallToolResult {
 		return withStructured(mcp.NewToolResultError(detail.Code+": "+grant.Reason), structured)
 	}
 	if status >= http.StatusInternalServerError {
-		slog.ErrorContext(ctx, "tool call failed", "code", detail.Code, "error", err)
+		slog.ErrorContext(ctx, "tool call failed", "code", detail.Code)
 	}
 	message := withoutCode(detail.Message, detail.Code)
 	res := mcp.NewToolResultError(detail.Code + ": " + message)

@@ -242,7 +242,7 @@ func post[I, O any](h *REST, api huma.API, tool, path string, run func(context.C
 func (h *REST) problem(ctx context.Context, err error) *problem {
 	p := newProblem(ctx, err)
 	if p.Status >= http.StatusInternalServerError {
-		h.log.ErrorContext(ctx, "request failed", "status", p.Status, "code", p.Code, "error", err)
+		h.log.ErrorContext(ctx, "request failed", "status", p.Status, "code", p.Code)
 	}
 	return p
 }
