@@ -196,8 +196,8 @@ github.com/giantswarm/agent-platform-operator v0.9.6 h1:Y9SYFTivAj3LnFTDvZyEjiEh
 github.com/giantswarm/agent-platform-operator v0.9.6/go.mod h1:YtJX7L7SPghKaBHW716ZtSxzvqw63ZHWxmSA3Pp4AXs=
 github.com/giantswarm/gitops-commit v0.19.0 h1:suEhy1WYZNx02vOfQ4pXXLJE1MhUGkNi8dDyjfPOf7I=
 github.com/giantswarm/gitops-commit v0.19.0/go.mod h1:12FmS7cK96YZ+ObNFXmcHV1CZiHdyuSEeMpCzCelmuo=
-github.com/giantswarm/mcp-oauth v1.40.0 h1:6cTJzTBFRQKL1KPlmWo3rV3L6U4gNGwcH2Pk+T7m4Yo=
-github.com/giantswarm/mcp-oauth v1.40.0/go.mod h1:0y0hTq3IdXhgKOZv45aqwPsOAzOU703dpyZczcdlU+c=
+github.com/giantswarm/mcp-oauth v1.40.2 h1:8l4pbcZphykRfRBiFRx4VCBz11RNYSgkrb19KzXqAFA=
+github.com/giantswarm/mcp-oauth v1.40.2/go.mod h1:+exFkurj62U2bX3BEN7gg7L98vLv1ifTXbrcGnCIGxA=
 github.com/giantswarm/mcp-toolkit v0.21.1 h1:T4fEw6/sko7InSOSuWdzNq7HXDhtOcv28vbA9f2cAPY=
 github.com/giantswarm/mcp-toolkit v0.21.1/go.mod h1:CBc2lZfEPfpyW9fwJMIlKrPjmsbCM1/UT7d2wQcQuss=
 github.com/giantswarm/mcp-toolkit/k8s v0.3.0 h1:r+3Jv6yNlUnsx3103GiIDbOQooe2rLWVsjbPCyA2N/I=
@@ -600,8 +600,8 @@ golang.org/x/crypto v0.55.0/go.mod h1:uq0V9dE/fzQuJtbnL+2EhWOE63vo164FY8xqEnV9xi
 golang.org/x/crypto v0.57.0/go.mod h1:Fdz0i5U6CoizGwLda9DttjSk6qlZo25zYNtR+ycvuZA=
 golang.org/x/crypto v0.58.0/go.mod h1:Xh+kl5A+M0gMiWDytH2Hhr5Z7WbNCpv/eB/EFgfSk+w=
 golang.org/x/crypto v0.59.0/go.mod h1:veDyUwATGs3c+vN3VfTbzViMGXeTBk3WyhBOkn+F/4U=
-golang.org/x/crypto v0.61.0 h1:+NM0C+V6ik1W6g+IfnOCluS/oMe9xRcsUPWL5QRmLqU=
-golang.org/x/crypto v0.61.0/go.mod h1:TGXmdml0XUWQoOrnHpTCpkjJrNiVRC+uPNmK7V7E5Zs=
+golang.org/x/crypto v0.62.0 h1:fnfBGeDTM7ALeYoo88VbAksoKfWscObCOiUvImAbwZo=
+golang.org/x/crypto v0.62.0/go.mod h1:qywgRrkk8CUzHAezvsBJWGQjrBXHTAgebh8POubonFg=
 golang.org/x/exp v0.0.0-20190121172915-509febef88a4/go.mod h1:CJ0aWSM057203Lf6IL+f9T1iT9GByDxfZKAQTCR3kQA=
 golang.org/x/exp v0.0.0-20261113113407-e3970619a1a4 h1:lfvjMWyv5q5oJgIhGfBDf7Szvu8POtgSpMy2XbXlEFs=
 golang.org/x/exp v0.0.0-20261113113407-e3970619a1a4/go.mod h1:J3U+E8RzytcGvwz+uJuAP4zULJ2TkAQBnmPZMexpdXs=
