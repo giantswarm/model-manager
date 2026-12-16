@@ -206,8 +206,8 @@ github.com/giantswarm/mcp-toolkit/openapi v0.1.1 h1:LRo6HicKvywY7KBpwRfBR9hovKXp
 github.com/giantswarm/mcp-toolkit/openapi v0.1.1/go.mod h1:bws36C4tBje7/y0M3ugNmNlHQQqTHaP93bZLJOVU9uw=
 github.com/giantswarm/mcp-toolkit/telemetry v0.3.0 h1:tZ6RsIYc3VLMYb6SQrihjntsDhCsBCQOfchFohQ0pGU=
 github.com/giantswarm/mcp-toolkit/telemetry v0.3.0/go.mod h1:o87ukYtfz0FAFCkF0Kh6ffiPiTbcRsvBDO5oTaBa94k=
-github.com/giantswarm/organization-operator v1.6.5-0.20261210083011-27720310c6f7 h1:WudCA/Z523r+50ByYzOGCc8aiqmgZ2ncAopgMUOH08k=
-github.com/giantswarm/organization-operator v1.6.5-0.20261210083011-27720310c6f7/go.mod h1:kLr7uRGK+A+nXXYhrKdQFqjxyPXzHNUiIApySLktc8E=
+github.com/giantswarm/organization-operator v1.6.5-0.20261215121055-27a39c3e92b2 h1:FEErsZf8bHmN8C7wTAdPawfDXDp+ar1h0jcdijaLc/g=
+github.com/giantswarm/organization-operator v1.6.5-0.20261215121055-27a39c3e92b2/go.mod h1:hfAG2Qm+vMmTfoMX/o2TYI3/FJBp5sSY21IWr5cgq4M=
 github.com/go-chi/chi/v5 v5.5.0 h1:xdKQ1dJmVJsmgahrXSKhUx8NyVPzpwdlyrrQFpMPJgg=
 github.com/go-chi/chi/v5 v5.5.0/go.mod h1:d1IG7GtKPSjPyBP365PH8sAGVHk3qfB/IhjFNRH1wWM=
 github.com/go-jose/go-jose/v4 v4.1.9 h1:pKfeQkig1NmgK4hJrZYXLEYURXfoJB61Larw0uIW4gY=
