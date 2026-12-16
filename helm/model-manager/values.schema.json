@@ -2453,7 +2453,7 @@
                 },
                 "ingress": {
                     "type": "array",
-                    "description": "The ingress rules, each a CiliumNetworkPolicy ingress rule, written as given after the kubelet's probes (the host and remote-node entities on the port named http), which the library always admits. The default admits muster and agentgateway in the release namespace on the container port named http, and alloy-metrics in kube-system on the port named metrics. A list replaces the default. Cilium's CRD validates the rules when the policy is applied.",
+                    "description": "The ingress rules, each a CiliumNetworkPolicy ingress rule, written as given after the kubelet's probes (the host entity on the port named http), which the library always admits. The default admits muster and agentgateway in the release namespace on the container port named http, and alloy-metrics in kube-system on the port named metrics. A list replaces the default. Cilium's CRD validates the rules when the policy is applied.",
                     "items": {
                         "type": "object",
                         "additionalProperties": true
@@ -3176,13 +3176,23 @@
                     "properties": {
                         "rule": {
                             "type": "string",
-                            "description": "Rule is what a tool without its own entry in Tools gets, a tool the\nserver adds later included: Allow, Ask or Block (hidden and refused\nlike a tool's own Block). Unset, such a tool is Allow."
+                            "description": "Rule is what a tool without its own entry in Tools gets, a tool the\nserver adds later included: Allow, Ask or Block (hidden and refused\nlike a tool's own Block). Unset, such a tool is Allow.",
+                            "enum": [
+                                "Allow",
+                                "Ask",
+                                "Block"
+                            ]
                         },
                         "tools": {
                             "type": "object",
                             "description": "Tools maps a tool's own name, as the server lists it (without\nspec.toolPrefix, the family name or muster's x_ prefix), to Allow, Ask\nor Block. An entry wins over Rule.",
                             "additionalProperties": {
-                                "type": "string"
+                                "type": "string",
+                                "enum": [
+                                    "Allow",
+                                    "Ask",
+                                    "Block"
+                                ]
                             },
                             "maxProperties": 512
                         }
@@ -3740,6 +3750,66 @@
         "oauth.schema.json": {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "$defs": {
+                "certificateAuthority": {
+                    "type": "object",
+                    "description": "A CA bundle from a Secret or a ConfigMap the release owns, mounted as mcp-oauth's caFile.",
+                    "additionalProperties": false,
+                    "properties": {
+                        "configMapKeyRef": {
+                            "$ref": "#/$defs/oauth.schema.json/$defs/keyRef"
+                        },
+                        "secretKeyRef": {
+                            "$ref": "#/$defs/oauth.schema.json/$defs/keyRef"
+                        }
+                    },
+                    "maxProperties": 1,
+                    "minProperties": 1
+                },
+                "idPAuthorizationServer": {
+                    "type": "object",
+                    "description": "An IdP Authorization Server; mcp-oauth's IdP Authorization Server object, with certificateAuthority in place of caFile.",
+                    "required": [
+                        "issuer"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                        "allowPrivateIPJWKSHosts": {
+                            "type": "array",
+                            "description": "Hostnames whose JWKS endpoint may resolve to a private address.",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "allowedClaims": {
+                            "type": "object",
+                            "description": "Claim name to exact value or glob pattern an ID-JAG must match.",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        },
+                        "certificateAuthority": {
+                            "$ref": "#/$defs/oauth.schema.json/$defs/certificateAuthority",
+                            "description": "CA bundle for the issuer's metadata and JWKS endpoints."
+                        },
+                        "issuer": {
+                            "type": "string",
+                            "description": "https issuer identifier, no query or fragment."
+                        },
+                        "jwksURI": {
+                            "type": "string",
+                            "description": "https JWKS endpoint. Empty reads jwks_uri from the issuer's metadata."
+                        },
+                        "subjectClaim": {
+                            "type": "string",
+                            "description": "sub (the default) or email, accepted only when email_verified is true.",
+                            "enum": [
+                                "",
+                                "sub",
+                                "email"
+                            ]
+                        }
+                    }
+                },
                 "keyRef": {
                     "type": "object",
                     "description": "A key of a Secret or ConfigMap in the release namespace.",
@@ -3793,19 +3863,8 @@
                             "minItems": 1
                         },
                         "certificateAuthority": {
-                            "type": "object",
-                            "description": "CA bundle for the JWKS endpoint, from a Secret or a ConfigMap the release owns.",
-                            "additionalProperties": false,
-                            "properties": {
-                                "configMapKeyRef": {
-                                    "$ref": "#/$defs/oauth.schema.json/$defs/keyRef"
-                                },
-                                "secretKeyRef": {
-                                    "$ref": "#/$defs/oauth.schema.json/$defs/keyRef"
-                                }
-                            },
-                            "maxProperties": 1,
-                            "minProperties": 1
+                            "$ref": "#/$defs/oauth.schema.json/$defs/certificateAuthority",
+                            "description": "CA bundle for the JWKS endpoint, from a Secret or a ConfigMap the release owns."
                         },
                         "issuer": {
                             "type": "string",
@@ -3817,7 +3876,7 @@
                         },
                         "openIDProvider": {
                             "type": "boolean",
-                            "description": "True for the OpenID Provider people sign in with, whose bearers are their ID tokens."
+                            "description": "Accept this issuer's ID tokens as bearer tokens and expose them to the server as the person's ID token, for forwarding (mcp-oauth TrustedIssuer.OpenIDProvider). Needs requireResourceAccessTokens false and acceptedTypHeaders without at+jwt. MCP forbids both accepting a token not issued for the resource and passing it on; mcp-oauth 2.0 removes this."
                         },
                         "subjectClaim": {
                             "type": "string",
@@ -3841,6 +3900,15 @@
                     "description": "This server's own authorization server: people sign in through its OpenID Provider and MCP clients get tokens from this server.",
                     "additionalProperties": false,
                     "properties": {
+                        "accessTokenFormat": {
+                            "type": "string",
+                            "description": "Format of the access tokens this server issues (OAUTH_ACCESS_TOKEN_FORMAT): opaque, or jwt for RFC 9068 JWT access tokens, signed with a key derived from the encryption key. mcp-oauth requires jwt with idPAuthorizationServers.",
+                            "enum": [
+                                "opaque",
+                                "jwt"
+                            ],
+                            "default": "opaque"
+                        },
                         "clientIDMetadataDocuments": {
                             "type": "object",
                             "description": "Client ID Metadata Documents (MCP).",
@@ -3850,6 +3918,24 @@
                                     "type": "boolean",
                                     "description": "Accept URL client IDs (OAUTH_ENABLE_CLIENT_ID_METADATA_DOCUMENTS).",
                                     "default": true
+                                },
+                                "preRegistered": {
+                                    "type": "array",
+                                    "description": "Pre-registered Client Identifier URLs (OAUTH_PRE_REGISTERED_CLIENT_ID_METADATA_DOCUMENTS, draft-ietf-oauth-client-id-metadata-document section 9.2): each a Client ID Metadata Document that mcp-oauth uses as written and never fetches. Requires enabled.",
+                                    "items": {
+                                        "type": "object",
+                                        "required": [
+                                            "client_id"
+                                        ],
+                                        "additionalProperties": true,
+                                        "properties": {
+                                            "client_id": {
+                                                "type": "string",
+                                                "minLength": 1
+                                            }
+                                        }
+                                    },
+                                    "default": []
                                 }
                             }
                         },
@@ -3906,6 +3992,14 @@
                                     "default": false
                                 }
                             }
+                        },
+                        "idPAuthorizationServers": {
+                            "type": "array",
+                            "description": "IdP Authorization Servers whose ID-JAGs this server, as their Resource Authorization Server, exchanges for its access tokens (OAUTH_IDP_AUTHORIZATION_SERVERS, draft-ietf-oauth-identity-assertion-authz-grant section 4.4.1), set only by installation administrators. Requires accessTokenFormat jwt. Their bearer tokens are accepted only when the issuer is also in resourceServer.trustedIssuers.",
+                            "items": {
+                                "$ref": "#/$defs/oauth.schema.json/$defs/idPAuthorizationServer"
+                            },
+                            "default": []
                         },
                         "issuer": {
                             "type": "string",
@@ -3982,6 +4076,24 @@
                                 }
                             }
                         },
+                        "preRegisteredClients": {
+                            "type": "array",
+                            "description": "Confidential clients registered out of band (OAUTH_PRE_REGISTERED_CLIENTS, MCP pre-registration): each the RFC 7591 metadata of a private_key_jwt client with its public keys inline.",
+                            "items": {
+                                "type": "object",
+                                "required": [
+                                    "client_id"
+                                ],
+                                "additionalProperties": true,
+                                "properties": {
+                                    "client_id": {
+                                        "type": "string",
+                                        "minLength": 1
+                                    }
+                                }
+                            },
+                            "default": []
+                        },
                         "storage": {
                             "type": "object",
                             "description": "Where sessions and tokens are stored.",
@@ -3996,21 +4108,6 @@
                                     ],
                                     "default": "memory"
                                 },
-                                "encryptionKey": {
-                                    "type": "object",
-                                    "description": "The 32-byte AES-GCM key, base64 or hex, stored tokens are encrypted with.",
-                                    "additionalProperties": false,
-                                    "properties": {
-                                        "secretKeyRef": {
-                                            "$ref": "#/$defs/oauth.schema.json/$defs/keyRef",
-                                            "description": "Secret key with the key (OAUTH_ENCRYPTION_KEY_FILE); required with type valkey.",
-                                            "default": {
-                                                "key": "encryption-key",
-                                                "name": ""
-                                            }
-                                        }
-                                    }
-                                },
                                 "valkey": {
                                     "type": "object",
                                     "description": "The Valkey server, with type valkey.",
@@ -4020,6 +4117,12 @@
                                             "type": "string",
                                             "description": "host:port (OAUTH_VALKEY_ADDR); required with type valkey.",
                                             "default": ""
+                                        },
+                                        "keyPrefix": {
+                                            "type": "string",
+                                            "description": "Literal prefix for mcp-oauth storage keys (OAUTH_VALKEY_KEY_PREFIX). Empty omits the variable. mcp-oauth defaults to mcp:.",
+                                            "default": "",
+                                            "pattern": "^[^*?\\[\\]\\\\]*$"
                                         },
                                         "password": {
                                             "type": "object",
@@ -4040,6 +4143,11 @@
                                             "type": "boolean",
                                             "description": "Connect with TLS (OAUTH_VALKEY_TLS).",
                                             "default": true
+                                        },
+                                        "username": {
+                                            "type": "string",
+                                            "description": "Valkey ACL username (OAUTH_VALKEY_USERNAME). Empty omits the variable. mcp-oauth uses Valkey's default user when no username is supplied.",
+                                            "default": ""
                                         }
                                     }
                                 }
@@ -4051,6 +4159,21 @@
                     "type": "boolean",
                     "description": "Render the OAuth environment, volume and mount. False renders no OAuth configuration; the application controls whether authentication is enabled.",
                     "default": true
+                },
+                "encryptionKey": {
+                    "type": "object",
+                    "description": "This server's own 32-byte key, base64 or hex (OAUTH_ENCRYPTION_KEY). mcp-oauth encrypts stored tokens with it and derives its other keys from it, among them the key that seals the requestState of URL mode elicitation and the access token signing key. Give each server its own key; changing it invalidates what it sealed or signed.",
+                    "additionalProperties": false,
+                    "properties": {
+                        "secretKeyRef": {
+                            "$ref": "#/$defs/oauth.schema.json/$defs/keyRef",
+                            "description": "Secret key with the key (OAUTH_ENCRYPTION_KEY_FILE). Left empty, the chart generates the key in the Secret <fullname>-oauth-encryption-key, entry encryption-key (helm-mcp-lib.oauth.encryptionKeySecret).",
+                            "default": {
+                                "key": "encryption-key",
+                                "name": ""
+                            }
+                        }
+                    }
                 },
                 "resourceServer": {
                     "type": "object",
@@ -4075,7 +4198,7 @@
                         },
                         "requireResourceAccessTokens": {
                             "type": "boolean",
-                            "description": "Require access tokens issued for this protected resource (OAUTH_REQUIRE_RESOURCE_ACCESS_TOKENS, MCP authorization, RFC 8707). Set false only for explicit ID-token compatibility; that mode does not meet MCP resource audience binding requirements.",
+                            "description": "Require access tokens issued for this protected resource (OAUTH_REQUIRE_RESOURCE_ACCESS_TOKENS, MCP authorization, RFC 8707). False accepts a token of trustedIssuers whose audiences do not name the resource, such as an ID token through an openIDProvider entry, and is refused without trustedIssuers; that does not meet MCP's resource audience binding.",
                             "default": true
                         },
                         "resource": {
@@ -4085,7 +4208,7 @@
                         },
                         "trustedIssuers": {
                             "type": "array",
-                            "description": "Explicit JWT trust anchors (OAUTH_TRUSTED_ISSUERS), set only by installation administrators. With requireResourceAccessTokens true, accepted access-token audiences must name the protected resource. With false and an empty list, derive ID-token compatibility for authorizationServer.openIDProvider from its client ID and global.identity.kubernetes.audiences.",
+                            "description": "The issuers whose JWTs are accepted as bearer tokens (OAUTH_TRUSTED_ISSUERS): trust anchors, set only by installation administrators. Nothing is trusted that is not listed here. With requireResourceAccessTokens true, an accepted token's audiences must also name the protected resource.",
                             "items": {
                                 "$ref": "#/$defs/oauth.schema.json/$defs/trustedIssuer"
                             },
