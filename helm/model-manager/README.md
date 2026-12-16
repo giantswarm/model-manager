@@ -118,7 +118,7 @@ can stay empty.
 
 | Repository | Name | Version |
 |------------|------|---------|
-| oci://gsoci.azurecr.io/charts/giantswarm | helm-mcp-lib | 0.5.2 |
+| oci://gsoci.azurecr.io/charts/giantswarm | helm-mcp-lib | 0.10.0 |
 
 ## Values
 
@@ -140,7 +140,7 @@ can stay empty.
 | kagent.modelConfigPrefix | string | `""` | Prefix for generated ModelConfig names (empty: the sanitized model name, e.g. smollm2:135m -> smollm2-135m). |
 | kagent.autoWire | bool | `true` | Create a ModelConfig automatically when a pull completes or a model is loaded. |
 | kagent.disableWiring | bool | `false` | Disable all ModelConfig management; the `wire` capability reports false. Backend registration keeps Kubernetes access regardless of wiring. With OAuth enabled, serving and wiring use the caller's permissions; the ServiceAccount only reads backend configuration. |
-| oauth | object | `{"enabled":false,"resourceServer":{"requireResourceAccessTokens":false}}` | OAuth is off only for local development. With OAuth enabled, Kubernetes requests use the caller's credentials; the ServiceAccount watches backend configuration. |
+| oauth | object | `{"enabled":false}` | OAuth is off only for local development. With OAuth enabled, Kubernetes requests use the caller's credentials; the ServiceAccount watches backend configuration. |
 | github.enabled | bool | `false` | Offer commit mode (`mode: commit` on `wire_model` and `unwire_model`: the pull request opened as the person in the repository that owns the kagent namespace). Needs `oauth.enabled` and `tokenExchange`: the MCPServer forwards the person's ID token as without commit mode and model-manager fetches their GitHub App user access token per commit. Off: muster forwards the ID token as the bearer (`muster.mcpServer.auth.forwardToken`) and commit mode is refused. |
 | github.apiURL | string | `"https://api.github.com"` | GitHub's REST API, for `GET /user` and the pull request. |
 | github.tokenExchange.tokenEndpoint | string | `""` | RFC 8693 token endpoint (muster's broker) that releases the person's GitHub App user access token for a commit: only commit mode asks for GitHub, and a commit without the grant answers `grant_required` naming `audience`. Needs `github.enabled`, `oauth.enabled` with Dex, `muster.mcpServer.auth.forwardToken`. With `auth.providerApps`, muster also attaches the person's App token to every call until giantswarm/giantswarm#39227. Required with `github.enabled`. |

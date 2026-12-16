@@ -38,22 +38,32 @@ tests:
               sources:
                 - secret: {name: dex-ca, items: [{key: bundle.pem, path: openid-provider-ca.crt}]}
                 - secret: {name: manager-dex, items: [{key: secret, path: openid-provider-client-secret}]}
+                - secret: {name: RELEASE-NAME-model-manager-oauth-encryption-key, items: [{key: encryption-key, path: encryption-key}]}
 
-  - it: renders the listed trusted issuers instead of the derived one, with their CAs mounted
+  - it: accepts forwarded Dex ID tokens from a listed issuer and mounts its CA
     set:
       oauth.resourceServer:
+        requireResourceAccessTokens: false
         trustedIssuers:
           - issuer: https://dex.example.test
             jwksURI: https://dex.example.test/keys
-            audiences: [agent-platform]
-            acceptedTypHeaders: [""]
+            audiences: [muster]
+            acceptedTypHeaders: ["", "JWT"]
+            allowPrivateIPJWKSHosts: [dex.example.test]
             openIDProvider: true
             certificateAuthority:
               configMapKeyRef: {name: idp-trust, key: ca.crt}
     asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTH_REQUIRE_RESOURCE_ACCESS_TOKENS, value: "false"}
+      - contains:
+          path: spec.template.spec.volumes[?(@.name=="oauth")].projected.sources
+          content:
+            configMap: {name: idp-trust, items: [{key: ca.crt, path: trusted-issuer-0-ca.crt}]}
       - equal:
           path: spec.template.spec.containers[0].env[?(@.name=="OAUTH_TRUSTED_ISSUERS")].value
-          value: '[{"acceptedTypHeaders":[""],"audiences":["agent-platform"],"caFile":"/etc/mcp-oauth/trusted-issuer-0-ca.crt","issuer":"https://dex.example.test","jwksURI":"https://dex.example.test/keys","openIDProvider":true}]'
+          value: '[{"acceptedTypHeaders":["","JWT"],"allowPrivateIPJWKSHosts":["dex.example.test"],"audiences":["muster"],"caFile":"/etc/mcp-oauth/trusted-issuer-0-ca.crt","issuer":"https://dex.example.test","jwksURI":"https://dex.example.test/keys","openIDProvider":true}]'
 
   - it: renders the resource server settings
     set:
@@ -117,6 +127,10 @@ tests:
     set:
       oauth.authorizationServer.enabled: false
       oauth.resourceServer.authorizationServers: [https://dex.example.test]
+      oauth.resourceServer.trustedIssuers:
+        - issuer: https://dex.example.test
+          jwksURI: https://dex.example.test/keys
+          audiences: [https://manager.example.test]
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env
@@ -138,11 +152,15 @@ tests:
           content: {name: oauth-client}
       - equal:
           path: spec.template.spec.containers[0].env[?(@.name=="OAUTH_TRUSTED_ISSUERS")].value
-          value: '[{"acceptedTypHeaders":["","JWT"],"allowPrivateIPJWKSHosts":["dex.example.test"],"audiences":["manager"],"caFile":"/etc/mcp-oauth/openid-provider-ca.crt","issuer":"https://dex.example.test","jwksURI":"https://dex.example.test/keys","openIDProvider":true}]'
+          value: '[{"audiences":["https://manager.example.test"],"issuer":"https://dex.example.test","jwksURI":"https://dex.example.test/keys"}]'
 
   - it: refuses a resource server only without an advertised authorization server
     set:
       oauth.authorizationServer.enabled: false
+      oauth.resourceServer.trustedIssuers:
+        - issuer: https://dex.example.test
+          jwksURI: https://dex.example.test/keys
+          audiences: [https://manager.example.test]
     asserts:
       - failedTemplate:
           errorPattern: needs oauth.resourceServer.authorizationServers
@@ -150,13 +168,12 @@ tests:
   - it: refuses a resource server only without a trusted issuer
     set:
       oauth.authorizationServer.enabled: false
-      oauth.authorizationServer.openIDProvider.issuer: ""
       oauth.resourceServer.authorizationServers: [https://dex.example.test]
     asserts:
       - failedTemplate:
           errorPattern: accepts only trusted issuer tokens
 
-  - it: takes the provider type and the Kubernetes audiences from global.identity
+  - it: takes the provider type and client ID from global.identity without deriving trust
     set:
       oauth.authorizationServer.openIDProvider.type: ""
       oauth.authorizationServer.openIDProvider.client.id: ""
@@ -165,12 +182,15 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].env
           content: {name: OAUTH_PROVIDER, value: dex}
-      - equal:
-          path: spec.template.spec.containers[0].env[?(@.name=="OAUTH_TRUSTED_ISSUERS")].value
-          value: '[{"acceptedTypHeaders":["","JWT"],"allowPrivateIPJWKSHosts":["dex.example.test"],"audiences":["platform-client","dex-k8s-authenticator"],"caFile":"/etc/mcp-oauth/openid-provider-ca.crt","issuer":"https://dex.example.test","jwksURI":"https://dex.example.test/keys","openIDProvider":true}]'
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTH_DEX_CLIENT_ID, value: platform-client}
+      - notExists:
+          path: spec.template.spec.containers[0].env[?(@.name=="OAUTH_TRUSTED_ISSUERS")]
 
-  - it: trusts its client at the OpenID Provider by default
+  - it: refuses forwarded ID token compatibility without an explicit trusted issuer
+    set:
+      oauth.resourceServer.requireResourceAccessTokens: false
     asserts:
-      - equal:
-          path: spec.template.spec.containers[0].env[?(@.name=="OAUTH_TRUSTED_ISSUERS")].value
-          value: '[{"acceptedTypHeaders":["","JWT"],"allowPrivateIPJWKSHosts":["dex.example.test"],"audiences":["manager"],"caFile":"/etc/mcp-oauth/openid-provider-ca.crt","issuer":"https://dex.example.test","jwksURI":"https://dex.example.test/keys","openIDProvider":true}]'
+      - failedTemplate:
+          errorPattern: list the issuers it applies to, or set it true
