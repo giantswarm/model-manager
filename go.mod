@@ -13,7 +13,7 @@ require (
 	github.com/giantswarm/mcp-toolkit/k8s v0.3.0
 	github.com/giantswarm/mcp-toolkit/openapi v0.1.1
 	github.com/giantswarm/mcp-toolkit/telemetry v0.3.0
-	github.com/giantswarm/organization-operator v1.6.5-0.20261210083011-27720310c6f7
+	github.com/giantswarm/organization-operator v1.6.5-0.20261215121055-27a39c3e92b2
 	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/google/go-containerregistry v0.22.1
 	github.com/mark3labs/mcp-go v1.9.0
