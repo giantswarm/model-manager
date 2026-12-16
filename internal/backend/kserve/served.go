@@ -186,6 +186,16 @@ func (sv served) agentEndpoint() backend.AgentEndpoint {
 // node their workload runs on.
 func (b *Backend) listServed(ctx context.Context) ([]served, error) {
 	s := b.cfg.settings(ctx)
+	list, err := b.readServed(ctx, s)
+	if err != nil {
+		return nil, err
+	}
+	b.observeGatewayModels(ctx, s, list)
+	b.rememberServed(list)
+	return list, nil
+}
+
+func (b *Backend) readServed(ctx context.Context, s settings) ([]served, error) {
 	client, err := b.dynamic(ctx)
 	if err != nil {
 		return nil, err
@@ -220,14 +230,22 @@ func (b *Backend) listServed(ctx context.Context) ([]served, error) {
 	for i := range out {
 		out[i].applyAnswer()
 	}
-	// After the answers: a model that has not answered its first request is
-	// not Ready, so it stays off the LLM endpoint.
-	b.syncGatewayModels(ctx, s, out)
-	b.rememberServed(out)
-	// While they exist, remember which repository each one fills its cache
-	// directory from (index.go).
-	b.recordServed(ctx, out)
 	return out, nil
+}
+
+// ReconcileServing publishes ready models and records their cache entries.
+func (b *Backend) ReconcileServing(ctx context.Context) error {
+	b.servingMu.Lock()
+	defer b.servingMu.Unlock()
+	s := b.cfg.settings(ctx)
+	list, err := b.readServed(ctx, s)
+	if err != nil {
+		return err
+	}
+	b.syncGatewayModels(ctx, s, list)
+	b.rememberServed(list)
+	b.recordServed(ctx, list)
+	return nil
 }
 
 // servingNodes are the nodes an existing serving object runs on: a split's

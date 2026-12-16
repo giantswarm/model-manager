@@ -46,12 +46,12 @@ var toolDocs = map[string]toolDoc{
 		details: "The reference is an Ollama tag or hf.co/… GGUF (ollama), a Lemonade catalog name such as Qwen3-0.6B-GGUF (lemonade), " +
 			"an LM Studio hub reference such as ibm/granite-4-micro (lmstudio), or a Hugging Face repository owner/name " +
 			"(kserve: a download Job into a node's cache after a fit check). " +
-			"On ollama, lemonade and lmstudio the model is wired into kagent on success unless createModel=false; on kserve it is wired when served.",
+			"On ollama, lemonade and lmstudio a successful download can create a kagent ModelConfig. On kserve, serving the model creates the ModelConfig when auto-wire is enabled.",
 	},
 	ToolServeModel: {
 		summary: "Load a model into memory, or on kserve serve it from a preset after a fit check; auto-wire writes its ModelConfig.",
 		details: "kserve: refused with unavailable, nothing created, without the llm-d control plane, and refused before anything is created where no node (or GPU pool size) can host the preset. " +
-			"With auto-wire on kserve the ModelConfig is written before the model is ready and a load job follows it to readiness. " +
+			"On kserve a load job follows the model to readiness. With auto-wire enabled, the ModelConfig is written before readiness. " +
 			"A preset served already answers alreadyServing and servingNodes; placement copies on more nodes adds copies there, another node is conflict. mode commit is kserve only.",
 	},
 	ToolListServingPresets: {

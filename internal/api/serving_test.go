@@ -816,7 +816,7 @@ func TestServingMCPTools(t *testing.T) {
 
 	out, isErr = callTool(t, srv, ToolDownloadModel, map[string]any{"model": "org/huge"})
 	require.False(t, isErr, out, "the job is accepted; the fit refusal fails the job")
-	out, isErr = callTool(t, srv, ToolDownloadModel, map[string]any{"model": "org/x", "createModel": true})
+	out, isErr = callTool(t, srv, ToolDownloadModel, map[string]any{"model": "org/x", "createModelConfig": true})
 	assert.True(t, isErr, out)
 	assert.Contains(t, out, "wired when loaded")
 

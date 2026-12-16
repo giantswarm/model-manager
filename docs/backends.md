@@ -379,16 +379,17 @@ the field does not reach the provider —, while a virtual model rewrites `model
 So the public name is a virtual model over an Internal concrete one matched on the id, which
 `GET /v1/models` does not list. The formats are the ones the server registered, so the gateway
 converts only what the model does not speak. Both objects stay while their serving object exists
-(a model restarting keeps them), are removed by `stop_serving_model` in the same call and when the
-serving object is deleted elsewhere, and are rewritten when their spec changes; they are compared
-with the served models on every list and at least every five minutes. Two served objects of one
+(a model restarting keeps them). `stop_serving_model` removes both routes. The readiness job,
+`wire_model`, and the background reconciler where enabled publish routes and remove stale ones.
+In caller-only mode, use `wire_model` or retry `serve_model` once the model is ready after an
+interrupted load. Routes for models created through GitOps can be published with `wire_model`. Two served objects of one
 Hugging Face id would share the concrete match, so the router picks the first by name for both.
 
 `list_served_models` then reports `publicName` and, as `endpoint`, the endpoint's URL — its public
 one (the document's `externalEndpoint`, the chart's `llmRouting.external`) when the installation
 publishes it, else the listener's; a served
-model that is not on it carries `publicNameReason` (not Ready yet, no interfaces, not created from
-a preset, the object could not be written). The model's ModelConfig rides the endpoint: `openAI.
+model that is not on it carries `publicNameReason` (for example, waiting for readiness, missing interfaces,
+or missing published routes). The model's ModelConfig rides the endpoint: `openAI.
 baseUrl` the listener plus `/v1`, `model` the public name, the placeholder key (the in-cluster
 listener checks none), so an agent's turns on a local model are metered by the same data plane as
 its provider turns. A hand-written `LLMInferenceService` has no preset and stays off the endpoint.

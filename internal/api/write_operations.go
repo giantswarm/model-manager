@@ -42,7 +42,7 @@ func (c CommitTarget) mode() string {
 // registration does not yet.
 const (
 	noCommitPull     = "a download is no object of a GitOps repository; wire the model with wire_model mode commit"
-	noCommitDelete   = "the weights are no object of a GitOps repository; remove a committed ModelConfig with unwire_model mode commit, then delete the weights alone (MCP deleteModels=false, REST or legacy MCP unwire=false)"
+	noCommitDelete   = "the weights are no object of a GitOps repository; remove a committed ModelConfig with unwire_model mode commit, then delete the weights alone (MCP deleteModelConfig=false, REST or legacy MCP unwire=false)"
 	noCommitBackends = "a pull request through the broker grant is not available yet; use mode apply"
 )
 
@@ -70,13 +70,13 @@ func commitNext(c *gitops.Result, dryRun bool) string {
 
 // PullModelInput is download_model's input.
 type PullModelInput struct {
-	Model       string `json:"model" doc:"Model reference to pull"`
-	Backend     string `json:"backend,omitempty" doc:"Backend to pull on; default: the first configured, as list_serving_backends names it; optional with one backend"`
-	CreateModel *bool  `json:"createModel,omitempty" doc:"Make the model callable by agents once downloaded (ollama, lemonade, lmstudio; default: the server's autoWire setting)"`
-	Preset      string `json:"preset,omitempty" doc:"kserve: the serving preset the download is for, whose serving object mounts the cache; default: the one preset serving the model"`
-	Node        string `json:"node,omitempty" doc:"kserve: node whose cache receives the download; default: the cache node or the node with the largest budget"`
-	DryRun      bool   `json:"dryRun,omitempty" doc:"Write nothing; return the plan: whether the model is there, on kserve the fit verdict and target node, and the ModelConfig it would wire"`
-	Mode        string `json:"mode,omitempty" enum:"apply,commit" doc:"apply only: mode commit answers unsupported, naming what to do instead"`
+	Model             string `json:"model" doc:"Model reference to pull"`
+	Backend           string `json:"backend,omitempty" doc:"Backend to pull on; default: the first configured, as list_serving_backends names it; optional with one backend"`
+	CreateModelConfig *bool  `json:"createModelConfig,omitempty" doc:"Create a kagent ModelConfig once downloaded (ollama, lemonade, lmstudio; default: the server's autoWire setting)"`
+	Preset            string `json:"preset,omitempty" doc:"kserve: the serving preset the download is for, whose serving object mounts the cache; default: the one preset serving the model"`
+	Node              string `json:"node,omitempty" doc:"kserve: node whose cache receives the download; default: the cache node or the node with the largest budget"`
+	DryRun            bool   `json:"dryRun,omitempty" doc:"Write nothing; return the plan: whether the model is there, on kserve the fit verdict and target node, and the ModelConfig it would wire"`
+	Mode              string `json:"mode,omitempty" enum:"apply,commit" doc:"apply only: mode commit answers unsupported, naming what to do instead"`
 }
 
 // PullModelOutput is download_model's answer: the pull job and whether this call
@@ -95,7 +95,7 @@ func (o *operations) pullModel(ctx context.Context, in PullModelInput) (*PullMod
 	if err := refuseCommit(in.Mode, ToolDownloadModel, noCommitPull); err != nil {
 		return nil, err
 	}
-	opts := service.PullOptions{Backend: in.Backend, Model: in.Model, Wire: in.CreateModel, Preset: in.Preset, Node: in.Node}
+	opts := service.PullOptions{Backend: in.Backend, Model: in.Model, Wire: in.CreateModelConfig, Preset: in.Preset, Node: in.Node}
 	if in.DryRun {
 		plan, err := o.svc.PlanPull(ctx, opts)
 		if err != nil {
@@ -258,17 +258,17 @@ func (o *operations) unloadModel(ctx context.Context, in UnloadModelInput) (*Unl
 // one path segment, URL-encoded, and the other members are query
 // parameters.
 type DeleteModelInput struct {
-	Model        string `json:"model" path:"name" doc:"Model reference"`
-	Backend      string `json:"backend,omitempty" query:"backend" doc:"Backend holding the model; without it the model is resolved across backends, as list_serving_backends names it; optional with one backend"`
-	DeleteModels bool   `json:"deleteModels,omitempty" query:"deleteModels" default:"true" doc:"Also delete what makes it callable by agents (default true)"`
-	DryRun       bool   `json:"dryRun,omitempty" query:"dryRun" doc:"Write nothing; return the plan: whether the model is loaded and the ModelConfig the delete would unwire, or the backend's refusal"`
-	Mode         string `json:"mode,omitempty" query:"mode" enum:"apply,commit" doc:"apply only: mode commit answers unsupported, naming what to do instead"`
+	Model             string `json:"model" path:"name" doc:"Model reference"`
+	Backend           string `json:"backend,omitempty" query:"backend" doc:"Backend holding the model; without it the model is resolved across backends, as list_serving_backends names it; optional with one backend"`
+	DeleteModelConfig bool   `json:"deleteModelConfig,omitempty" query:"deleteModelConfig" default:"true" doc:"Also delete the kagent ModelConfig (default true)"`
+	DryRun            bool   `json:"dryRun,omitempty" query:"dryRun" doc:"Write nothing; return the plan: whether the model is loaded and the ModelConfig the delete would unwire, or the backend's refusal"`
+	Mode              string `json:"mode,omitempty" query:"mode" enum:"apply,commit" doc:"apply only: mode commit answers unsupported, naming what to do instead"`
 }
 
-// UnmarshalJSON defaults deleteModels to true, as the REST default tag does.
+// UnmarshalJSON defaults deleteModelConfig to true.
 func (in *DeleteModelInput) UnmarshalJSON(data []byte) error {
 	type plain DeleteModelInput
-	decoded := plain{DeleteModels: true}
+	decoded := plain{DeleteModelConfig: true}
 	if err := json.Unmarshal(data, &decoded); err != nil {
 		return err
 	}
@@ -292,17 +292,17 @@ func (o *operations) deleteModel(ctx context.Context, in DeleteModelInput) (*Del
 		return nil, err
 	}
 	if in.DryRun {
-		plan, err := o.svc.PlanDelete(ctx, in.Backend, in.Model, in.DeleteModels)
+		plan, err := o.svc.PlanDelete(ctx, in.Backend, in.Model, in.DeleteModelConfig)
 		if err != nil {
 			return nil, err
 		}
 		return &DeleteModelOutput{DryRun: true, Backend: plan.Backend, Model: in.Model, Plan: plan}, nil
 	}
-	b, err := o.svc.Delete(ctx, in.Backend, in.Model, in.DeleteModels)
+	b, err := o.svc.Delete(ctx, in.Backend, in.Model, in.DeleteModelConfig)
 	if err != nil {
 		return nil, err
 	}
-	return &DeleteModelOutput{Backend: b, Model: in.Model, Deleted: true, Unwired: in.DeleteModels}, nil
+	return &DeleteModelOutput{Backend: b, Model: in.Model, Deleted: true, Unwired: in.DeleteModelConfig}, nil
 }
 
 // WireModelInput is wire_model's input.

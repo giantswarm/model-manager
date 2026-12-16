@@ -90,12 +90,8 @@ type Backend struct {
 	// askMu guards asks: each object's first request by uid (answer.go).
 	askMu sync.Mutex
 	asks  map[string]*firstAsk
-	// gwMu guards what the last write of the LLM endpoint's
-	// AgentgatewayModels found and when (gatewaymodel.go).
-	gwMu          sync.Mutex
-	gwOnEndpoint  gatewayState
-	gwFingerprint string
-	gwSyncedAt    time.Time
+	// servingMu serializes route and cache reconciliation with Stop.
+	servingMu sync.Mutex
 	// imageMu guards images: what each model image's registry described,
 	// by storage URI (modelimage.go).
 	imageMu sync.Mutex
@@ -822,6 +818,8 @@ func (b *Backend) Unload(ctx context.Context, name string) error {
 // (refreshInventory), so a caller under a short deadline gets the deletion
 // done whatever the scan would take (giantswarm/model-manager#119).
 func (b *Backend) Stop(ctx context.Context, name string) (*backend.UnloadResult, error) {
+	b.servingMu.Lock()
+	defer b.servingMu.Unlock()
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return nil, fmt.Errorf("%w: empty model name", backend.ErrInvalid)
@@ -857,6 +855,7 @@ func (b *Backend) Stop(ctx context.Context, name string) (*backend.UnloadResult,
 			}
 		}
 	}
+	b.recordServed(ctx, matches)
 	b.forgetStale(ctx, matches)
 	return &backend.UnloadResult{Model: matches[0].Model, Inventory: b.refreshInventory(ctx)}, nil
 }
@@ -968,7 +967,7 @@ func (b *Backend) WaitReady(ctx context.Context, model string) error {
 		default:
 			for _, sv := range matches {
 				if sv.Ready {
-					return nil
+					return b.ReconcileServing(ctx)
 				}
 			}
 			// A first request that failed stays failed until the model turns

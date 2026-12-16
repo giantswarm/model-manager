@@ -331,7 +331,7 @@ func (s *Service) CommitLoad(ctx context.Context, opts LoadOptions, target gitop
 	if err != nil {
 		return nil, err
 	}
-	plan.Commit.LiveSteps = append(plan.Commit.LiveSteps, "the ModelConfig turns ready once the served model does; its entry on the platform's LLM endpoint follows with the next read of list_served_models")
+	plan.Commit.LiveSteps = append(plan.Commit.LiveSteps, "the ModelConfig can be used once the served model is ready; run wire_model to publish the LLM endpoint for a serving object created through GitOps")
 	return plan, nil
 }
 

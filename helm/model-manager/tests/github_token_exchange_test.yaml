@@ -25,7 +25,10 @@ tests:
           value: http://RELEASE-NAME-model-manager.NAMESPACE.svc.cluster.local:8080/mcp
       - equal:
           path: spec.approval.tools.add_backend
-          value: Allow
+          value: Ask
+      - equal:
+          path: spec.approval.tools.add_serving_backend
+          value: Ask
   - it: mounts the token exchange client and broker CA
     template: templates/deployment.yaml
     set:

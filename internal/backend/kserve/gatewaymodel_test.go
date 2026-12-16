@@ -67,6 +67,10 @@ func TestReadyModelIsPutOnTheLLMEndpoint(t *testing.T) {
 	f.readyLLMISVC(ctx, "tiny", time.Now())
 
 	lm := loadedOne(t, f.b)
+	assert.Empty(t, lm.PublicName)
+	assert.Nil(t, f.gatewayModel(ctx, "tiny"), "listing does not publish routes")
+	require.NoError(t, f.b.WaitReady(ctx, "tiny"))
+	lm = loadedOne(t, f.b)
 	assert.Equal(t, "tiny", lm.PublicName)
 	assert.Equal(t, testLLMEndpoint, lm.Endpoint, "the endpoint a client reaches the public name at")
 	assert.Empty(t, lm.PublicNameReason)
@@ -114,7 +118,7 @@ func TestUnloadTakesTheModelOffTheLLMEndpoint(t *testing.T) {
 	f.withLLMEndpoint(ctx)
 	f.serve("tiny", vllmServer(t, devVersion, generateDoc))
 	f.readyLLMISVC(ctx, "tiny", time.Now())
-	loadedOne(t, f.b)
+	require.NoError(t, f.b.ReconcileServing(ctx))
 	require.NotNil(t, f.gatewayModel(ctx, "tiny"))
 
 	require.NoError(t, f.b.Unload(ctx, "tiny"))
@@ -163,6 +167,7 @@ func TestUnansweredModelStaysOffTheLLMEndpoint(t *testing.T) {
 
 	server.silent = false
 	expireServerReads(f)
+	require.NoError(t, f.b.ReconcileServing(ctx))
 	lm = loadedOne(t, f.b)
 	assert.Equal(t, "tiny", lm.PublicName)
 	assert.NotNil(t, f.gatewayModel(ctx, "tiny"))
@@ -189,7 +194,7 @@ func TestGatewayModelsFollowTheServingObjects(t *testing.T) {
 	f.withLLMEndpoint(ctx)
 	f.serve("tiny", vllmServer(t, devVersion, generateDoc))
 	f.readyLLMISVC(ctx, "tiny", time.Now().Add(-time.Hour))
-	loadedOne(t, f.b)
+	require.NoError(t, f.b.ReconcileServing(ctx))
 	require.NotNil(t, f.gatewayModel(ctx, "tiny"))
 
 	llmisvcs := f.dyn.Resource(llmisvcGVR).Namespace(testServingNS)
@@ -203,18 +208,17 @@ func TestGatewayModelsFollowTheServingObjects(t *testing.T) {
 	assert.Equal(t, "tiny", lm.PublicName)
 
 	f.setReady(ctx, "tiny", time.Now())
-	loadedOne(t, f.b)
+	require.NoError(t, f.b.ReconcileServing(ctx))
 	require.NoError(t, f.dyn.Resource(agentgatewayModelGVR).Namespace(testPlatformNS).Delete(ctx, "tiny-workload", metav1.DeleteOptions{}))
-	f.b.gwMu.Lock()
-	f.b.gwSyncedAt = time.Now().Add(-gatewayResync)
-	f.b.gwMu.Unlock()
-	loadedOne(t, f.b)
+	require.NoError(t, f.b.ReconcileServing(ctx))
 	assert.NotNil(t, f.gatewayModel(ctx, "tiny-workload"), "an object deleted by hand is back after the resync")
 
 	require.NoError(t, llmisvcs.Delete(ctx, "tiny", metav1.DeleteOptions{}))
 	loaded, err := f.b.ListLoaded(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, loaded)
+	assert.NotNil(t, f.gatewayModel(ctx, "tiny"), "listing does not delete routes")
+	require.NoError(t, f.b.ReconcileServing(ctx))
 	assert.Nil(t, f.gatewayModel(ctx, "tiny"), "the objects of a serving object deleted elsewhere go")
 	assert.Nil(t, f.gatewayModel(ctx, "tiny-workload"))
 }

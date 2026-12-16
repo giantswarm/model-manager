@@ -420,9 +420,9 @@ lmstudio answers unsupported (LM Studio removes models only with `lms rm` on the
       "description": "Backend holding the model; without it the model is resolved across backends, as list_serving_backends names it; optional with one backend",
       "type": "string"
     },
-    "deleteModels": {
+    "deleteModelConfig": {
       "default": true,
-      "description": "Also delete what makes it callable by agents (default true)",
+      "description": "Also delete the kagent ModelConfig (default true)",
       "type": "boolean"
     },
     "dryRun": {
@@ -497,7 +497,7 @@ Deprecated: call delete_downloaded_model instead; model-manager 3.0 removes this
 ```text
 Download a model onto a backend: start a pull job and return at once; poll get_job for progress.
 
-The reference is an Ollama tag or hf.co/… GGUF (ollama), a Lemonade catalog name such as Qwen3-0.6B-GGUF (lemonade), an LM Studio hub reference such as ibm/granite-4-micro (lmstudio), or a Hugging Face repository owner/name (kserve: a download Job into a node's cache after a fit check). On ollama, lemonade and lmstudio the model is wired into kagent on success unless createModel=false; on kserve it is wired when served.
+The reference is an Ollama tag or hf.co/… GGUF (ollama), a Lemonade catalog name such as Qwen3-0.6B-GGUF (lemonade), an LM Studio hub reference such as ibm/granite-4-micro (lmstudio), or a Hugging Face repository owner/name (kserve: a download Job into a node's cache after a fit check). On ollama, lemonade and lmstudio a successful download can create a kagent ModelConfig. On kserve, serving the model creates the ModelConfig when auto-wire is enabled.
 ```
 
 ```json
@@ -508,8 +508,8 @@ The reference is an Ollama tag or hf.co/… GGUF (ollama), a Lemonade catalog na
       "description": "Backend to pull on; default: the first configured, as list_serving_backends names it; optional with one backend",
       "type": "string"
     },
-    "createModel": {
-      "description": "Make the model callable by agents once downloaded (ollama, lemonade, lmstudio; default: the server's autoWire setting)",
+    "createModelConfig": {
+      "description": "Create a kagent ModelConfig once downloaded (ollama, lemonade, lmstudio; default: the server's autoWire setting)",
       "type": "boolean"
     },
     "dryRun": {
@@ -1164,7 +1164,7 @@ Deprecated: call search_model_catalog instead; model-manager 3.0 removes this na
 ```text
 Load a model into memory, or on kserve serve it from a preset after a fit check; auto-wire writes its ModelConfig.
 
-kserve: refused with unavailable, nothing created, without the llm-d control plane, and refused before anything is created where no node (or GPU pool size) can host the preset. With auto-wire on kserve the ModelConfig is written before the model is ready and a load job follows it to readiness. A preset served already answers alreadyServing and servingNodes; placement copies on more nodes adds copies there, another node is conflict. mode commit is kserve only.
+kserve: refused with unavailable, nothing created, without the llm-d control plane, and refused before anything is created where no node (or GPU pool size) can host the preset. On kserve a load job follows the model to readiness. With auto-wire enabled, the ModelConfig is written before readiness. A preset served already answers alreadyServing and servingNodes; placement copies on more nodes adds copies there, another node is conflict. mode commit is kserve only.
 ```
 
 ```json

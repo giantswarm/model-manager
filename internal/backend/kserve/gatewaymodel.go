@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"sort"
 	"strings"
-	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -27,10 +26,6 @@ const (
 	// driver wrote, so a sync rewrites an object only when its spec changed.
 	servingAnnotation  = "model-manager.giantswarm.io/llminferenceservice"
 	specHashAnnotation = "model-manager.giantswarm.io/spec-hash"
-	// gatewayResync is how often the objects are compared with the served
-	// models when nothing the driver sees changed (an object deleted by hand
-	// comes back within it).
-	gatewayResync = 5 * time.Minute
 )
 
 const (
@@ -225,6 +220,55 @@ func specHash(spec map[string]any) string {
 var gatewayModelSelector = ManagedByLabel + "=" + ManagedByValue + "," + BackendLabel + "=kserve"
 
 // Models retain their routes during restarts until their serving object is deleted.
+func endpointReadinessReason(sv served) string {
+	switch {
+	case !sv.Ready:
+		return "not on the LLM endpoint until the model is Ready"
+	case !sv.API.read():
+		return "not on the LLM endpoint until its server is read"
+	case len(sv.API.Interfaces) == 0:
+		return "not on the LLM endpoint: the server reports no API interfaces (" + sv.API.Reason + ")"
+	default:
+		return ""
+	}
+}
+
+func (b *Backend) observeGatewayModels(ctx context.Context, s settings, list []served) {
+	if s.LLMEndpoint == nil || len(list) == 0 {
+		return
+	}
+	resources := b.dyn.Resource(agentgatewayModelGVR).Namespace(s.LLMEndpoint.Namespace)
+	existing, err := resources.List(ctx, metav1.ListOptions{LabelSelector: gatewayModelSelector})
+	routes := map[string]string{}
+	if err == nil {
+		for i := range existing.Items {
+			object := &existing.Items[i]
+			if object.GetDeletionTimestamp() == nil {
+				routes[object.GetName()] = object.GetAnnotations()[servingAnnotation]
+			}
+		}
+	}
+	for i := range list {
+		sv := &list[i]
+		name := sv.publicModelName()
+		servingObject := sv.Namespace + "/" + sv.Name
+		switch {
+		case sv.Deleting:
+		case name == "":
+			sv.EndpointReason = "not on the LLM endpoint: the serving object was not created from a serving preset, whose name would be the public one"
+		case routes[name] == servingObject && routes[workloadModelName(name)] == servingObject:
+			sv.OnEndpoint = true
+		case err != nil:
+			sv.EndpointReason = "could not read the LLM endpoint routes"
+		default:
+			sv.EndpointReason = endpointReadinessReason(*sv)
+			if sv.EndpointReason == "" {
+				sv.EndpointReason = "not on the LLM endpoint: the serving routes have not been published"
+			}
+		}
+	}
+}
+
 func (b *Backend) syncGatewayModels(ctx context.Context, s settings, list []served) {
 	ep := s.LLMEndpoint
 	if ep == nil {
@@ -232,82 +276,29 @@ func (b *Backend) syncGatewayModels(ctx context.Context, s settings, list []serv
 	}
 	desired := map[string][]*unstructured.Unstructured{}
 	present := map[string]bool{}
-	for i := range list {
-		sv := &list[i]
+	for _, sv := range list {
 		name := sv.publicModelName()
-		switch {
-		case sv.Deleting:
-			continue
-		case name == "":
-			sv.EndpointReason = "not on the LLM endpoint: the serving object was not created from a serving preset, whose name would be the public one"
+		if sv.Deleting || name == "" {
 			continue
 		}
 		present[name] = true
-		switch {
-		case !sv.Ready:
-			sv.EndpointReason = "not on the LLM endpoint until the model is Ready"
-		case !sv.API.read():
-			sv.EndpointReason = "not on the LLM endpoint until its server is read"
-		case len(sv.API.Interfaces) == 0:
-			sv.EndpointReason = "not on the LLM endpoint: the server reports no API interfaces (" + sv.API.Reason + ")"
-		default:
-			desired[name] = composeGatewayModels(*sv, ep)
+		if endpointReadinessReason(sv) == "" {
+			desired[name] = composeGatewayModels(sv, ep)
 		}
 	}
-	fingerprint := gatewayFingerprint(ep, desired, present)
-
-	b.gwMu.Lock()
-	fresh := fingerprint == b.gwFingerprint && time.Since(b.gwSyncedAt) < gatewayResync
-	onEndpoint := b.gwOnEndpoint
-	b.gwMu.Unlock()
-	if !fresh {
-		onEndpoint = b.applyGatewayModels(ctx, ep, desired, present)
-		b.gwMu.Lock()
-		b.gwOnEndpoint, b.gwSyncedAt = onEndpoint, time.Now()
-		b.gwFingerprint = ""
-		if len(onEndpoint.failed) == 0 {
-			b.gwFingerprint = fingerprint
-		}
-		b.gwMu.Unlock()
-	}
-	for i := range list {
-		sv := &list[i]
-		name := sv.publicModelName()
-		if name == "" || sv.Deleting {
-			continue
-		}
-		if reason, failed := onEndpoint.failed[name]; failed {
-			sv.EndpointReason = reason
-			continue
-		}
-		if onEndpoint.names[name] {
-			sv.OnEndpoint, sv.EndpointReason = true, ""
-		}
-	}
-}
-
-// gatewayState is what the last write left on the endpoint: the public names
-// whose object exists, and the ones whose write failed with why.
-type gatewayState struct {
-	names  map[string]bool
-	failed map[string]string
+	b.applyGatewayModels(ctx, ep, desired, present)
 }
 
 // applyGatewayModels creates, updates and deletes the driver's
 // AgentgatewayModels so they are desired, plus the existing ones whose
 // serving object is still present. desired and present are keyed by public
 // name (the preset); an object belongs to the public name of its preset label.
-func (b *Backend) applyGatewayModels(ctx context.Context, ep *llmEndpoint, desired map[string][]*unstructured.Unstructured, present map[string]bool) gatewayState {
-	state := gatewayState{names: map[string]bool{}, failed: map[string]string{}}
+func (b *Backend) applyGatewayModels(ctx context.Context, ep *llmEndpoint, desired map[string][]*unstructured.Unstructured, present map[string]bool) {
 	res := b.dyn.Resource(agentgatewayModelGVR).Namespace(ep.Namespace)
 	existing, err := res.List(ctx, metav1.ListOptions{LabelSelector: gatewayModelSelector})
 	if err != nil {
-		reason := fmt.Sprintf("not on the LLM endpoint: listing the AgentgatewayModels in %s failed: %v", ep.Namespace, err)
-		for name := range present {
-			state.failed[name] = reason
-		}
 		b.log.Warn("listing the LLM endpoint's AgentgatewayModels failed", "namespace", ep.Namespace, "error", err)
-		return state
+		return
 	}
 	have := map[string]*unstructured.Unstructured{}
 	for i := range existing.Items {
@@ -315,10 +306,12 @@ func (b *Backend) applyGatewayModels(ctx context.Context, ep *llmEndpoint, desir
 	}
 	wanted := map[string]bool{}
 	for public, objs := range desired {
+		for _, obj := range objs {
+			wanted[obj.GetName()] = true
+		}
 		created := false
 		for _, obj := range objs {
 			name := obj.GetName()
-			wanted[name] = true
 			cur, ok := have[name]
 			switch {
 			case !ok:
@@ -331,15 +324,11 @@ func (b *Backend) applyGatewayModels(ctx context.Context, ep *llmEndpoint, desir
 				err = nil
 			}
 			if err != nil {
-				state.failed[public] = fmt.Sprintf("not on the LLM endpoint: writing %s %s/%s failed: %v", kindAgentgatewayModel, ep.Namespace, name, err)
 				b.log.Warn("writing a served model's AgentgatewayModel failed", "name", name, "namespace", ep.Namespace, "error", err)
+				created = false
 				break
 			}
 		}
-		if _, failed := state.failed[public]; failed {
-			continue
-		}
-		state.names[public] = true
 		if created {
 			b.log.Info("served model put on the LLM endpoint", "name", public, "namespace", ep.Namespace, "model", objs[0].GetAnnotations()[ModelAnnotation])
 		}
@@ -349,14 +338,12 @@ func (b *Backend) applyGatewayModels(ctx context.Context, ep *llmEndpoint, desir
 		switch {
 		case wanted[name]:
 		case present[public] && desired[public] == nil:
-			state.names[public] = true // restarting: its objects stay
 		default:
 			if err := b.deleteGatewayModelObject(ctx, ep, name); err != nil {
 				b.log.Warn("deleting an AgentgatewayModel whose serving object is gone failed", "name", name, "namespace", ep.Namespace, "error", err)
 			}
 		}
 	}
-	return state
 }
 
 // deleteGatewayModel takes a public name off the endpoint: its virtual and its
@@ -378,28 +365,5 @@ func (b *Backend) deleteGatewayModelObject(ctx context.Context, ep *llmEndpoint,
 	if err == nil {
 		b.log.Info("AgentgatewayModel taken off the LLM endpoint", "name", name, "namespace", ep.Namespace)
 	}
-	b.gwMu.Lock()
-	b.gwFingerprint = ""
-	b.gwMu.Unlock()
 	return nil
-}
-
-// gatewayFingerprint digests what a sync would write: the endpoint, the
-// desired objects' specs and the public names still served.
-func gatewayFingerprint(ep *llmEndpoint, desired map[string][]*unstructured.Unstructured, present map[string]bool) string {
-	names := make([]string, 0, len(present))
-	for name := range present {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	var b strings.Builder
-	fmt.Fprintf(&b, "%s|%s|", ep.Namespace, ep.Endpoint)
-	for _, name := range names {
-		fmt.Fprintf(&b, "%s=", name)
-		for _, obj := range desired[name] {
-			fmt.Fprintf(&b, "%s,", obj.GetAnnotations()[specHashAnnotation])
-		}
-		b.WriteString(";")
-	}
-	return b.String()
 }

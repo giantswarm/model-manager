@@ -139,11 +139,11 @@ func (o *operations) registerLegacyTools(s *mcpserver.MCPServer) {
 }
 
 func (o *operations) legacyPullModel(ctx context.Context, in legacyPullInput) (*PullModelOutput, error) {
-	return o.pullModel(ctx, PullModelInput{Model: in.Model, Backend: in.Backend, CreateModel: in.Wire, Preset: in.Preset, Node: in.Node, DryRun: in.DryRun, Mode: in.Mode})
+	return o.pullModel(ctx, PullModelInput{Model: in.Model, Backend: in.Backend, CreateModelConfig: in.Wire, Preset: in.Preset, Node: in.Node, DryRun: in.DryRun, Mode: in.Mode})
 }
 
 func (o *operations) legacyDeleteModel(ctx context.Context, in legacyDeleteInput) (*DeleteModelOutput, error) {
-	return o.deleteModel(ctx, DeleteModelInput{Model: in.Model, Backend: in.Backend, DeleteModels: in.Unwire, DryRun: in.DryRun, Mode: in.Mode})
+	return o.deleteModel(ctx, DeleteModelInput{Model: in.Model, Backend: in.Backend, DeleteModelConfig: in.Unwire, DryRun: in.DryRun, Mode: in.Mode})
 }
 
 func (o *operations) legacyStopDownload(ctx context.Context, in legacyStopDownloadInput) (*StopDownloadOutput, error) {

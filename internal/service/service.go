@@ -797,8 +797,9 @@ func (s *Service) Load(ctx context.Context, opts LoadOptions) (*ModelView, error
 	}
 	unlock()
 	if res.AlreadyServing {
-		// Nothing was created: the answer says where the model already
-		// serves, and no load job follows an object this call did not start.
+		if err := reconcileServing(ctx, b); err != nil {
+			return nil, err
+		}
 		s.log.Info("model already serving", "backend", b.Name(), "model", m.Name, "preset", req.Preset, "nodes", strings.Join(res.ServingNodes, ","), userAttr(ctx))
 		view := s.loadedView(ctx, b, m)
 		view.Fit, view.AlreadyServing, view.ServingNodes = res.Fit, true, res.ServingNodes
@@ -812,31 +813,22 @@ func (s *Service) Load(ctx context.Context, opts LoadOptions) (*ModelView, error
 	} else {
 		s.log.Info("model loaded", "backend", b.Name(), "model", m.Name, "keepAlive", keepAlive, "preset", req.Preset, "node", req.Node, userAttr(ctx))
 	}
-	if s.cfg.AutoWire && s.wirer != nil {
-		if sl, ok := serveLifecycle(b); ok {
-			// The answer names the serving object the load created
-			// (running.resource and running.kind, with its state and the
-			// initial steps) so the caller can refer to it and render the
-			// timeline; the load job that follows the object carries the
-			// name too. Reading the state first also lets the backend
-			// compose the endpoint from the object it just created.
-			view := s.loadedView(ctx, b, m)
-			view.Fit = fit
-			// Wired now, with the caller's token, at the address the
-			// backend knows the model will answer on: the only wiring
-			// that survives a restart of this process during the cold
-			// start (giantswarm/model-manager#115). The job refreshes it
-			// at readiness.
-			ref := servedRef(m.Name, req.Preset)
+	if sl, ok := serveLifecycle(b); ok {
+		view := s.loadedView(ctx, b, m)
+		view.Fit = fit
+		ref := servedRef(m.Name, req.Preset)
+		if s.cfg.AutoWire && s.wirer != nil {
 			view.Wiring = s.wire(ctx, b, ref, WiredOnLoad)
 			if view.Wiring.ModelConfig != nil {
 				view.ModelConfig = view.Wiring.ModelConfig
 			}
-			if err := s.startLoadJob(ctx, b, sl, m.Name, ref, view.Running, req); err != nil {
-				return nil, err
-			}
-			return view, nil
 		}
+		if err := s.startLoadJob(ctx, b, sl, m.Name, ref, view.Running, req); err != nil {
+			return nil, err
+		}
+		return view, nil
+	}
+	if s.cfg.AutoWire && s.wirer != nil {
 		if _, err := s.wireModel(ctx, b, m.Name, backend.WireOptions{}); err != nil {
 			s.log.Warn("auto-wire after load failed", "backend", b.Name(), "model", m.Name, "error", err)
 		}
@@ -923,8 +915,9 @@ func (s *Service) loadedView(ctx context.Context, b backend.Backend, m *backend.
 // restart drops it, and loses nothing but its progress entry. ref is what
 // the wiring resolves the endpoint by (servedRef).
 func (s *Service) startLoadJob(ctx context.Context, b backend.Backend, sl backend.ServeLifecycle, model, ref string, running *backend.LoadedModel, request backend.LoadRequest) error {
+	doWire := s.cfg.AutoWire && s.wirer != nil
 	parameters, _ := json.Marshal(request)
-	start := jobs.StartRequest{Type: jobs.TypeLoad, Backend: b.Name(), Model: model, Wire: true, Context: ctx, Authorize: jobAuthorizer(b), Scope: b.JobScope(ctx), Parameters: string(parameters)}
+	start := jobs.StartRequest{Type: jobs.TypeLoad, Backend: b.Name(), Model: model, Wire: doWire, Context: ctx, Authorize: jobAuthorizer(b), Scope: b.JobScope(ctx), Parameters: string(parameters)}
 	object := model
 	if running != nil {
 		start.Resource, start.Preset = running.Resource, running.Preset
@@ -941,6 +934,10 @@ func (s *Service) startLoadJob(ctx context.Context, b backend.Backend, sl backen
 			}
 			if err := jobCtx.Err(); err != nil {
 				return nil, err // an unload ended the job after its last readiness read
+			}
+			if !doWire {
+				report(backend.Progress{Status: "ready"})
+				return nil, nil
 			}
 			report(backend.Progress{Status: "ready; refreshing the ModelConfig from the published address"})
 			mc, err := s.wireModel(jobCtx, b, ref, backend.WireOptions{})
@@ -1115,13 +1112,13 @@ func deleteRefusal(model string, w *WirePlan) error {
 	case w == nil:
 		return nil
 	case w.GitOps != nil:
-		way := "remove the ModelConfig with unwire_model mode commit, or repeat with deleteModels=false to delete the weights alone (unwire=false on REST and legacy MCP)"
+		way := "remove the ModelConfig with unwire_model mode commit, or repeat with deleteModelConfig=false to delete the weights alone (unwire=false on REST and legacy MCP)"
 		if w.GitOps.Source != "" {
-			way = "repeat with deleteModels=false to delete the weights alone (unwire=false on REST and legacy MCP)"
+			way = "repeat with deleteModelConfig=false to delete the weights alone (unwire=false on REST and legacy MCP)"
 		}
 		return fmt.Errorf("unwire %s: %w: %s; nothing was deleted — %s", model, backend.ErrGitOpsOwned, gitops.Refusal("ModelConfig", w.Namespace, w.ModelConfig, w.GitOps), way)
 	case w.Left != nil:
-		return fmt.Errorf("unwire %s: %w; nothing was deleted — repeat with deleteModels=false to delete the weights alone (unwire=false on REST and legacy MCP)", model, w.Left)
+		return fmt.Errorf("unwire %s: %w; nothing was deleted — repeat with deleteModelConfig=false to delete the weights alone (unwire=false on REST and legacy MCP)", model, w.Left)
 	}
 	return nil
 }
@@ -1143,6 +1140,9 @@ func (s *Service) Wire(ctx context.Context, name, ref string, opts backend.WireO
 	}
 	b, m, err := s.resolve(ctx, name, ref)
 	if err != nil {
+		return nil, err
+	}
+	if err := reconcileServing(ctx, b); err != nil {
 		return nil, err
 	}
 	return s.wireModel(ctx, b, wireReference(m, ref), opts)
@@ -1471,13 +1471,13 @@ func (s *Service) StopDownload(ctx context.Context, name string, req backend.Sto
 // (refreshModelConfigs).
 func (s *Service) Run(ctx context.Context) {
 	if s.cfg.CallerOnly {
-		s.log.Info("caller-only mode: no download adoption and no wiring reconciler (every Kubernetes call carries the caller's token; the ServiceAccount holds no permissions); a restart loses the in-memory jobs and nothing else — a served model's ModelConfig is written by the load itself and, when missing, by the caller's next read, a running download Job is joined by the next pull")
+		s.log.Info("caller-only mode: use wire_model or retry serve_model after an interrupted load; retry a download to join its running Job")
 		return
 	}
 	for _, b := range s.all() {
 		s.adoptPulls(ctx, b)
 	}
-	if s.cfg.ReconcileInterval <= 0 || s.wirer == nil || !s.cfg.AutoWire {
+	if s.cfg.ReconcileInterval <= 0 {
 		return
 	}
 	ticker := time.NewTicker(s.cfg.ReconcileInterval)
@@ -1485,6 +1485,14 @@ func (s *Service) Run(ctx context.Context) {
 	for {
 		// Recomputed every tick: a backend registered at runtime joins.
 		for _, b := range s.all() {
+			rctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+			if err := reconcileServing(rctx, b); err != nil {
+				s.log.Warn("reconciling serving routes and cache failed", "backend", b.Name(), "error", err)
+			}
+			cancel()
+			if s.wirer == nil || !s.cfg.AutoWire {
+				continue
+			}
 			if _, ok := serveLifecycle(b); ok {
 				s.reconcileWiring(ctx, b)
 			} else {
@@ -1497,6 +1505,13 @@ func (s *Service) Run(ctx context.Context) {
 		case <-ticker.C:
 		}
 	}
+}
+
+func reconcileServing(ctx context.Context, b backend.Backend) error {
+	if reconciler, ok := b.(interface{ ReconcileServing(context.Context) error }); ok {
+		return reconciler.ReconcileServing(ctx)
+	}
+	return nil
 }
 
 func (s *Service) adoptPulls(ctx context.Context, b backend.Backend) {

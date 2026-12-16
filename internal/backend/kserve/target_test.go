@@ -160,6 +160,7 @@ func TestRemoteTargetActsAsTheCaller(t *testing.T) {
 	// placeholder key.
 	require.NoError(t, rf.b.Load(ctx, backend.LoadRequest{Name: tinyRepo}))
 	assert.NotNil(t, rf.llmisvc(ctx, "tiny"), "the LLMInferenceService is composed on the target")
+	require.NoError(t, rf.b.ReconcileServing(ctx))
 	_, err = rf.b.ListModels(ctx)
 	require.NoError(t, err)
 	_, err = rf.cs.CoreV1().ConfigMaps(testServingNS).Get(ctx, DefaultCacheIndexConfigMap, metav1.GetOptions{})
