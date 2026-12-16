@@ -196,8 +196,8 @@ github.com/giantswarm/agent-platform-operator v0.9.4 h1:iLm5SNFwTsUEk8RUNhPLjwKY
 github.com/giantswarm/agent-platform-operator v0.9.4/go.mod h1:qH9ETG1XFzdN3bclvtubNpbzYnieIVefRK0oHzC/wIA=
 github.com/giantswarm/gitops-commit v0.19.0 h1:suEhy1WYZNx02vOfQ4pXXLJE1MhUGkNi8dDyjfPOf7I=
 github.com/giantswarm/gitops-commit v0.19.0/go.mod h1:12FmS7cK96YZ+ObNFXmcHV1CZiHdyuSEeMpCzCelmuo=
-github.com/giantswarm/mcp-oauth v1.37.0 h1:gkyA+1abwvRb/kUxsa+Jy76jLJkIzDUH8aUx3ywaxOs=
-github.com/giantswarm/mcp-oauth v1.37.0/go.mod h1:0y0hTq3IdXhgKOZv45aqwPsOAzOU703dpyZczcdlU+c=
+github.com/giantswarm/mcp-oauth v1.40.0 h1:6cTJzTBFRQKL1KPlmWo3rV3L6U4gNGwcH2Pk+T7m4Yo=
+github.com/giantswarm/mcp-oauth v1.40.0/go.mod h1:0y0hTq3IdXhgKOZv45aqwPsOAzOU703dpyZczcdlU+c=
 github.com/giantswarm/mcp-toolkit v0.21.1 h1:T4fEw6/sko7InSOSuWdzNq7HXDhtOcv28vbA9f2cAPY=
 github.com/giantswarm/mcp-toolkit v0.21.1/go.mod h1:CBc2lZfEPfpyW9fwJMIlKrPjmsbCM1/UT7d2wQcQuss=
 github.com/giantswarm/mcp-toolkit/k8s v0.3.0 h1:r+3Jv6yNlUnsx3103GiIDbOQooe2rLWVsjbPCyA2N/I=
