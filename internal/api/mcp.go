@@ -27,7 +27,9 @@ const (
 	ToolGetServingBackend     = "get_serving_backend"
 	ToolListServingBackends   = "list_serving_backends"
 	ToolListDownloadedModels  = "list_downloaded_models"
+	ToolListModels            = "list_models"
 	ToolGetDownloadedModel    = "get_downloaded_model"
+	ToolGetModel              = "get_model"
 	ToolListServedModels      = "list_served_models"
 	ToolDownloadModel         = "download_model"
 	ToolServeModel            = "serve_model"
@@ -49,7 +51,7 @@ const (
 // ToolNames lists every tool the MCP server registers.
 func ToolNames() []string {
 	names := []string{
-		ToolGetInfo, ToolGetServingBackend, ToolListServingBackends, ToolListDownloadedModels, ToolGetDownloadedModel, ToolListServedModels,
+		ToolGetInfo, ToolGetServingBackend, ToolListServingBackends, ToolListDownloadedModels, ToolListModels, ToolGetDownloadedModel, ToolGetModel, ToolListServedModels,
 		ToolDownloadModel, ToolServeModel, ToolStopServingModel, ToolDeleteDownloadedModel,
 		ToolWireModel, ToolUnwireModel, ToolListJobs, ToolGetJob, ToolCancelJob, ToolStopModelDownload,
 		ToolListServingPresets, ToolSearchModelCatalog, ToolCheckModelFit, ToolListServingNodes,
@@ -121,6 +123,9 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 		describe(ToolGetDownloadedModel),
 		inventoryOperation(),
 	), o.getDownloadedModel)
+
+	addTool(s, mcp.NewTool(ToolGetModel, describe(ToolGetModel), readOnly()), o.getAgentModel)
+	addTool(s, mcp.NewTool(ToolListModels, describe(ToolListModels), readOnly()), o.listAgentModels)
 
 	addTool(s, mcp.NewTool(ToolListServedModels,
 		describe(ToolListServedModels),

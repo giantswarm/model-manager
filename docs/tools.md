@@ -16,13 +16,13 @@ Generated from the registered tools (`make tools-doc`); through muster every too
 | `get_downloaded_model` | write |
 | `get_info` | read-only |
 | `get_job` | read-only |
-| `get_model` | write |
+| `get_model` | read-only |
 | `get_serving_backend` | read-only |
 | `list_backends` | read-only |
 | `list_downloaded_models` | write |
 | `list_jobs` | read-only |
 | `list_loaded_models` | read-only |
-| `list_models` | write |
+| `list_models` | read-only |
 | `list_nodes` | write |
 | `list_presets` | read-only |
 | `list_served_models` | read-only |
@@ -631,24 +631,30 @@ Other callers' job IDs return not_found. Kubernetes resource access is checked o
 ## `get_model`
 
 ```text
-Deprecated: use get_downloaded_model, list_served_models, or list_serving_presets for the resource you need.
+Get the configuration and serving status of a model agents can call.
+
+Configuration acceptance is independent of the serving workload. Serving status is Unknown if the target cannot be identified or read.
 ```
 
 ```json
 {
   "additionalProperties": false,
   "properties": {
-    "backend": {
-      "description": "Backend holding the model; else resolved across backends (conflict when several hold it), as list_serving_backends names it; optional with one backend",
+    "name": {
+      "description": "Name of the model agents call",
       "type": "string"
     },
-    "model": {
-      "description": "Model reference, e.g. smollm2:135m or hf.co/org/repo:Q4_K_M",
+    "organization": {
+      "description": "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's",
       "type": "string"
+    },
+    "public": {
+      "description": "With organization: its public namespace, the models it shares with every person on the installation",
+      "type": "boolean"
     }
   },
   "required": [
-    "model"
+    "name"
   ],
   "type": "object"
 }
@@ -752,17 +758,15 @@ Deprecated: call list_served_models instead; model-manager 3.0 removes this name
 ## `list_models`
 
 ```text
-Deprecated for downloaded inventory: call list_downloaded_models instead. Use list_models for organization ModelConfigs.
+List the models agents can call in the installation or an organization.
+
+Set public to list the organization's public models. The caller's Kubernetes permissions decide access.
 ```
 
 ```json
 {
   "additionalProperties": false,
   "properties": {
-    "backend": {
-      "description": "Backend to list, as list_serving_backends names it; optional with one backend",
-      "type": "string"
-    },
     "organization": {
       "description": "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's",
       "type": "string"

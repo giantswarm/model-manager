@@ -34,6 +34,14 @@ var toolDocs = map[string]toolDoc{
 		summary: "Get one downloaded model with its serving state and ModelConfig.",
 		details: inventoryEffects,
 	},
+	ToolGetModel: {
+		summary: "Get the configuration and serving status of a model agents can call.",
+		details: "Configuration acceptance is independent of the serving workload. Serving status is Unknown if the target cannot be identified or read.",
+	},
+	ToolListModels: {
+		summary: "List the models agents can call in the installation or an organization.",
+		details: "Set public to list the organization's public models. The caller's Kubernetes permissions decide access.",
+	},
 	ToolListServedModels: {
 		summary: "List models in the serving lifecycle, including models starting, serving, failed or stopping.",
 		details: "If wiring.reason is \"model config missing\", call wire_model to restore the ModelConfig. " +

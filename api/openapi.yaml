@@ -108,6 +108,67 @@ components:
         - created
         - registered
       type: object
+    AgentModel:
+      additionalProperties: false
+      properties:
+        accepted:
+          type:
+            - boolean
+            - "null"
+        cacheTTL:
+          type: string
+        default:
+          type: boolean
+        displayName:
+          type: string
+        keyState:
+          type: string
+        maxTokens:
+          format: int64
+          type: integer
+        message:
+          type: string
+        model:
+          type: string
+        name:
+          type: string
+        namespace:
+          type: string
+        permissions:
+          $ref: "#/components/schemas/ModelConfigPermissions"
+        promptCaching:
+          type: boolean
+        provider:
+          type: string
+        ready:
+          type: boolean
+        subscription:
+          type: boolean
+      required:
+        - name
+        - namespace
+        - keyState
+        - accepted
+        - ready
+        - message
+      type: object
+    AgentModels:
+      additionalProperties: false
+      properties:
+        models:
+          items:
+            $ref: "#/components/schemas/AgentModel"
+          type:
+            - array
+            - "null"
+        namespace:
+          type: string
+        permissions:
+          $ref: "#/components/schemas/PlacePermissions"
+      required:
+        - namespace
+        - models
+      type: object
     BackendResponse:
       additionalProperties: false
       properties:
@@ -758,6 +819,23 @@ components:
       required:
         - backends
       type: object
+    ListDownloadedModelsOutput:
+      additionalProperties: false
+      properties:
+        errors:
+          additionalProperties:
+            type: string
+          description: Backends that failed to answer, by name; the other backends' results are returned
+          type: object
+        models:
+          items:
+            $ref: "#/components/schemas/ModelView"
+          type:
+            - array
+            - "null"
+      required:
+        - models
+      type: object
     ListJobsOutput:
       additionalProperties: false
       properties:
@@ -786,35 +864,6 @@ components:
             - "null"
       required:
         - loaded
-      type: object
-    ListModelsOutput:
-      additionalProperties: false
-      properties:
-        errors:
-          additionalProperties:
-            type: string
-          description: Backends that failed to answer, by name; the other backends' results are returned
-          type: object
-        modelConfigs:
-          items:
-            $ref: "#/components/schemas/ModelConfig"
-          type:
-            - array
-            - "null"
-        modelConfigsReason:
-          type: string
-        models:
-          items:
-            $ref: "#/components/schemas/ModelView"
-          type:
-            - array
-            - "null"
-        namespace:
-          type: string
-        permissions:
-          $ref: "#/components/schemas/PlacePermissions"
-      required:
-        - models
       type: object
     ListNodesOutput:
       additionalProperties: false
@@ -1127,55 +1176,6 @@ components:
         - onDemand
         - idleEviction
       type: object
-    ModelConfig:
-      additionalProperties: false
-      properties:
-        accepted:
-          type:
-            - boolean
-            - "null"
-        cacheTTL:
-          type: string
-        credentialKey:
-          type: string
-        credentialSecret:
-          type: string
-        default:
-          type: boolean
-        displayName:
-          type: string
-        managedBy:
-          type: string
-        maxTokens:
-          format: int64
-          type: integer
-        message:
-          type: string
-        model:
-          type: string
-        name:
-          type: string
-        namespace:
-          type: string
-        permissions:
-          $ref: "#/components/schemas/ModelConfigPermissions"
-        promptCaching:
-          type: boolean
-        provider:
-          type: string
-        resolvedRefs:
-          type:
-            - boolean
-            - "null"
-        subscription:
-          type: boolean
-      required:
-        - name
-        - namespace
-        - accepted
-        - resolvedRefs
-        - default
-      type: object
     ModelConfigPermissions:
       additionalProperties: false
       properties:
@@ -1227,6 +1227,53 @@ components:
         - namespace
         - ready
         - managed
+      type: object
+    ModelDetail:
+      additionalProperties: false
+      properties:
+        accepted:
+          type:
+            - boolean
+            - "null"
+        cacheTTL:
+          type: string
+        default:
+          type: boolean
+        displayName:
+          type: string
+        keyState:
+          type: string
+        maxTokens:
+          format: int64
+          type: integer
+        message:
+          type: string
+        model:
+          type: string
+        name:
+          type: string
+        namespace:
+          type: string
+        permissions:
+          $ref: "#/components/schemas/ModelConfigPermissions"
+        promptCaching:
+          type: boolean
+        provider:
+          type: string
+        ready:
+          type: boolean
+        servingStatus:
+          type: string
+        subscription:
+          type: boolean
+      required:
+        - servingStatus
+        - name
+        - namespace
+        - keyState
+        - accepted
+        - ready
+        - message
       type: object
     ModelView:
       additionalProperties: false
@@ -2504,18 +2551,11 @@ paths:
           $ref: "#/components/responses/Unauthorized"
       summary: List models in the serving lifecycle, including models starting, serving, failed or stopping.
       x-mcp-tool: list_loaded_models
-  /api/v1/models:
+  /api/v1/model-configs:
     get:
-      description: With organization, lists only ModelConfigs. Set public to select the organization's public namespace.
+      description: Set public to list the organization's public models. The caller's Kubernetes permissions decide access.
       operationId: list_models
       parameters:
-        - description: Backend to list, as list_serving_backends names it; optional with one backend
-          explode: false
-          in: query
-          name: backend
-          schema:
-            description: Backend to list, as list_serving_backends names it; optional with one backend
-            type: string
         - description: "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's"
           explode: false
           in: query
@@ -2535,12 +2575,72 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ListModelsOutput"
+                $ref: "#/components/schemas/AgentModels"
           description: OK
         "401":
           $ref: "#/components/responses/Unauthorized"
-      summary: List backend models and the ModelConfigs of the installation or an organization.
+      summary: List the models agents can call in the installation or an organization.
       x-mcp-tool: list_models
+  /api/v1/model-configs/{name}:
+    get:
+      description: Configuration acceptance is independent of the serving workload. Serving status is Unknown if the target cannot be identified or read.
+      operationId: get_model
+      parameters:
+        - description: "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's"
+          explode: false
+          in: query
+          name: organization
+          schema:
+            description: "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's"
+            type: string
+        - description: "With organization: its public namespace, the models it shares with every person on the installation"
+          explode: false
+          in: query
+          name: public
+          schema:
+            description: "With organization: its public namespace, the models it shares with every person on the installation"
+            type: boolean
+        - description: Name of the model agents call
+          in: path
+          name: name
+          required: true
+          schema:
+            description: Name of the model agents call
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelDetail"
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+      summary: Get the configuration and serving status of a model agents can call.
+      x-mcp-tool: get_model
+  /api/v1/models:
+    get:
+      description: Without backend every backend is listed; one that fails to answer is reported under errors while the others' models are returned. Cache inventory may create scan Pods that mount the model cache read-only.
+      operationId: list_downloaded_models
+      parameters:
+        - description: Backend to list, as list_serving_backends names it; optional with one backend
+          explode: false
+          in: query
+          name: backend
+          schema:
+            description: Backend to list, as list_serving_backends names it; optional with one backend
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListDownloadedModelsOutput"
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+      summary: List downloaded models with their backend, size, serving state and ModelConfig.
+      x-mcp-tool: list_downloaded_models
   /api/v1/models/fit-check:
     post:
       description: "Sizes hub weights (OCI presets from the image), adds serving overhead and vLLM's KV cache at --max-model-len, and compares with the node's free budget less what served models reserve. fits covers the checks made: skippedChecks names those it could not make, reason any estimate. A GPU pool with no ready node is judged on its instance shapes (unverified without them). Says whether the model is cached there and needs a hub token. Cache inventory may create scan Pods that mount the model cache read-only."
@@ -2751,7 +2851,7 @@ paths:
       x-mcp-tool: delete_model
     get:
       description: Cache inventory may create scan Pods that mount the model cache read-only.
-      operationId: get_model
+      operationId: get_downloaded_model
       parameters:
         - description: Model reference, e.g. smollm2:135m or hf.co/org/repo:Q4_K_M
           in: path
@@ -2776,8 +2876,8 @@ paths:
           description: OK
         "401":
           $ref: "#/components/responses/Unauthorized"
-      summary: Get a cached, serving, or preset model and its ModelConfig.
-      x-mcp-tool: get_model
+      summary: Get one downloaded model with its serving state and ModelConfig.
+      x-mcp-tool: get_downloaded_model
   /api/v1/nodes:
     get:
       description: "kserve: accelerator nodes only; eligible and eligibilityReason say whether a model can be served there, and serve_model, download_model and check_model_fit refuse an ineligible node with that reason. modelImageEligible says the same for a preset served from an OCI model image. ollama and lemonade: the proxied host, always eligible. lmstudio answers unsupported: LM Studio exposes no host hardware. Cache inventory may create scan Pods that mount the model cache read-only."

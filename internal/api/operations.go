@@ -6,11 +6,9 @@ import (
 	"slices"
 
 	"github.com/giantswarm/mcp-toolkit/toolpolicy"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
 	"github.com/giantswarm/model-manager/internal/backend"
 	"github.com/giantswarm/model-manager/internal/buildinfo"
-	"github.com/giantswarm/model-manager/internal/idtoken"
 	"github.com/giantswarm/model-manager/internal/jobs"
 	"github.com/giantswarm/model-manager/internal/organizations"
 	"github.com/giantswarm/model-manager/internal/registry"
@@ -157,12 +155,6 @@ type ListDownloadedModelsInput struct {
 	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend to list, as list_serving_backends names it; optional with one backend"`
 }
 
-// ListModelsInput is list_models' input.
-type ListModelsInput struct {
-	ListDownloadedModelsInput
-	Owner
-}
-
 // Owner names whose ModelConfigs a call acts on.
 type Owner struct {
 	Organization string `json:"organization,omitempty" query:"organization" doc:"Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's"`
@@ -178,75 +170,30 @@ type ListDownloadedModelsOutput struct {
 	BackendFailures
 }
 
-// ListModelsOutput is the inventory and the ModelConfigs of the requested scope.
-type ListModelsOutput struct {
-	ListDownloadedModelsOutput
-	Namespace          string                          `json:"namespace,omitempty"`
-	ModelConfigs       []organizations.ModelConfig     `json:"modelConfigs,omitempty"`
-	ModelConfigsReason string                          `json:"modelConfigsReason,omitempty"`
-	Permissions        *organizations.PlacePermissions `json:"permissions,omitempty"`
-}
-
 func (o *operations) listDownloadedModels(ctx context.Context, in ListDownloadedModelsInput) (*ListDownloadedModelsOutput, error) {
-	inventory, err := o.listBackendModels(ctx, in)
-	if err != nil {
-		return nil, err
-	}
-	inventory.Models = slices.DeleteFunc(inventory.Models, func(model service.ModelView) bool {
-		return model.Downloaded != nil && !*model.Downloaded
-	})
-	return inventory, nil
-}
-
-func (o *operations) listBackendModels(ctx context.Context, in ListDownloadedModelsInput) (*ListDownloadedModelsOutput, error) {
 	models, errs, err := o.svc.ListModels(ctx, in.Backend)
 	if err != nil {
 		return nil, err
 	}
+	models = slices.DeleteFunc(models, func(model service.ModelView) bool {
+		return model.Downloaded != nil && !*model.Downloaded
+	})
 	return &ListDownloadedModelsOutput{Models: models, BackendFailures: failures(errs)}, nil
 }
 
-func (o *operations) listModels(ctx context.Context, in ListModelsInput) (*ListModelsOutput, error) {
-	out := &ListModelsOutput{ListDownloadedModelsOutput: ListDownloadedModelsOutput{Models: []service.ModelView{}}}
-	if in.Organization != "" || in.Public {
-		// An organization holds no downloaded models: the backends are the
-		// installation's.
-		list, err := o.placeModelConfigs(ctx, in.owner())
-		if err != nil {
-			return nil, err
-		}
-		out.Namespace, out.ModelConfigs, out.Permissions = list.Namespace, list.ModelConfigs, list.Permissions
-		return out, nil
-	}
-	inventory, err := o.listBackendModels(ctx, in.ListDownloadedModelsInput)
+func (o *operations) listAgentModels(ctx context.Context, in Owner) (*organizations.AgentModels, error) {
+	place, err := o.modelPlace(ctx, in)
 	if err != nil {
 		return nil, err
 	}
-	out.ListDownloadedModelsOutput = *inventory
-	if o.orgs != nil {
-		list, err := o.placeModelConfigs(ctx, in.owner())
-		if err != nil {
-			if _, callerToken := idtoken.FromContext(ctx); callerToken && apierrors.IsUnauthorized(err) {
-				return nil, err
-			}
-			out.ModelConfigsReason = publicErrorMessage(err)
-			return out, nil
-		}
-		out.Namespace, out.ModelConfigs, out.Permissions = list.Namespace, list.ModelConfigs, list.Permissions
-	}
-	return out, nil
+	return o.orgs.ListAgentModels(ctx, place)
 }
 
-// placeModelConfigs lists the ModelConfigs of the place o names.
-func (o *operations) placeModelConfigs(ctx context.Context, owner organizations.Owner) (*organizations.List, error) {
+func (o *operations) modelPlace(ctx context.Context, owner Owner) (*organizations.Place, error) {
 	if o.orgs == nil {
 		return nil, fmt.Errorf("%w: agent wiring is disabled on this model-manager, so it serves no ModelConfigs", backend.ErrUnsupported)
 	}
-	place, err := o.orgs.Place(ctx, owner)
-	if err != nil {
-		return nil, err
-	}
-	return o.orgs.ListModelConfigs(ctx, place)
+	return o.orgs.Place(ctx, owner.owner())
 }
 
 // GetModelInput is get_downloaded_model's input. On REST the model reference is one
@@ -257,12 +204,21 @@ type GetModelInput struct {
 	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend holding the model; else resolved across backends (conflict when several hold it), as list_serving_backends names it; optional with one backend"`
 }
 
-func (o *operations) getModel(ctx context.Context, in GetModelInput) (*service.ModelView, error) {
-	return o.svc.GetModel(ctx, in.Backend, in.Model)
-}
-
 func (o *operations) getDownloadedModel(ctx context.Context, in GetModelInput) (*service.ModelView, error) {
 	return o.svc.GetDownloadedModel(ctx, in.Backend, in.Model)
+}
+
+type GetAgentModelInput struct {
+	Owner
+	Name string `json:"name" path:"name" doc:"Name of the model agents call"`
+}
+
+func (o *operations) getAgentModel(ctx context.Context, in GetAgentModelInput) (*organizations.ModelDetail, error) {
+	place, err := o.modelPlace(ctx, in.Owner)
+	if err != nil {
+		return nil, err
+	}
+	return o.orgs.GetModel(ctx, place, in.Name, o.svc)
 }
 
 // ListLoadedModelsInput is list_served_models' input.
