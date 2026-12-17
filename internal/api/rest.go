@@ -258,7 +258,8 @@ type errorDetail struct {
 	Message string
 	// Apps are the provider Apps (muster's names) the person must grant,
 	// with code grant_required.
-	Apps []string
+	Apps       []string
+	ConnectURL string
 	// PullRequests are the pull requests a commit opened in the repositories
 	// before the one it was refused in: they stay open.
 	PullRequests []string

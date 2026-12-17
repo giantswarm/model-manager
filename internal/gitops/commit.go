@@ -51,27 +51,22 @@ var (
 // or with one GitHub refused; the message names the consent that gives one.
 var ErrAuthRequired = errors.New("GitHub authorization required")
 
-// ErrGrantRequired is a commit the person has not granted the GitHub App
-// for: the call needs their grant of App, which muster keeps. The MCP answer
-// names App so muster turns it into the App's sign-in. It is an
-// ErrAuthRequired.
+// ErrGrantRequired asks the caller for the GitHub App grant a commit needs.
 type ErrGrantRequired struct {
-	// App is the provider App, by muster's name for it.
-	App string
-	// Reason says what the grant is for.
-	Reason string
+	App        string
+	Reason     string
+	ConnectURL string
 }
 
 func (e *ErrGrantRequired) Error() string { return e.Reason }
 
 func (e *ErrGrantRequired) Unwrap() error { return ErrAuthRequired }
 
-// GitHubUserAccessToken is a GitHub App user access token for one commit,
-// obtained through muster's broker, with the login GET /user answered for
-// it. Commit mode opens the pull request with that token.
+// GitHubUserAccessToken is a GitHub App user access token and its verified login.
 type GitHubUserAccessToken struct {
-	Login string
-	Token string
+	Login   string
+	Token   string
+	Refused func(context.Context) error
 }
 
 // GitHubUser fetches the person's GitHub App user access token for one
@@ -315,7 +310,7 @@ type planned struct {
 // base got meanwhile, a stale branch, a write GitHub refuses) after the pull
 // requests of the repositories before it are open: the refusal is an
 // *OpenedError naming them.
-func (c *Committer) Commit(ctx context.Context, req Request) (*Result, error) {
+func (c *Committer) Commit(ctx context.Context, req Request) (_ *Result, commitErr error) {
 	locs, err := c.locations(ctx, req)
 	if err != nil {
 		return nil, err
@@ -328,6 +323,13 @@ func (c *Committer) Commit(ctx context.Context, req Request) (*Result, error) {
 	}
 	if gh == nil || gh.Token == "" {
 		return nil, fmt.Errorf("%w: commit mode opens the pull request with your GitHub authorization, and this call carries none: %s", ErrAuthRequired, signIn)
+	}
+	if gh.Refused != nil {
+		defer func() {
+			if auth, ok := errors.AsType[*forge.AuthError](commitErr); ok && auth.Status == http.StatusUnauthorized {
+				commitErr = errors.Join(gh.Refused(ctx), commitErr)
+			}
+		}()
 	}
 	var remote Remote
 	branch := "model-manager/" + req.Verb + "-" + req.Subject
@@ -1187,7 +1189,7 @@ func (c *Committer) commitError(err error) error {
 		}
 		return fmt.Errorf("%w: GitHub refused your grant on %s (status %d): the GitHub App you granted in muster as %s must be installed on the repository and your account must be allowed to push to it; to renew the grant, core_auth_login app=%s", ErrAuthRequired, auth.Op, auth.Status, c.grantApp, c.grantApp)
 	}
-	return fmt.Errorf("%w: GitHub refused your token on %s (status %d): reconnect model-manager in muster (core_auth_login server=model-manager) — the App must be installed on the repository and your account must be allowed to push to it", ErrAuthRequired, auth.Op, auth.Status)
+	return fmt.Errorf("%w: GitHub refused your token on %s (status %d): the App must be installed on the repository and your account must be allowed to push to it: %w", ErrAuthRequired, auth.Op, auth.Status, auth)
 }
 
 func nested(obj *unstructured.Unstructured, fields ...string) string {

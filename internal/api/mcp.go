@@ -87,13 +87,17 @@ func inventoryOperation() mcp.ToolOption {
 // build is what get_info and the MCP server identity report as the version.
 func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *mcpserver.MCPServer {
 	o := newOperations(svc, build, opts...)
-	s := mcpserver.NewMCPServer("model-manager", build.Version, append(tracingOptions(),
+	options := append(tracingOptions(),
 		policymcpgo.New(o.policy),
 		mcpserver.WithOutputSchemaValidation(),
 		brandmcpgo.WithGiantSwarmIcon(),
 		mcpserver.WithToolCapabilities(false),
 		mcpserver.WithInstructions("Call list_serving_backends to discover the configured backends and their capabilities. Download models, track download and serving jobs with get_job, and serve downloaded models or available serving presets. ModelConfigs make models available to agents. Use list_serving_presets, search_model_catalog, check_model_fit and list_serving_nodes when the backend supports them. Supply backend when a model reference is ambiguous. add_serving_backend registers or replaces a runtime backend; remove_serving_backend removes its registration."),
-	)...)
+	)
+	if o.githubElicitation != nil {
+		options = append(options, mcpserver.WithToolHandlerMiddleware(o.githubElicitation.middleware))
+	}
+	s := mcpserver.NewMCPServer("model-manager", build.Version, options...)
 	o.registerBackendTools(s)
 
 	addTool(s, mcp.NewTool(ToolGetInfo,
@@ -243,6 +247,11 @@ func addTool[I, O any](s *mcpserver.MCPServer, tool mcp.Tool, run func(context.C
 		}
 		out, err := run(ctx, in)
 		if err != nil {
+			if grant, ok := errors.AsType[*gitops.ErrGrantRequired](err); ok && grant.ConnectURL != "" && len(openedPullRequests(err)) == 0 {
+				if offer, ok := ctx.Value(githubElicitationKey{}).(githubOffer); ok {
+					return offer(grant)
+				}
+			}
 			return errResult(ctx, err), nil
 		}
 		return mcp.NewToolResultStructuredOnly(out), nil
@@ -260,7 +269,10 @@ const statusGrantRequired = "grant_required"
 func errResult(ctx context.Context, err error) *mcp.CallToolResult {
 	status, detail := classify(ctx, err)
 	if grant, ok := errors.AsType[*gitops.ErrGrantRequired](err); ok {
-		structured := map[string]any{"status": detail.Code, "apps": detail.Apps, "message": grant.Reason}
+		structured := map[string]any{"status": detail.Code, "message": grant.Reason}
+		if len(detail.Apps) > 0 {
+			structured["apps"] = detail.Apps
+		}
 		if len(detail.PullRequests) > 0 {
 			structured["pullRequests"] = detail.PullRequests
 		}
