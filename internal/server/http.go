@@ -42,6 +42,7 @@ type Config struct {
 // Server is the assembled HTTP server.
 type Server struct {
 	http            *http.Server
+	mcp             *mcpserver.StreamableHTTPServer
 	oauth           *oauthRuntime
 	log             *slog.Logger
 	health          *health.Health
@@ -70,7 +71,13 @@ func New(cfg Config, svc *service.Service, rest *api.REST, mcpSrv *mcpserver.MCP
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
 	})
-	s := &Server{log: log, health: healthState, shutdownContext: cfg.ShutdownContext}
+	listener := &http.Server{
+		Addr:              cfg.Addr,
+		ReadHeaderTimeout: 10 * time.Second,
+		// No WriteTimeout: MCP streams and long pulls outlive any fixed value.
+		IdleTimeout: 120 * time.Second,
+	}
+	s := &Server{http: listener, log: log, health: healthState, shutdownContext: cfg.ShutdownContext}
 	if cfg.OAuth != nil {
 		o, err := newOAuth(*cfg.OAuth, cfg.MCPPath, log)
 		if err != nil {
@@ -101,22 +108,18 @@ func New(cfg Config, svc *service.Service, rest *api.REST, mcpSrv *mcpserver.MCP
 	if cfg.MCPEnabled && mcpSrv != nil {
 		// mcp-go reads a POST body whole before validating it
 		// (CVE-2026-108859): the bound keeps that read to what the REST API accepts.
-		mcpHandler := mcpserver.NewStreamableHTTPServer(mcpSrv, mcpserver.WithEndpointPath(cfg.MCPPath), mcpserver.WithStateLess(true),
+		mcpHandler := mcpserver.NewStreamableHTTPServer(mcpSrv, mcpserver.WithStreamableHTTPServer(listener),
+			mcpserver.WithEndpointPath(cfg.MCPPath), mcpserver.WithStateLess(true),
 			mcpserver.WithAllowedHosts(cfg.Origins.AllowedHosts...))
 		protectedMCP, err := protect(mcpHandler)
 		if err != nil {
 			return nil, err
 		}
 		mux.Handle(cfg.MCPPath, protectedMCP)
+		s.mcp = mcpHandler
 	}
 
-	s.http = &http.Server{
-		Addr:              cfg.Addr,
-		Handler:           otelhttp.NewHandler(mux, "model-manager", otelhttp.WithFilter(traced)),
-		ReadHeaderTimeout: 10 * time.Second,
-		// No WriteTimeout: MCP streams and long pulls outlive any fixed value.
-		IdleTimeout: 120 * time.Second,
-	}
+	listener.Handler = otelhttp.NewHandler(mux, "model-manager", otelhttp.WithFilter(traced))
 	healthState.SetReady(true)
 	return s, nil
 }
@@ -154,7 +157,11 @@ func (s *Server) Run(ctx context.Context) error {
 	if shutdownContext == nil {
 		shutdownContext = func() context.Context { return context.WithoutCancel(ctx) }
 	}
-	err := httpx.RunWithShutdownContext(servingContext, s.http, 15*time.Second, shutdownContext)
+	shutdown := s.http.Shutdown
+	if s.mcp != nil {
+		shutdown = s.mcp.Shutdown
+	}
+	err := httpx.RunWithShutdown(servingContext, s.http, 15*time.Second, shutdownContext, shutdown)
 	s.health.SetReady(false)
 	if err != nil {
 		err = errors.Join(err, s.http.Close())

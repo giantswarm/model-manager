@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/stretchr/testify/require"
 
 	"github.com/giantswarm/model-manager/internal/api"
@@ -54,7 +55,11 @@ func TestAuthenticatedRequestsAndDrain(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("listener did not start")
 	}
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{
+		// Reuse can leave an unused speculative connection in StateNew during shutdown.
+		Transport: &http.Transport{DisableKeepAlives: true},
+		Timeout:   5 * time.Second,
+	}
 	call := func(method, path, token, body string) (*http.Response, string) {
 		t.Helper()
 		request, err := http.NewRequestWithContext(t.Context(), method, "http://"+address+path, strings.NewReader(body))
@@ -87,6 +92,37 @@ func TestAuthenticatedRequestsAndDrain(t *testing.T) {
 	response, body = call(http.MethodPost, "/mcp", token, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"pilot-test","version":"1"}}}`)
 	require.Equal(t, http.StatusOK, response.StatusCode)
 	require.Contains(t, body, "protocolVersion")
+	legacyStream, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+address+"/mcp", nil)
+	require.NoError(t, err)
+	legacyStream.Header.Set("Accept", "text/event-stream")
+	modernStream, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+address+"/mcp", strings.NewReader(`{
+		"jsonrpc":"2.0","id":2,"method":"subscriptions/listen","params":{
+			"notifications":{"toolsListChanged":true},
+			"_meta":{
+				"io.modelcontextprotocol/protocolVersion":"2026-07-28",
+				"io.modelcontextprotocol/clientInfo":{"name":"pilot-test","version":"1"},
+				"io.modelcontextprotocol/clientCapabilities":{}
+			}
+		}
+	}`))
+	require.NoError(t, err)
+	modernStream.Header.Set("Accept", "application/json, text/event-stream")
+	modernStream.Header.Set("Content-Type", "application/json")
+	modernStream.Header.Set(mcp.HeaderProtocolVersion, mcp.ProtocolVersion20260728)
+	modernStream.Header.Set(mcp.HeaderMethod, string(mcp.MethodSubscriptionsListen))
+	streamsDone := make(chan error, 2)
+	for _, streamRequest := range []*http.Request{legacyStream, modernStream} {
+		streamRequest.Header.Set("Authorization", "Bearer "+token)
+		streamResponse, err := client.Do(streamRequest)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = streamResponse.Body.Close() })
+		require.Equal(t, http.StatusOK, streamResponse.StatusCode)
+		require.Contains(t, streamResponse.Header.Get("Content-Type"), "text/event-stream")
+		go func() {
+			_, err := io.Copy(io.Discard, streamResponse.Body)
+			streamsDone <- err
+		}()
+	}
 	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+address+api.Prefix+"/backend", nil)
 	require.NoError(t, err)
 	request.Header.Set("Authorization", "Bearer "+token)
@@ -108,6 +144,14 @@ func TestAuthenticatedRequestsAndDrain(t *testing.T) {
 		t.Fatal("request did not enter handler")
 	}
 	cancel()
+	for range 2 {
+		select {
+		case err := <-streamsDone:
+			require.NoError(t, err)
+		case <-time.After(2 * time.Second):
+			t.Fatal("MCP stream remained open during shutdown")
+		}
+	}
 	require.Eventually(t, func() bool {
 		probe := httptest.NewRecorder()
 		server.health.Readiness(probe, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/readyz", nil))
