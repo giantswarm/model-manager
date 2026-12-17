@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"path"
 	"slices"
 	"strconv"
@@ -21,6 +22,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
+	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 )
 
 // modelImagePlatform is the platform a model image's size is read for. The
@@ -58,13 +60,98 @@ var registryRequestTimeout = 1500 * time.Millisecond
 var registryBackoff = remote.Backoff{Duration: 100 * time.Millisecond, Factor: 2, Steps: 3}
 
 // registryTransport is the transport model images are read through: the
-// default one with every step of a request bounded (registryRequestTimeout).
-func registryTransport() http.RoundTripper {
+// default one with every step of a request bounded (registryRequestTimeout),
+// dialling directly, never through HTTP_PROXY or HTTPS_PROXY. It dials the
+// registry the storage URI names (registry, as name.Registry gives it) as
+// any address, an in-cluster mirror included, and every other host the read
+// is sent to — a redirect, a token realm, blob storage — on a public address
+// only (giantswarm/giantswarm#39891).
+func registryTransport(registry string) http.RoundTripper {
 	t := remote.DefaultTransport.(*http.Transport).Clone()
-	t.DialContext = (&net.Dialer{Timeout: registryRequestTimeout, KeepAlive: 30 * time.Second}).DialContext
+	t.Proxy = nil
+	own := &net.Dialer{Timeout: registryRequestTimeout, KeepAlive: 30 * time.Second}
+	other := &net.Dialer{Timeout: registryRequestTimeout, KeepAlive: 30 * time.Second, Control: dialPublicOnly}
+	trusted := registryAddrs(registry)
+	t.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if slices.ContainsFunc(trusted, func(a string) bool { return strings.EqualFold(a, addr) }) {
+			return own.DialContext(ctx, network, addr)
+		}
+		conn, err := other.DialContext(ctx, network, addr)
+		if errors.Is(err, errNotPublic) {
+			// The host as the request named it: never the address it
+			// resolves to.
+			return nil, fmt.Errorf("%s %w", addr, errNotPublic)
+		}
+		return conn, err
+	}
 	t.TLSHandshakeTimeout = registryRequestTimeout
 	t.ResponseHeaderTimeout = registryRequestTimeout
 	return otelhttp.NewTransport(t)
+}
+
+// errNotPublic is registryTransport's refusal to dial a host other than the
+// registry's own on an address that is not public.
+var errNotPublic = errors.New("does not resolve to a public address")
+
+// registryAddrs are the host:port addresses the registry's own requests
+// dial: its port as written, else https's and http's (the registry client
+// pings both for a registry it may reach over http).
+func registryAddrs(registry string) []string {
+	if _, _, err := net.SplitHostPort(registry); err == nil {
+		return []string{registry}
+	}
+	host := strings.Trim(registry, "[]")
+	return []string{net.JoinHostPort(host, "443"), net.JoinHostPort(host, "80")}
+}
+
+// dialPublicOnly is a dialer's Control that refuses an address that is not
+// public: loopback, private, link-local, unspecified, multicast or another
+// special-purpose one, whatever name resolved to it.
+func dialPublicOnly(_, address string, _ syscall.RawConn) error {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return err
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil || !publicAddr(ip) {
+		return errNotPublic
+	}
+	return nil
+}
+
+// nonPublic are the special-purpose ranges (RFC 6890 and successors) the
+// net/netip predicates do not cover: shared address space (CGNAT, used for
+// pod and service networks), IETF protocol assignments, benchmarking,
+// documentation, reserved, and their IPv6 counterparts. The same list as
+// agent-manager's registry client (giantswarm/agent-manager#731).
+var nonPublic = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("192.0.2.0/24"),
+	netip.MustParsePrefix("198.18.0.0/15"),
+	netip.MustParsePrefix("198.51.100.0/24"),
+	netip.MustParsePrefix("203.0.113.0/24"),
+	netip.MustParsePrefix("240.0.0.0/4"),
+	netip.MustParsePrefix("64:ff9b::/96"),
+	netip.MustParsePrefix("64:ff9b:1::/48"),
+	netip.MustParsePrefix("100::/64"),
+	netip.MustParsePrefix("2001::/23"),
+	netip.MustParsePrefix("2001:db8::/32"),
+}
+
+// publicAddr reports whether ip is a public unicast address.
+func publicAddr(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	if !ip.IsGlobalUnicast() || ip.IsPrivate() {
+		return false
+	}
+	for _, p := range nonPublic {
+		if p.Contains(ip) {
+			return false
+		}
+	}
+	return true
 }
 
 // retryRegistry says which failed registry requests are retried: a timeout
@@ -77,15 +164,34 @@ func retryRegistry(err error) bool {
 
 // describeRegistryFailure words a failed model image read: a registry that
 // did not answer within the budget — its timed-out requests retried
-// (retryRegistry) — is named as such; every other error is given as it is.
-// The registry client joins the errors of its ping (https, then http) into
-// one that does not unwrap, so a timeout is also recognised by its message.
+// (retryRegistry) — is named as such; every other error is given as it is,
+// but for a registry's error answer (registryAnswer). The registry client
+// joins the errors of its ping (https, then http) into one that does not
+// unwrap, so a timeout is also recognised by its message.
 func describeRegistryFailure(err error, budget time.Duration) string {
-	msg := err.Error()
-	if ne := net.Error(nil); (errors.As(err, &ne) && ne.Timeout()) || strings.Contains(msg, "timeout") || strings.Contains(msg, context.DeadlineExceeded.Error()) {
+	raw := err.Error()
+	msg := registryAnswer(err)
+	if ne := net.Error(nil); (errors.As(err, &ne) && ne.Timeout()) || strings.Contains(raw, "timeout") || strings.Contains(raw, context.DeadlineExceeded.Error()) {
 		return fmt.Sprintf("the registry did not answer within %s, timed-out requests retried (%s)", budget, msg)
 	}
 	return msg
+}
+
+// registryAnswer is the text of a failed read: for an error answer of the
+// registry (or of a host it sent the read to), the request's method and host
+// and the status only. The answer's body — and the error messages the
+// registry client parses out of it — is never given: it is text of a server
+// the caller of check_model_fit does not run.
+func registryAnswer(err error) string {
+	var te *transport.Error
+	if !errors.As(err, &te) {
+		return err.Error()
+	}
+	status := fmt.Sprintf("the registry answered %d %s", te.StatusCode, http.StatusText(te.StatusCode))
+	if te.Request == nil || te.Request.URL == nil {
+		return status
+	}
+	return fmt.Sprintf("%s %s: %s", te.Request.Method, te.Request.URL.Host, status)
 }
 
 // modelImage is what a preset served from a model image says about itself,
@@ -138,7 +244,7 @@ func readModelImage(ctx context.Context, storageURI string) (modelImage, error) 
 		return modelImage{}, fmt.Errorf("parse %s: %w", storageURI, err)
 	}
 	img, err := remote.Image(ref, remote.WithContext(ctx), remote.WithAuth(authn.Anonymous), remote.WithPlatform(modelImagePlatform),
-		remote.WithTransport(registryTransport()), remote.WithRetryPredicate(retryRegistry), remote.WithRetryBackoff(registryBackoff))
+		remote.WithTransport(registryTransport(ref.Context().RegistryStr())), remote.WithRetryPredicate(retryRegistry), remote.WithRetryBackoff(registryBackoff))
 	if err != nil {
 		return modelImage{}, fmt.Errorf("read the manifest of %s: %w", ref, err)
 	}

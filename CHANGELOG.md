@@ -9,3 +9,7 @@ The changes of each release are in its notes on GitHub Releases:
 
 - `list_models` and `get_model` now read the models agents can call. Use `list_downloaded_models` and `get_downloaded_model` for cached weights, and `list_served_models` for active rollouts.
 - REST `/api/v1/model-configs` and `/api/v1/model-configs/{name}` read model configuration. REST `/api/v1/models` and `/api/v1/models/{name}` only return downloaded models.
+
+### Fixed
+
+- `check_model_fit` reads a model image from the registry its `storageUri` names, an in-cluster mirror included, and follows a redirect, token realm or blob location on another host to public addresses only. It no longer uses `HTTP_PROXY` or `HTTPS_PROXY` for these reads, and a failed read gives the registry's status code, not its answer's body. With a mirror that sends blob reads to a private address, the fit check uses the preset's weights and skips the KV cache and compute capability checks.
