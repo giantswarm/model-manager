@@ -17,6 +17,7 @@ type AgentModel struct {
 	Name          string                  `json:"name"`
 	Namespace     string                  `json:"namespace"`
 	DisplayName   string                  `json:"displayName,omitempty"`
+	ManagedBy     string                  `json:"managedBy,omitempty"`
 	Provider      string                  `json:"provider,omitempty"`
 	Model         string                  `json:"model,omitempty"`
 	Subscription  bool                    `json:"subscription,omitempty"`
@@ -79,7 +80,8 @@ func (s *Service) GetModel(ctx context.Context, place *Place, name string, serve
 func agentModel(config ModelConfig) AgentModel {
 	model := AgentModel{
 		Name: config.Name, Namespace: config.Namespace, DisplayName: config.DisplayName,
-		Provider: config.Provider, Model: config.Model, Subscription: config.Subscription,
+		ManagedBy: config.ManagedBy,
+		Provider:  config.Provider, Model: config.Model, Subscription: config.Subscription,
 		Default: config.Default, Accepted: config.Accepted, Permissions: config.Permissions,
 		MaxTokens: config.MaxTokens, PromptCaching: config.PromptCaching, CacheTTL: config.CacheTTL,
 	}
