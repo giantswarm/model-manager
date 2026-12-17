@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"sort"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
@@ -115,6 +116,15 @@ func (m *Manager) GetFor(ctx context.Context, id string) (Job, error) {
 	if owner == (taskOwner{}) && !m.allowAnonymous {
 		return Job{}, ErrIdentityRequired
 	}
+	if m.shared != nil {
+		storageContext, stop := sharedContext(ctx)
+		record, err := m.shared.lookup(storageContext, id)
+		stop()
+		if err != nil {
+			return Job{}, sharedError(err)
+		}
+		return m.sharedVisible(ctx, record, digest(owner))
+	}
 	m.mu.Lock()
 	entry, ok := m.jobs[id]
 	if !ok || entry.owner != owner {
@@ -131,6 +141,17 @@ func (m *Manager) GetFor(ctx context.Context, id string) (Job, error) {
 	return job, nil
 }
 
+func (m *Manager) sharedVisible(ctx context.Context, record jobRecord, owner string) (Job, error) {
+	if record.Owner != owner || m.sharedAuthorize == nil {
+		return Job{}, ErrNotFound
+	}
+	job := record.snapshot()
+	if err := m.sharedAuthorize(ctx, job); err != nil {
+		return Job{}, err
+	}
+	return job, nil
+}
+
 // ListFor omits tasks the user does not own or cannot currently access.
 func (m *Manager) ListFor(ctx context.Context, backendName backend.Name) ([]Job, error) {
 	owner, err := ownerFrom(ctx)
@@ -139,6 +160,32 @@ func (m *Manager) ListFor(ctx context.Context, backendName backend.Name) ([]Job,
 	}
 	if owner == (taskOwner{}) && !m.allowAnonymous {
 		return nil, ErrIdentityRequired
+	}
+	if m.shared != nil {
+		storageContext, stop := sharedContext(ctx)
+		records, err := m.shared.list(storageContext)
+		stop()
+		if err != nil {
+			return nil, sharedError(err)
+		}
+		sort.Slice(records, func(i, j int) bool { return jobBefore(records[i].Job, records[j].Job) })
+		out := make([]Job, 0)
+		digestOwner := digest(owner)
+		for _, record := range records {
+			if backendName != "" && record.Job.Backend != backendName {
+				continue
+			}
+			visible, err := m.sharedVisible(ctx, record, digestOwner)
+			if err == nil {
+				out = append(out, visible)
+			} else if !hiddenFromList(err) {
+				return nil, err
+			}
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+		}
+		return out, nil
 	}
 	all := m.List()
 	out := make([]Job, 0, len(all))
@@ -170,7 +217,7 @@ func (m *Manager) CancelFor(ctx context.Context, id string) (Job, error) {
 	if _, err := m.GetFor(ctx, id); err != nil {
 		return Job{}, err
 	}
-	return m.Cancel(id)
+	return m.CancelContext(ctx, id)
 }
 
 func cloneObject(object *backend.JobObject) *backend.JobObject {

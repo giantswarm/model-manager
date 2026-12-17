@@ -20,4 +20,12 @@ namespace, and the kserve backend works through the Kubernetes API.
 {{- $volumes = append $volumes (dict "name" "github-token-exchange-ca" "secret" (dict "secretName" . "items" (list (dict "key" "ca.crt" "path" "ca.crt")))) }}
 {{- end }}
 {{- end }}
-{{ include "helm-mcp-lib.deployment" (dict "ctx" . "args" $args "volumeMounts" $volumeMounts "volumes" $volumes) }}
+{{- $env := list }}
+{{- if .Values.jobs.shared }}
+{{- if not (and $oauth.enabled (eq $oauth.authorizationServer.storage.type "valkey") $oauth.authorizationServer.storage.valkey.username $oauth.authorizationServer.storage.valkey.keyPrefix) }}
+{{- fail "jobs.shared requires OAuth Valkey storage with a username and keyPrefix" }}
+{{- end }}
+{{- $args = append $args "--shared-jobs" }}
+{{- $env = append $env (dict "name" "MODEL_MANAGER_STATIC_BACKEND_REVISION" "valueFrom" (dict "fieldRef" (dict "fieldPath" "metadata.labels['pod-template-hash']"))) }}
+{{- end }}
+{{ include "helm-mcp-lib.deployment" (dict "ctx" . "args" $args "env" $env "volumeMounts" $volumeMounts "volumes" $volumes) }}

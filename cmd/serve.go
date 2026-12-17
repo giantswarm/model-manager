@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"os"
 	"os/signal"
 	"slices"
@@ -20,6 +21,7 @@ import (
 	"github.com/giantswarm/mcp-toolkit/telemetry/tracing"
 	"github.com/giantswarm/mcp-toolkit/toolpolicy"
 	"github.com/spf13/cobra"
+	valkey "github.com/valkey-io/valkey-go"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
 	"k8s.io/client-go/discovery"
@@ -105,7 +107,9 @@ type serveOptions struct {
 	githubExchangeAudience        string
 	githubExchangeCAFile          string
 
-	jobRetention time.Duration
+	jobRetention          time.Duration
+	sharedJobs            bool
+	staticBackendRevision string
 }
 
 // kserveFlags are the kserve driver's settings. Empty serving-layer values are
@@ -244,6 +248,8 @@ environment variable named next to it; flags win over the environment.`,
 	f.StringVar(&o.githubExchangeAudience, "github-token-exchange-audience", envOr("MODEL_MANAGER_GITHUB_TOKEN_EXCHANGE_AUDIENCE", ""), "RFC 8693 audience: the provider App (muster's aggregator.providerApps name) whose grant the broker releases, named in grant_required answers (MODEL_MANAGER_GITHUB_TOKEN_EXCHANGE_AUDIENCE)")
 	f.StringVar(&o.githubExchangeCAFile, "github-token-exchange-ca-file", envOr("MODEL_MANAGER_GITHUB_TOKEN_EXCHANGE_CA_FILE", ""), "Additional CA bundle for token exchange (MODEL_MANAGER_GITHUB_TOKEN_EXCHANGE_CA_FILE)")
 	f.StringVar(&o.githubAPIURL, "github-api-url", envOr("MODEL_MANAGER_GITHUB_API_URL", server.DefaultGitHubAPIURL), "GitHub REST API base URL for GET /user on the fetched user access token and commit mode's pull request (MODEL_MANAGER_GITHUB_API_URL)")
+	f.BoolVar(&o.sharedJobs, "shared-jobs", envBool("MODEL_MANAGER_SHARED_JOBS", false), "Share job state through the configured OAuth Valkey")
+	f.StringVar(&o.staticBackendRevision, "static-backend-revision", envOr("MODEL_MANAGER_STATIC_BACKEND_REVISION", ""), "Stable revision of the static backends across model-manager replicas")
 	f.DurationVar(&o.jobRetention, "job-retention", envDuration("MODEL_MANAGER_JOB_RETENTION", 24*time.Hour), "How long finished jobs stay listed (MODEL_MANAGER_JOB_RETENTION)")
 	return cmd
 }
@@ -314,6 +320,14 @@ func runServe(ctx context.Context, o *serveOptions) error {
 	if err != nil {
 		return err
 	}
+	if o.sharedJobs {
+		if oauthSettings.Valkey == nil || oauthSettings.Valkey.Username == "" || oauthSettings.Valkey.KeyPrefix == "" {
+			return errors.New("shared jobs require OAuth Valkey storage with an explicit ACL user and key prefix")
+		}
+		if len(names) != 0 && o.staticBackendRevision == "" {
+			return errors.New("shared jobs with static backends require --static-backend-revision")
+		}
+	}
 	hasKServe := slices.Contains(names, backend.NameKServe)
 	ollamaThink, err := ollama.ParseThink(o.ollamaThink)
 	if err != nil {
@@ -367,9 +381,13 @@ func runServe(ctx context.Context, o *serveOptions) error {
 			return caller.Dynamic, nil
 		}
 	}
+	staticOptions := opts
+	if o.sharedJobs && o.staticBackendRevision != "" {
+		staticOptions.JobScope = "static:" + o.staticBackendRevision
+	}
 	backends := make([]backend.Backend, 0, len(names))
 	for _, name := range names {
-		b, err := backend.New(name, opts)
+		b, err := backend.New(name, staticOptions)
 		if err != nil {
 			return err
 		}
@@ -429,7 +447,21 @@ func runServe(ctx context.Context, o *serveOptions) error {
 		log.Info("agent wiring enabled", "namespace", k.Namespace(), "apiVersion", k.APIVersion(), "instance", k.Instance(), "autoWire", o.autoWire)
 	}
 
-	jm := jobs.NewManager(jobs.WithRetention(o.jobRetention), jobs.WithLifetime(ctx), jobs.WithAnonymousAccess(!o.oauthEnabled))
+	jobOptions := []jobs.Option{jobs.WithRetention(o.jobRetention), jobs.WithLifetime(ctx), jobs.WithAnonymousAccess(!o.oauthEnabled)}
+	if o.sharedJobs {
+		valkeyConfig := oauthSettings.Valkey
+		jobClient, err := valkey.NewClient(valkey.ClientOption{
+			InitAddress: []string{valkeyConfig.Address}, Username: valkeyConfig.Username, Password: valkeyConfig.Password,
+			SelectDB: valkeyConfig.DB, TLSConfig: valkeyConfig.TLS, DisableCache: true,
+			Dialer: net.Dialer{Timeout: 2 * time.Second, KeepAlive: valkey.DefaultTCPKeepAlive}, ConnWriteTimeout: 2 * time.Second,
+		})
+		if err != nil {
+			return fmt.Errorf("connecting shared job state: %w", err)
+		}
+		defer jobClient.Close()
+		jobOptions = append(jobOptions, jobs.WithValkey(jobs.NewValkeyStore(jobClient, valkeyConfig.KeyPrefix)))
+	}
+	jm := jobs.NewManager(jobOptions...)
 	defer func() {
 		stop()
 		if err := jm.Shutdown(budget.WorkContext()); err != nil {
@@ -710,8 +742,9 @@ func envFloat(key string, def float64) float64 {
 // document's build error: a new document is reported and not loaded, a
 // registered one edited into it is dropped and reported in one step.
 func backendBuilder(base backend.Options, callerOnly bool, log *slog.Logger) registry.Builder {
-	return func(doc *backend.Document) (backend.Backend, error) {
+	return func(doc *backend.Document, scope string) (backend.Backend, error) {
 		opts := doc.Options(base)
+		opts.JobScope = scope
 		if doc.Spec.Kind == backend.NameKServe {
 			if t := doc.Spec.KServe.Target; !t.Local() {
 				if !callerOnly {

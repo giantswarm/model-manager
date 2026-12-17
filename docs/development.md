@@ -249,3 +249,21 @@ kubectl -n mm-kserve rollout status ds/model-manager-kserve-cache-agent
 
 `GET /api/v1/nodes` then reports `cache.inventory: daemonset` with the same
 entries as before, and no `mm-scan-*` pods appear in the namespace.
+
+## Shared hosting jobs
+
+Set `jobs.shared: true` to share hosting job records across model-manager
+replicas. Configure `oauth.authorizationServer.storage` for the platform
+Valkey with a dedicated model-manager ACL user and key prefix. The job store
+uses keys in the `jobs:` sub-prefix and needs `EVAL`, `TIME`, `HGET`, `HSET`,
+`HEXISTS`, `GET`, `SET`, `DEL`, `EXISTS`, `PEXPIRE`, `ZADD`, `ZCARD`,
+`ZRANGE` and `ZREMRANGEBYSCORE` in addition to the OAuth storage commands.
+
+Any replica can read a job or record a cancellation for its running
+replica. Inactive running records expire after one minute without a
+heartbeat. Finished jobs use the configured job retention. The shared store
+admits at most 1,024 unexpired records per model-manager installation.
+
+To exercise cross-replica MCP reads and cancellation locally, set
+`MODEL_MANAGER_TEST_VALKEY` to the address of a disposable Valkey instance and
+run `go test ./internal/api -run TestMCPJobsAcrossValkeyReplicas`.

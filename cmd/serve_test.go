@@ -60,16 +60,16 @@ func TestBackendBuilderRemoteTarget(t *testing.T) {
 	}
 	log := slog.New(slog.DiscardHandler)
 
-	_, err := backendBuilder(base(kserve.InventoryModePod), false, log)(doc)
+	_, err := backendBuilder(base(kserve.InventoryModePod), false, log)(doc, "")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "kserve target gpu01: --downstream-oauth is off")
 	assert.Contains(t, err.Error(), "every call there would be anonymous")
 
-	_, err = backendBuilder(base(kserve.InventoryModeDaemonSet), true, log)(doc)
+	_, err = backendBuilder(base(kserve.InventoryModeDaemonSet), true, log)(doc, "")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "inventory mode daemonset dials the cache agents' pod IPs")
 
-	b, err := backendBuilder(base(kserve.InventoryModePod), true, log)(doc)
+	b, err := backendBuilder(base(kserve.InventoryModePod), true, log)(doc, "")
 	require.NoError(t, err)
 	assert.Equal(t, &backend.Target{Cluster: "gpu01", Organization: "giantswarm"}, backend.TargetOf(b))
 }
