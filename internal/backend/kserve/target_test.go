@@ -370,6 +370,7 @@ func TestRemoteTargetReadsTheServerThroughTheProxy(t *testing.T) {
 	rf.serve("tiny", server)
 	rf.readyTiny(ctx)
 
+	require.NoError(t, rf.b.WaitReady(ctx, "tiny"))
 	loaded, err := rf.b.ListLoaded(ctx)
 	require.NoError(t, err)
 	require.Len(t, loaded, 1)
@@ -421,7 +422,7 @@ func TestRemoteTargetServerReadWithoutACaller(t *testing.T) {
 	rf.serve("tiny", vllmServer(t, devVersion, generateDoc))
 	rf.readyTiny(callerContext(t))
 	list := []served{{Name: "tiny", Namespace: testServingNS, Ready: true}}
-	rf.b.serverAPIs(context.Background(), list)
+	rf.b.serverAPIs(t.Context(), list, false, false)
 	assert.Contains(t, list[0].API.Answer.Waiting, "no model server read on the remote target gpu01 without a caller")
 	assert.Empty(t, rf.dialled)
 }
@@ -436,6 +437,6 @@ func TestLocalTargetDialsTheWorkloadService(t *testing.T) {
 	lm := loadedOne(t, f.b)
 	assert.Equal(t, statusReady, lm.Status, lm.Message)
 	host := "tiny-kserve-workload-svc." + testServingNS + ".svc.cluster.local:8000"
-	assert.Equal(t, []string{host, host, host}, f.dialled)
+	assert.Equal(t, []string{host, host}, f.dialled)
 	assert.Empty(t, f.proxied)
 }

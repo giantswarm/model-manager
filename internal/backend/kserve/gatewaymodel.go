@@ -1,6 +1,7 @@
 package kserve
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -13,8 +14,11 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/yaml"
+
+	"github.com/giantswarm/model-manager/internal/backend"
 )
 
 var agentgatewayModelGVR = schema.GroupVersionResource{Group: "agentgateway.dev", Version: "v1alpha1", Resource: "agentgatewaymodels"}
@@ -24,8 +28,9 @@ const (
 	// servingAnnotation names the LLMInferenceService an AgentgatewayModel
 	// puts on the endpoint; specHashAnnotation the digest of the spec the
 	// driver wrote, so a sync rewrites an object only when its spec changed.
-	servingAnnotation  = "model-manager.giantswarm.io/llminferenceservice"
-	specHashAnnotation = "model-manager.giantswarm.io/spec-hash"
+	servingAnnotation    = "model-manager.giantswarm.io/llminferenceservice"
+	servingUIDAnnotation = "model-manager.giantswarm.io/llminferenceservice-uid"
+	specHashAnnotation   = "model-manager.giantswarm.io/spec-hash"
 )
 
 const (
@@ -201,9 +206,10 @@ func gatewayModelObject(sv served, ep *llmEndpoint, name string, spec map[string
 				PresetLabel:    sv.Preset,
 			},
 			"annotations": map[string]any{
-				ModelAnnotation:    sv.Model,
-				servingAnnotation:  sv.Namespace + "/" + sv.Name,
-				specHashAnnotation: specHash(spec),
+				ModelAnnotation:      sv.Model,
+				servingAnnotation:    sv.Namespace + "/" + sv.Name,
+				servingUIDAnnotation: sv.UID,
+				specHashAnnotation:   specHash(spec),
 			},
 		},
 		"spec": spec,
@@ -228,6 +234,8 @@ func endpointReadinessReason(sv served) string {
 		return "not on the LLM endpoint until its server is read"
 	case len(sv.API.Interfaces) == 0:
 		return "not on the LLM endpoint: the server reports no API interfaces (" + sv.API.Reason + ")"
+	case sv.API.Answer.At.IsZero() && sv.API.Answer.Skipped == "":
+		return "the runtime has not passed its serving readiness probe"
 	default:
 		return ""
 	}
@@ -239,25 +247,27 @@ func (b *Backend) observeGatewayModels(ctx context.Context, s settings, list []s
 	}
 	resources := b.dyn.Resource(agentgatewayModelGVR).Namespace(s.LLMEndpoint.Namespace)
 	existing, err := resources.List(ctx, metav1.ListOptions{LabelSelector: gatewayModelSelector})
-	routes := map[string]string{}
+	routes := map[string]*unstructured.Unstructured{}
 	if err == nil {
 		for i := range existing.Items {
 			object := &existing.Items[i]
 			if object.GetDeletionTimestamp() == nil {
-				routes[object.GetName()] = object.GetAnnotations()[servingAnnotation]
+				routes[object.GetName()] = object
 			}
 		}
 	}
 	for i := range list {
 		sv := &list[i]
 		name := sv.publicModelName()
-		servingObject := sv.Namespace + "/" + sv.Name
 		switch {
 		case sv.Deleting:
 		case name == "":
 			sv.EndpointReason = "not on the LLM endpoint: the serving object was not created from a serving preset, whose name would be the public one"
-		case routes[name] == servingObject && routes[workloadModelName(name)] == servingObject:
-			sv.OnEndpoint = true
+		case gatewayModelFor(routes[name], *sv) && gatewayModelFor(routes[workloadModelName(name)], *sv):
+			sv.OnEndpoint = gatewayModelAccepted(routes[name], s.LLMEndpoint) && gatewayModelAccepted(routes[workloadModelName(name)], s.LLMEndpoint)
+			if !sv.OnEndpoint {
+				sv.EndpointReason = "waiting for the gateway to accept both model routes and resolve their references"
+			}
 		case err != nil:
 			sv.EndpointReason = "could not read the LLM endpoint routes"
 		default:
@@ -269,42 +279,95 @@ func (b *Backend) observeGatewayModels(ctx context.Context, s settings, list []s
 	}
 }
 
-func (b *Backend) syncGatewayModels(ctx context.Context, s settings, list []served) {
+func gatewayModelFor(object *unstructured.Unstructured, model served) bool {
+	if object == nil {
+		return false
+	}
+	annotations := object.GetAnnotations()
+	return annotations[servingAnnotation] == model.Namespace+"/"+model.Name &&
+		annotations[servingUIDAnnotation] == model.UID
+}
+
+func gatewayModelAccepted(object *unstructured.Unstructured, endpoint *llmEndpoint) bool {
+	var status struct {
+		Parents []struct {
+			ParentRef  map[string]any     `json:"parentRef"`
+			Conditions []metav1.Condition `json:"conditions"`
+		} `json:"parents"`
+	}
+	raw, found, err := unstructured.NestedMap(object.Object, "status")
+	if err != nil || !found || runtime.DefaultUnstructuredConverter.FromUnstructured(raw, &status) != nil {
+		return false
+	}
+	for _, expected := range endpoint.ParentRefs {
+		accepted := false
+		for _, parent := range status.Parents {
+			if !sameGatewayParent(parent.ParentRef, expected, endpoint.Namespace) {
+				continue
+			}
+			conditions := map[string]bool{}
+			for _, condition := range parent.Conditions {
+				conditions[condition.Type] = condition.Status == metav1.ConditionTrue && condition.ObservedGeneration == object.GetGeneration()
+			}
+			if conditions["Accepted"] && conditions["ResolvedRefs"] {
+				accepted = true
+				break
+			}
+		}
+		if !accepted {
+			return false
+		}
+	}
+	return true
+}
+
+func sameGatewayParent(a, b map[string]any, namespace string) bool {
+	for key, fallback := range map[string]string{"group": "gateway.networking.k8s.io", "kind": "Gateway", "namespace": namespace, "name": "", "sectionName": ""} {
+		left, _ := a[key].(string)
+		right, _ := b[key].(string)
+		if cmp.Or(left, fallback) != cmp.Or(right, fallback) {
+			return false
+		}
+	}
+	return fmt.Sprint(a["port"]) == fmt.Sprint(b["port"])
+}
+
+func (b *Backend) syncGatewayModels(ctx context.Context, s settings, list []served) error {
 	ep := s.LLMEndpoint
 	if ep == nil {
-		return
+		return nil
 	}
 	desired := map[string][]*unstructured.Unstructured{}
-	present := map[string]bool{}
+	present := map[string]served{}
 	for _, sv := range list {
 		name := sv.publicModelName()
 		if sv.Deleting || name == "" {
 			continue
 		}
-		present[name] = true
+		present[name] = sv
 		if endpointReadinessReason(sv) == "" {
 			desired[name] = composeGatewayModels(sv, ep)
 		}
 	}
-	b.applyGatewayModels(ctx, ep, desired, present)
+	return b.applyGatewayModels(ctx, ep, s.Namespace, desired, present)
 }
 
 // applyGatewayModels creates, updates and deletes the driver's
 // AgentgatewayModels so they are desired, plus the existing ones whose
 // serving object is still present. desired and present are keyed by public
 // name (the preset); an object belongs to the public name of its preset label.
-func (b *Backend) applyGatewayModels(ctx context.Context, ep *llmEndpoint, desired map[string][]*unstructured.Unstructured, present map[string]bool) {
+func (b *Backend) applyGatewayModels(ctx context.Context, ep *llmEndpoint, namespace string, desired map[string][]*unstructured.Unstructured, present map[string]served) error {
 	res := b.dyn.Resource(agentgatewayModelGVR).Namespace(ep.Namespace)
 	existing, err := res.List(ctx, metav1.ListOptions{LabelSelector: gatewayModelSelector})
 	if err != nil {
-		b.log.Warn("listing the LLM endpoint's AgentgatewayModels failed", "namespace", ep.Namespace, "error", err)
-		return
+		return fmt.Errorf("list gateway models in %s: %w", ep.Namespace, err)
 	}
 	have := map[string]*unstructured.Unstructured{}
 	for i := range existing.Items {
 		have[existing.Items[i].GetName()] = &existing.Items[i]
 	}
 	wanted := map[string]bool{}
+	var failures []error
 	for public, objs := range desired {
 		for _, obj := range objs {
 			wanted[obj.GetName()] = true
@@ -317,53 +380,76 @@ func (b *Backend) applyGatewayModels(ctx context.Context, ep *llmEndpoint, desir
 			case !ok:
 				_, err = res.Create(ctx, obj, metav1.CreateOptions{FieldManager: ManagedByValue})
 				created = true
-			case cur.GetAnnotations()[specHashAnnotation] != obj.GetAnnotations()[specHashAnnotation]:
+			case cur.GetAnnotations()[servingAnnotation] != obj.GetAnnotations()[servingAnnotation]:
+				err = fmt.Errorf("%w: gateway model %s belongs to another serving object", backend.ErrConflict, name)
+			case cur.GetAnnotations()[specHashAnnotation] != obj.GetAnnotations()[specHashAnnotation] ||
+				cur.GetAnnotations()[servingUIDAnnotation] != obj.GetAnnotations()[servingUIDAnnotation]:
 				obj.SetResourceVersion(cur.GetResourceVersion())
 				_, err = res.Update(ctx, obj, metav1.UpdateOptions{FieldManager: ManagedByValue})
 			default:
 				err = nil
 			}
 			if err != nil {
-				b.log.Warn("writing a served model's AgentgatewayModel failed", "name", name, "namespace", ep.Namespace, "error", err)
+				failures = append(failures, fmt.Errorf("publish gateway model %s/%s: %w", ep.Namespace, name, err))
 				created = false
 				break
 			}
 		}
 		if created {
-			b.log.Info("served model put on the LLM endpoint", "name", public, "namespace", ep.Namespace, "model", objs[0].GetAnnotations()[ModelAnnotation])
+			b.log.InfoContext(ctx, "gateway model resources created", "name", public, "namespace", ep.Namespace)
 		}
 	}
 	for name, cur := range have {
+		ownerNamespace, _, _ := strings.Cut(cur.GetAnnotations()[servingAnnotation], "/")
+		if ownerNamespace != namespace {
+			continue
+		}
 		public := cur.GetLabels()[PresetLabel]
+		model, remains := present[public]
 		switch {
 		case wanted[name]:
-		case present[public] && desired[public] == nil:
+		case remains && (gatewayModelFor(cur, model) || cur.GetAnnotations()[servingUIDAnnotation] == ""):
 		default:
-			if err := b.deleteGatewayModelObject(ctx, ep, name); err != nil {
-				b.log.Warn("deleting an AgentgatewayModel whose serving object is gone failed", "name", name, "namespace", ep.Namespace, "error", err)
+			if err := b.deleteGatewayModelObject(ctx, ep, cur); err != nil {
+				failures = append(failures, err)
 			}
 		}
 	}
+	return errors.Join(failures...)
 }
 
 // deleteGatewayModel takes a public name off the endpoint: its virtual and its
 // concrete model; one that is not there is no error.
-func (b *Backend) deleteGatewayModel(ctx context.Context, ep *llmEndpoint, public string) error {
+func (b *Backend) deleteGatewayModel(ctx context.Context, model served) error {
+	ep, public := model.LLM, model.publicModelName()
+	if ep == nil || public == "" {
+		return nil
+	}
+	resources := b.dyn.Resource(agentgatewayModelGVR).Namespace(ep.Namespace)
+	var failures []error
 	for _, name := range []string{public, workloadModelName(public)} {
-		if err := b.deleteGatewayModelObject(ctx, ep, name); err != nil {
-			return err
+		object, err := resources.Get(ctx, name, metav1.GetOptions{})
+		switch {
+		case apierrors.IsNotFound(err):
+		case err != nil:
+			failures = append(failures, fmt.Errorf("read gateway model %s/%s: %w", ep.Namespace, name, err))
+		case gatewayModelFor(object, model), object.GetAnnotations()[servingUIDAnnotation] == "" && object.GetAnnotations()[servingAnnotation] == model.Namespace+"/"+model.Name:
+			failures = append(failures, b.deleteGatewayModelObject(ctx, ep, object))
 		}
 	}
-	return nil
+	return errors.Join(failures...)
 }
 
-func (b *Backend) deleteGatewayModelObject(ctx context.Context, ep *llmEndpoint, name string) error {
-	err := b.dyn.Resource(agentgatewayModelGVR).Namespace(ep.Namespace).Delete(ctx, name, metav1.DeleteOptions{})
+func (b *Backend) deleteGatewayModelObject(ctx context.Context, ep *llmEndpoint, object *unstructured.Unstructured) error {
+	name, uid, version := object.GetName(), object.GetUID(), object.GetResourceVersion()
+	err := b.dyn.Resource(agentgatewayModelGVR).Namespace(ep.Namespace).Delete(ctx, name, metav1.DeleteOptions{
+		Preconditions: &metav1.Preconditions{UID: &uid, ResourceVersion: &version},
+	})
 	if err != nil && !apierrors.IsNotFound(err) {
 		return fmt.Errorf("delete %s %s/%s: %w", kindAgentgatewayModel, ep.Namespace, name, err)
 	}
 	if err == nil {
-		b.log.Info("AgentgatewayModel taken off the LLM endpoint", "name", name, "namespace", ep.Namespace)
+		b.log.InfoContext(ctx, "AgentgatewayModel taken off the LLM endpoint", "name", name, "namespace", ep.Namespace)
 	}
 	return nil
 }

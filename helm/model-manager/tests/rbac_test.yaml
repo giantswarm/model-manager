@@ -2,6 +2,7 @@ suite: caller and ServiceAccount permissions
 templates:
   - templates/rbac.yaml
   - templates/rbac-backends.yaml
+  - templates/rbac-serving-observer.yaml
 tests:
   - it: grants no serving or wiring permissions with OAuth on
     template: templates/rbac.yaml
@@ -13,6 +14,26 @@ tests:
     asserts:
       - hasDocuments:
           count: 0
+  - it: lets the gateway reconciler observe only the configured serving namespace
+    template: templates/rbac-serving-observer.yaml
+    set:
+      backend: kserve
+      kserve.namespace: serving
+      oauth.enabled: true
+      global.domain: example.test
+      global.identity: {issuerUrl: 'https://dex.example.test', clientId: platform, existingSecret: oauth}
+    asserts:
+      - equal:
+          path: metadata.namespace
+          value: serving
+        documentIndex: 0
+      - equal:
+          path: rules
+          value: [{apiGroups: ['serving.kserve.io'], resources: [llminferenceservices], verbs: [list]}]
+        documentIndex: 0
+      - isKind:
+          of: RoleBinding
+        documentIndex: 1
   - it: keeps only backend document reads with OAuth on
     template: templates/rbac-backends.yaml
     set:

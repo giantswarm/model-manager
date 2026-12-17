@@ -31,6 +31,9 @@ func deprecationNotice(replacement string) string {
 	if replacement == ToolListDownloadedModels {
 		return "Deprecated for downloaded inventory: call list_downloaded_models instead. Use list_models for organization ModelConfigs."
 	}
+	if replacement == ToolGetDownloadedModel {
+		return "Deprecated: use get_downloaded_model, list_served_models, or list_serving_presets for the resource you need."
+	}
 	return "Deprecated: call " + replacement + " instead; model-manager 3.0 removes this name."
 }
 

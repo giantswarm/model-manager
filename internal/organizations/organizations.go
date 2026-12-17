@@ -12,7 +12,9 @@ import (
 	"errors"
 	"fmt"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apiserver/pkg/authorization/authorizer"
 
 	toolkitk8s "github.com/giantswarm/mcp-toolkit/k8s"
 	"github.com/giantswarm/mcp-toolkit/k8s/organization"
@@ -90,6 +92,8 @@ type Place struct {
 	caller    *toolkitk8s.Clients
 }
 
+var errCallerUnauthorized = errors.New("caller access review unauthorized")
+
 // Place resolves o for the caller of ctx.
 func (s *Service) Place(ctx context.Context, o Owner) (*Place, error) {
 	if err := o.Validate(); err != nil {
@@ -102,8 +106,19 @@ func (s *Service) Place(ctx context.Context, o Owner) (*Place, error) {
 	if o.Organization == "" {
 		return &Place{Owner: o, Namespace: s.cfg.InstallationNamespace, caller: caller}, nil
 	}
-	ns, err := s.resolver().Resolve(ctx, caller.Authorizer(), o.Organization, o.Public)
+	callerAuthorizer := caller.Authorizer()
+	review := authorizer.AuthorizerFunc(func(ctx context.Context, attributes authorizer.Attributes) (authorizer.Decision, string, error) {
+		decision, reason, err := callerAuthorizer.Authorize(ctx, attributes)
+		if apierrors.IsUnauthorized(err) {
+			err = fmt.Errorf("%w: %w", errCallerUnauthorized, err)
+		}
+		return decision, reason, err
+	})
+	ns, err := s.resolver().Resolve(ctx, review, o.Organization, o.Public)
 	if err != nil {
+		if errors.Is(err, errCallerUnauthorized) {
+			return nil, err
+		}
 		return nil, kind(err)
 	}
 	return &Place{Owner: o, Namespace: ns.Name, caller: caller}, nil
@@ -120,6 +135,6 @@ func kind(err error) error {
 	case errors.Is(err, organization.ErrConflict):
 		return fmt.Errorf("%w: %w", backend.ErrConflict, err)
 	default:
-		return fmt.Errorf("%w: %w", backend.ErrUnavailable, err)
+		return fmt.Errorf("%w: %v", backend.ErrUnavailable, err)
 	}
 }

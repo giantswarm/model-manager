@@ -10,7 +10,10 @@ import (
 	"net/url"
 	"strings"
 
+	"go.opentelemetry.io/otel"
+
 	"github.com/giantswarm/mcp-oauth/handler"
+	"github.com/giantswarm/mcp-oauth/instrumentation"
 	"github.com/giantswarm/mcp-oauth/oauthconfig"
 	"github.com/giantswarm/mcp-oauth/security"
 	oauthserver "github.com/giantswarm/mcp-oauth/server"
@@ -35,8 +38,8 @@ type OAuthConfig struct {
 	// DownstreamOAuth puts the user's ID token on the request so Kubernetes
 	// API calls are made as the user instead of the ServiceAccount (the
 	// apiserver must trust the provider and the token's audience). The
-	// ServiceAccount holds no permissions then, so a request that yields no
-	// ID token to present is refused (401).
+	// ServiceAccount reconciles gateway routes separately. A request without
+	// a provider ID token is refused (401).
 	DownstreamOAuth bool
 }
 
@@ -58,6 +61,17 @@ func newOAuth(cfg OAuthConfig, mcpPath string, log *slog.Logger) (*oauthRuntime,
 	serverConfig.ResourceMetadataByPath = protectedResources(&serverConfig, mcpPath)
 	settings.Server = &serverConfig
 	settings.Logger = log
+	if settings.Instrumentation == nil {
+		telemetry, err := instrumentation.New(instrumentation.Config{
+			Enabled:       true,
+			ServiceName:   "model-manager",
+			MeterProvider: otel.GetMeterProvider(),
+		})
+		if err != nil {
+			return nil, fmt.Errorf("OAuth instrumentation: %w", err)
+		}
+		settings.Instrumentation = telemetry
+	}
 	if settings.Dex != nil {
 		dexConfig := *settings.Dex
 		dexConfig.Logger = log
@@ -128,8 +142,8 @@ func (o *oauthRuntime) register(mux *http.ServeMux) {
 // trusted), which puts the validated user on the request. With
 // DownstreamOAuth the request also needs the user's ID token
 // (RequireProviderIDToken), which attachIDToken hands to the Kubernetes
-// clients; the ServiceAccount then holds no permissions, so there is nothing
-// else to run as.
+// clients. A valid provider credential is required for request-scoped
+// Kubernetes operations in that mode.
 func (o *oauthRuntime) protect(next http.Handler) http.Handler {
 	protected := o.logUser(next)
 	if o.downstreamOAuth {

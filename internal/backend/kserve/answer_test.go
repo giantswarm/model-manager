@@ -43,6 +43,9 @@ func TestReadyOnceTheModelAnsweredAChatCompletion(t *testing.T) {
 	readyAt := time.Now().Add(-time.Minute)
 	f.readyLLMISVC(ctx, "tiny", readyAt)
 
+	loadedOne(t, f.b)
+	require.Empty(t, server.asked, "an inventory read never sends an inference request")
+	require.NoError(t, f.b.ReconcileServing(ctx))
 	lm := loadedOne(t, f.b)
 	assert.Equal(t, backend.PhaseReady, lm.Phase)
 	assert.Equal(t, statusReady, lm.Status)
@@ -66,6 +69,7 @@ func TestPoolingModelIsAskedForAnEmbedding(t *testing.T) {
 	f.serve("tiny", server)
 	f.readyLLMISVC(ctx, "tiny", time.Now())
 
+	require.NoError(t, f.b.ReconcileServing(ctx))
 	lm := loadedOne(t, f.b)
 	assert.Equal(t, backend.PhaseReady, lm.Phase)
 	require.Len(t, server.asked, 1)
@@ -87,6 +91,7 @@ func TestFailedFirstRequestFailsTheReadyStep(t *testing.T) {
 	f.serve("tiny", server)
 	f.readyLLMISVC(ctx, "tiny", time.Now())
 
+	require.NoError(t, f.b.ReconcileServing(ctx))
 	lm := loadedOne(t, f.b)
 	assert.Equal(t, backend.PhaseFailed, lm.Phase)
 	assert.Equal(t, statusNotReady, lm.Status)
@@ -124,6 +129,7 @@ func TestLateFailureFailsTheModelAcrossReadyFlaps(t *testing.T) {
 	f.serve("tiny", server)
 	f.readyLLMISVC(ctx, "tiny", time.Now().Add(-time.Minute))
 
+	require.NoError(t, f.b.ReconcileServing(ctx))
 	lm := loadedOne(t, f.b)
 	assert.Equal(t, backend.PhaseRouting, lm.Phase, "no answer within the list's wait")
 	assert.Contains(t, stepOf(t, lm, backend.PhaseRouting).Message, "has no answer yet")
@@ -135,7 +141,7 @@ func TestLateFailureFailsTheModelAcrossReadyFlaps(t *testing.T) {
 
 	f.setReady(ctx, "tiny", time.Now())
 	expireServerReads(f)
-	loadedOne(t, f.b)
+	require.NoError(t, f.b.ReconcileServing(ctx))
 	f.mu.Lock()
 	asked := len(server.asked)
 	f.mu.Unlock()
@@ -152,7 +158,9 @@ func TestLateFailureFailsTheModelAcrossReadyFlaps(t *testing.T) {
 
 	f.setReady(ctx, "tiny", time.Now().Add(time.Minute))
 	server.answerStatus, server.answerDelay = 0, 0
-	require.Eventually(t, func() bool { return loadedOne(t, f.b).Phase == backend.PhaseReady }, 5*time.Second, 20*time.Millisecond, "the next Ready transition asks anew")
+	require.Eventually(t, func() bool {
+		return f.b.ReconcileServing(ctx) == nil && loadedOne(t, f.b).Phase == backend.PhaseReady
+	}, 5*time.Second, 20*time.Millisecond, "the next Ready transition asks anew")
 	f.mu.Lock()
 	asked = len(server.asked)
 	f.mu.Unlock()
@@ -169,6 +177,7 @@ func TestUnansweredModelIsRoutingUntilItAnswers(t *testing.T) {
 	f.serve("tiny", server)
 	f.readyLLMISVC(ctx, "tiny", time.Now())
 
+	require.NoError(t, f.b.ReconcileServing(ctx))
 	lm := loadedOne(t, f.b)
 	assert.Equal(t, backend.PhaseRouting, lm.Phase)
 	assert.Equal(t, statusNotReady, lm.Status)
@@ -180,6 +189,7 @@ func TestUnansweredModelIsRoutingUntilItAnswers(t *testing.T) {
 
 	server.silent = false
 	expireServerReads(f)
+	require.NoError(t, f.b.ReconcileServing(ctx))
 	lm = loadedOne(t, f.b)
 	assert.Equal(t, backend.PhaseReady, lm.Phase)
 	assert.Equal(t, statusReady, lm.Status)

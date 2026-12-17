@@ -89,7 +89,7 @@ func (in legacyAddBackendInput) servingBackend() (AddBackendInput, error) {
 		CABundle: in.CABundle, ServingNamespace: in.ServingNamespace,
 	}
 	if in.CredentialsSecret != "" {
-		k.HuggingFaceToken = &SecretKeyInput{Secret: in.CredentialsSecret, Key: in.CredentialsKey}
+		k.HuggingFaceTokenSecretRef = &SecretKeyReferenceInput{Name: in.CredentialsSecret, Key: in.CredentialsKey}
 	}
 	if in.DiscoveryNamespace != "" || in.DiscoveryName != "" {
 		k.Discovery = &DiscoveryInput{Namespace: in.DiscoveryNamespace, Name: in.DiscoveryName}
@@ -132,6 +132,7 @@ func (o *operations) registerLegacyTools(s *mcpserver.MCPServer) {
 		return tool
 	}
 	addTool(s, legacy("list_models"), o.listModels)
+	addTool(s, legacy("get_model"), o.getModel)
 	addTool(s, legacy("pull_model"), o.legacyPullModel)
 	addTool(s, legacy("delete_model"), o.legacyDeleteModel)
 	addTool(s, legacy("stop_download"), o.legacyStopDownload)
@@ -147,7 +148,7 @@ func (o *operations) legacyDeleteModel(ctx context.Context, in legacyDeleteInput
 }
 
 func (o *operations) legacyStopDownload(ctx context.Context, in legacyStopDownloadInput) (*StopDownloadOutput, error) {
-	return o.stopDownload(ctx, StopDownloadInput{Model: in.Model, Backend: in.Backend, Preset: in.Preset, Node: in.Node, DownloadID: in.UID, DryRun: in.DryRun})
+	return o.stopDownload(ctx, StopDownloadInput{Model: in.Model, Backend: in.Backend, Preset: in.Preset, Node: in.Node, DownloadJobUID: in.UID, DryRun: in.DryRun})
 }
 
 func (o *operations) legacyAddBackend(ctx context.Context, in legacyAddBackendInput) (*AddBackendOutput, error) {

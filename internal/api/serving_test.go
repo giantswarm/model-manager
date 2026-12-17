@@ -202,6 +202,7 @@ func (f *fakeServing) AgentEndpoint(model string) backend.AgentEndpoint {
 	return backend.AgentEndpoint{Provider: "OpenAI", BaseURL: f.endpoint(name) + "/v1", Model: name, APIKeyPassthrough: routed, PlaceholderAPIKey: !routed, Name: name}
 }
 func (f *fakeServing) WaitReady(ctx context.Context, model string) error {
+	model = f.repoOf(model)
 	for {
 		f.mu.Lock()
 		ok, readRace, hold := f.ready[model], f.readRace, f.hold
@@ -972,12 +973,26 @@ func TestServingLoadOfAServedModelStartsNoLoadJob(t *testing.T) {
 	require.Len(t, jobs, 1)
 	f.backend.setReady("org/tiny")
 	f.waitJob(t, jobs[0]["id"].(string))
+	require.NoError(t, f.wirer.Remove(t.Context(), backend.NameKServe, "org/tiny", wiring.CreatedHere))
 
 	status, body = f.load(t, map[string]any{"model": "org/tiny"})
 	require.Equal(t, http.StatusOK, status, body)
 	assert.Equal(t, true, body["alreadyServing"])
 	assert.Equal(t, []any{"n1"}, body["servingNodes"])
+	require.Equal(t, 1, f.wirer.count(), "the retry restores the ModelConfig")
 	assert.Len(t, loadJobs(), 1, "no second load job follows a model this call did not start")
+}
+
+func TestServingWithoutAutoWireNeedsNoPrivateJob(t *testing.T) {
+	f := newServingFixture(t)
+	manager := jobs.NewManager()
+	svc := service.New([]backend.Backend{fakeServer{f.backend}}, manager, nil, nil, service.Config{CallerOnly: true}, nil)
+
+	result, err := svc.Load(t.Context(), service.LoadOptions{Model: "org/tiny"})
+	require.NoError(t, err)
+	require.Empty(t, result.ReadinessJobReason)
+	require.ErrorIs(t, manager.CheckUser(t.Context()), jobs.ErrIdentityRequired)
+	require.True(t, f.backend.loaded["org/tiny"])
 }
 
 // The tracing switch reaches the backend's load request from both APIs, off

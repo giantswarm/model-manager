@@ -444,12 +444,12 @@ func (o *operations) cancelJob(ctx context.Context, in CancelJobInput) (*CancelJ
 
 // StopDownloadInput is stop_model_download's input.
 type StopDownloadInput struct {
-	Model      string `json:"model" doc:"Repository (owner/name[:revision]) or preset name, as download_model took it"`
-	Backend    string `json:"backend,omitempty" doc:"Backend running the download, as list_serving_backends names it; optional with one backend"`
-	Preset     string `json:"preset,omitempty" doc:"Only the download for this preset"`
-	Node       string `json:"node,omitempty" doc:"Only the download to this node's cache; required when the model downloads to several"`
-	DownloadID string `json:"downloadId,omitempty" doc:"Stop only this download, as get_job reports it (object.uid): never one started again under the same name"`
-	DryRun     bool   `json:"dryRun,omitempty" doc:"Write nothing; return the plan: the download Job it would delete, with the cluster checking your delete permission"`
+	Model          string `json:"model" doc:"Repository (owner/name[:revision]) or preset name, as download_model took it"`
+	Backend        string `json:"backend,omitempty" doc:"Backend running the download, as list_serving_backends names it; optional with one backend"`
+	Preset         string `json:"preset,omitempty" doc:"Only the download for this preset"`
+	Node           string `json:"node,omitempty" doc:"Only the download to this node's cache; required when the model downloads to several"`
+	DownloadJobUID string `json:"downloadJobUid,omitempty" doc:"Stop only this download, as get_job reports it (object.uid): never one started again under the same name"`
+	DryRun         bool   `json:"dryRun,omitempty" doc:"Write nothing; return the plan: the download Job it would delete, with the cluster checking your delete permission"`
 }
 
 // StopDownloadOutput is stop_model_download's answer: the download Job deleted, or
@@ -463,7 +463,7 @@ type StopDownloadOutput struct {
 }
 
 func (o *operations) stopDownload(ctx context.Context, in StopDownloadInput) (*StopDownloadOutput, error) {
-	b, stopped, err := o.svc.StopDownload(ctx, in.Backend, backend.StopDownloadRequest{Ref: in.Model, Preset: in.Preset, Node: in.Node, UID: in.DownloadID, DryRun: in.DryRun})
+	b, stopped, err := o.svc.StopDownload(ctx, in.Backend, backend.StopDownloadRequest{Ref: in.Model, Preset: in.Preset, Node: in.Node, UID: in.DownloadJobUID, DryRun: in.DryRun})
 	if err != nil {
 		return nil, err
 	}
@@ -499,14 +499,14 @@ type HostBackendInput struct {
 
 // KServeInput is a kserve backend's serving cluster.
 type KServeInput struct {
-	Cluster             string          `json:"cluster,omitempty" doc:"Target cluster name; local (default) is the cluster model-manager runs on"`
-	ClusterOrganization string          `json:"clusterOrganization,omitempty" doc:"Organization owning the target cluster, naming Secret org-<organization>/<cluster>-kubeconfig (none: no commit target)"`
-	APIServer           string          `json:"apiServer,omitempty" doc:"The target apiserver URL (required unless cluster is local)"`
-	CABundle            string          `json:"caBundle,omitempty" doc:"The target apiserver's CA bundle, PEM (required unless cluster is local)"`
-	ServingNamespace    string          `json:"servingNamespace" doc:"The serving namespace on the target"`
-	Discovery           *DiscoveryInput `json:"discovery,omitempty" doc:"The model-serving discovery ConfigMap (default: agent-platform-model-serving in the serving namespace)"`
-	GPUPool             *GPUPoolInput   `json:"gpuPool,omitempty" doc:"The GPU pool, replacing the discovery ConfigMap's gpuPool"`
-	HuggingFaceToken    *SecretKeyInput `json:"huggingFaceToken,omitempty" doc:"Secret in the serving namespace holding the Hugging Face token"`
+	Cluster                   string                   `json:"cluster,omitempty" doc:"Target cluster name; local (default) is the cluster model-manager runs on"`
+	ClusterOrganization       string                   `json:"clusterOrganization,omitempty" doc:"Organization owning the target cluster, naming Secret org-<organization>/<cluster>-kubeconfig (none: no commit target)"`
+	APIServer                 string                   `json:"apiServer,omitempty" doc:"The target apiserver URL (required unless cluster is local)"`
+	CABundle                  string                   `json:"caBundle,omitempty" doc:"The target apiserver's CA bundle, PEM (required unless cluster is local)"`
+	ServingNamespace          string                   `json:"servingNamespace" doc:"The serving namespace on the target"`
+	Discovery                 *DiscoveryInput          `json:"discovery,omitempty" doc:"The model-serving discovery ConfigMap (default: agent-platform-model-serving in the serving namespace)"`
+	GPUPool                   *GPUPoolInput            `json:"gpuPool,omitempty" doc:"The GPU pool, replacing the discovery ConfigMap's gpuPool"`
+	HuggingFaceTokenSecretRef *SecretKeyReferenceInput `json:"huggingFaceTokenSecretRef,omitempty" doc:"Secret in the serving namespace holding the Hugging Face token"`
 }
 
 // DiscoveryInput names the model-serving discovery ConfigMap.
@@ -521,10 +521,10 @@ type GPUPoolInput struct {
 	NodeSelector map[string]string `json:"nodeSelector,omitempty" doc:"Node labels (giantswarm.io/machine-pool: <cluster>-<pool>)"`
 }
 
-// SecretKeyInput names a key of a Secret.
-type SecretKeyInput struct {
-	Secret string `json:"secret" doc:"Secret name"`
-	Key    string `json:"key,omitempty" doc:"Key in the Secret (default token)"`
+// SecretKeyReferenceInput names a key of a Secret.
+type SecretKeyReferenceInput struct {
+	Name string `json:"name" doc:"Secret name"`
+	Key  string `json:"key,omitempty" doc:"Key in the Secret (default token)"`
 }
 
 // ConfigMapRef names a backend document's ConfigMap.
@@ -613,8 +613,8 @@ func documentFrom(in AddBackendInput, source string) (*backend.Document, error) 
 		if spec.Kind != backend.NameKServe {
 			return nil, fmt.Errorf("%w: kserve is for kind kserve, not %s", backend.ErrInvalid, spec.Kind)
 		}
-		if t := k.HuggingFaceToken; t != nil && trim(t.Secret) != "" {
-			spec.Credentials = &backend.CredentialsRef{SecretRef: backend.SecretKeyRef{Name: trim(t.Secret), Key: trim(t.Key)}}
+		if t := k.HuggingFaceTokenSecretRef; t != nil && trim(t.Name) != "" {
+			spec.Credentials = &backend.CredentialsRef{SecretRef: backend.SecretKeyRef{Name: trim(t.Name), Key: trim(t.Key)}}
 		}
 		spec.KServe = &backend.KServeSpec{Target: backend.Target{
 			Cluster:          trim(k.Cluster),

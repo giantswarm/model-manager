@@ -626,8 +626,9 @@ func (s *DocumentSpec) validateKServe() error {
 	if t.APIServer == "" {
 		return fmt.Errorf("spec.kserve.target.apiServer: required for cluster %q (only %s needs none)", t.Cluster, TargetLocal)
 	}
-	if err := checkURL(t.APIServer); err != nil {
-		return fmt.Errorf("spec.kserve.target.apiServer: %w", err)
+	u, err := url.Parse(t.APIServer)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return errors.New("spec.kserve.target.apiServer: must be an HTTPS URL without credentials, query or fragment")
 	}
 	if t.CABundle == "" {
 		return fmt.Errorf("spec.kserve.target.caBundle: required for cluster %q", t.Cluster)

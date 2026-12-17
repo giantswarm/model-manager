@@ -69,11 +69,9 @@ func readOnly() mcp.ToolOption {
 	}
 }
 
-const inventoryEffects = "KServe inventory may write Jobs and indexes."
+const inventoryEffects = "Cache inventory may create scan Pods that mount the model cache read-only."
 
-// inventoryOperation marks reads whose KServe inventory creates scan Jobs and
-// replaces model-manager's own index ConfigMaps: writes, but additive to the
-// caller's environment and safe to repeat.
+// inventoryOperation marks operations that may start a read-only cache scan Pod.
 func inventoryOperation() mcp.ToolOption {
 	return func(tool *mcp.Tool) {
 		mcp.WithReadOnlyHintAnnotation(false)(tool)
@@ -94,7 +92,7 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 		mcpserver.WithOutputSchemaValidation(),
 		brandmcpgo.WithGiantSwarmIcon(),
 		mcpserver.WithToolCapabilities(false),
-		mcpserver.WithInstructions("Manage the models one or several serving backends (ollama, kserve, lemonade, lmstudio) hold: list downloaded and loaded models, pull with progress, load/unload, delete, and wire models into kagent ModelConfigs so agents can use them. Backends are registered at runtime with add_serving_backend (remove_serving_backend drops one); an installation may run none yet: list_serving_backends and get_info then answer an empty list with backendsReason saying that no backend is registered and how to register one. Call list_serving_backends first to learn which backends this installation runs and which capabilities each supports; every model carries its backend, and every tool takes an optional backend argument — required when the same model reference exists on several backends (the tool then answers conflict). On kserve also use list_serving_presets, search_model_catalog, check_model_fit and list_serving_nodes before pulling or loading."),
+		mcpserver.WithInstructions("Call list_serving_backends to discover the configured backends and their capabilities. Download models, track download and serving jobs with get_job, and serve downloaded models or available serving presets. ModelConfigs make models available to agents. Use list_serving_presets, search_model_catalog, check_model_fit and list_serving_nodes when the backend supports them. Supply backend when a model reference is ambiguous. add_serving_backend registers or replaces a runtime backend; remove_serving_backend removes its registration."),
 	)...)
 	o.registerBackendTools(s)
 
@@ -122,11 +120,11 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 	addTool(s, mcp.NewTool(ToolGetDownloadedModel,
 		describe(ToolGetDownloadedModel),
 		inventoryOperation(),
-	), o.getModel)
+	), o.getDownloadedModel)
 
 	addTool(s, mcp.NewTool(ToolListServedModels,
 		describe(ToolListServedModels),
-		inventoryOperation(),
+		readOnly(),
 	), o.listLoadedModels)
 
 	addTool(s, mcp.NewTool(ToolDownloadModel,

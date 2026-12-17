@@ -285,13 +285,12 @@ the route list is the interface list: a generate model answers `Completions`
 The names are agentgateway's format vocabulary, the one an `AgentgatewayModel`'s `custom.formats`
 takes. A preset states no interfaces.
 
-The same read asks the model its first request, because a runtime can pass its readiness
-(`GET /health`) and fail every request: a chat completion of one token under the served name for
-a generate model, one embedding for a pooling model. The serve is `ready` only once that request
-was answered; an error answer fails the `ready` step with the runtime's status and first error
-line, and no answer keeps it `routing` and asks again after a minute. It is sent once per Ready
-transition, to the workload Service the interface reads use, so model-manager's reach to the
-model's port (the serving namespace's network policy) is what the reads already need.
+The serving reconciler or the readiness job probes the model with a one-token chat completion
+or an embedding, depending on the advertised interfaces. Inventory reads never send that
+request. Until the probe has run, the workload status reflects KServe's readiness condition.
+A pending probe keeps the serving timeline in `routing`. A successful probe completes the
+timeline, and a failed probe reports the runtime status and first error line. The probe uses
+the same workload Service as the interface reads.
 
 A server that publishes no route list (a runtime started with `--disable-fastapi-docs`, which the
 agent-platform chart refuses in a preset), one whose list names `/v1/chat/completions` and
@@ -379,13 +378,21 @@ the field does not reach the provider —, while a virtual model rewrites `model
 So the public name is a virtual model over an Internal concrete one matched on the id, which
 `GET /v1/models` does not list. The formats are the ones the server registered, so the gateway
 converts only what the model does not speak. Both objects stay while their serving object exists
-(a model restarting keeps them). `stop_serving_model` removes both routes. The readiness job,
-`wire_model`, and the background reconciler where enabled publish routes and remove stale ones.
-In caller-only mode, use `wire_model` or retry `serve_model` once the model is ready after an
-interrupted load. Routes for models created through GitOps can be published with `wire_model`. Two served objects of one
+(a model restarting keeps them). `stop_serving_model` removes both routes, and the
+background reconciler retries cleanup and publishes routes for serving objects created
+through GitOps. With downstream OAuth enabled, the reconciler uses its ServiceAccount
+to list LLMInferenceServices in the local serving namespace and manage AgentgatewayModels
+in the gateway namespace. The model-manager chart grants the serving read for a static
+KServe backend with RBAC enabled. For runtime-registered local KServe backends, bind
+`list` on `llminferenceservices.serving.kserve.io` to that ServiceAccount in each approved
+serving namespace. ModelConfig writes continue to use caller credentials.
+After the gateway accepts the routes, use `wire_model` or retry `serve_model` with
+auto-wiring enabled to recover a missing ModelConfig. Two served objects of one
 Hugging Face id would share the concrete match, so the router picks the first by name for both.
 
-`list_served_models` then reports `publicName` and, as `endpoint`, the endpoint's URL — its public
+`list_served_models` reports `publicName` once both AgentgatewayModels have current
+`Accepted` and `ResolvedRefs` conditions for the configured Gateway parents. Its
+`endpoint` is the endpoint's URL — its public
 one (the document's `externalEndpoint`, the chart's `llmRouting.external`) when the installation
 publishes it, else the listener's; a served
 model that is not on it carries `publicNameReason` (for example, waiting for readiness, missing interfaces,
@@ -437,7 +444,7 @@ available yet and is refused with that message.
 and optional target settings under `kserve`: `cluster`, `clusterOrganization`, `apiServer`
 and `caBundle`. `clusterOrganization` identifies the Giant Swarm organization of the
 target cluster. Configure discovery with `kserve.discovery`, GPU placement with
-`kserve.gpuPool`, and a Hugging Face Secret reference with `kserve.huggingFaceToken`.
+`kserve.gpuPool`, and a Hugging Face Secret reference with `kserve.huggingFaceTokenSecretRef`.
 This tool records `source: person` in the document. The `add_backend` alias and REST
 `POST /api/v1/backends` accept the flat inputs documented in
 [the REST contract](../api/openapi.yaml).

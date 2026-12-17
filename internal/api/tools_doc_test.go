@@ -53,7 +53,7 @@ func TestReadOnlyToolsAreNotDestructive(t *testing.T) {
 }
 
 func TestToolEffectsIncludeInventoryWrites(t *testing.T) {
-	inventory := map[string]bool{ToolListDownloadedModels: true, ToolGetDownloadedModel: true, ToolListServedModels: true, ToolCheckModelFit: true, ToolListServingNodes: true}
+	inventory := map[string]bool{ToolListDownloadedModels: true, ToolGetDownloadedModel: true, ToolCheckModelFit: true, ToolListServingNodes: true}
 	local := map[string]bool{ToolGetInfo: true}
 	for _, registered := range docsServer().ListTools() {
 		tool := registered.Tool

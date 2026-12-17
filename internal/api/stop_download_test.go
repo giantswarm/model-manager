@@ -84,7 +84,7 @@ func TestStopDownloadUnsupportedWhereDownloadsAreNotShared(t *testing.T) {
 
 func TestStopDownloadMCP(t *testing.T) {
 	sb, svc := stoppingService(t)
-	text, isErr := callTool(t, NewMCPServer(svc, buildinfo.Info{}), ToolStopModelDownload, map[string]any{"model": "tiny", "node": "n1", "downloadId": "job-uid"})
+	text, isErr := callTool(t, NewMCPServer(svc, buildinfo.Info{}), ToolStopModelDownload, map[string]any{"model": "tiny", "node": "n1", "downloadJobUid": "job-uid"})
 	require.False(t, isErr, text)
 	require.Equal(t, backend.StopDownloadRequest{Ref: "tiny", Node: "n1", UID: "job-uid"}, sb.got)
 	var out map[string]any

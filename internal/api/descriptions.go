@@ -27,31 +27,31 @@ var toolDocs = map[string]toolDoc{
 			"A ModelConfig labelled with a backend not listed is left over from one that went.",
 	},
 	ToolListDownloadedModels: {
-		summary: "List downloaded models with backend, size, family and parameters, whether each is loaded, and its kagent ModelConfig.",
+		summary: "List downloaded models with their backend, size, serving state and ModelConfig.",
 		details: "Without backend every backend is listed; one that fails to answer is reported under errors while the others' models are returned. " + inventoryEffects,
 	},
 	ToolGetDownloadedModel: {
-		summary: "Get one downloaded model with its loaded state and kagent ModelConfig.",
+		summary: "Get one downloaded model with its serving state and ModelConfig.",
 		details: inventoryEffects,
 	},
 	ToolListServedModels: {
-		summary: "List the models loaded or serving now, with memory use and expiry; on kserve phase, steps, API interfaces and endpoint.",
+		summary: "List models in the serving lifecycle, including models starting, serving, failed or stopping.",
 		details: "If wiring.reason is \"model config missing\", call wire_model to restore the ModelConfig. " +
-			"A Ready kserve model carries runtime and interfaces, the APIs its server registered ([] with interfacesReason when unreadable); " +
-			"on the platform's LLM endpoint publicName is the model name clients send there. " +
-			"gitops names the Flux object applying a serving object from git: change it there. " + inventoryEffects,
+			"A ready deployment can report the runtime and its supported inference APIs. " +
+			"On the platform's LLM endpoint publicName is the model name clients send there. " +
+			"gitops names the Flux object applying a serving object from git: change it there.",
 	},
 	ToolDownloadModel: {
-		summary: "Download a model onto a backend: start a pull job and return at once; poll get_job for progress.",
+		summary: "Download a model onto a backend and return its download job. Poll get_job for progress.",
 		details: "The reference is an Ollama tag or hf.co/… GGUF (ollama), a Lemonade catalog name such as Qwen3-0.6B-GGUF (lemonade), " +
 			"an LM Studio hub reference such as ibm/granite-4-micro (lmstudio), or a Hugging Face repository owner/name " +
 			"(kserve: a download Job into a node's cache after a fit check). " +
-			"On ollama, lemonade and lmstudio a successful download can create a kagent ModelConfig. On kserve, serving the model creates the ModelConfig when auto-wire is enabled.",
+			"Host backends can create a ModelConfig on download. Cluster deployments create it when serving starts and auto-wiring is enabled.",
 	},
 	ToolServeModel: {
-		summary: "Load a model into memory, or on kserve serve it from a preset after a fit check; auto-wire writes its ModelConfig.",
+		summary: "Start serving a model. Depending on the backend, load it into memory or deploy it from a serving preset.",
 		details: "kserve: refused with unavailable, nothing created, without the llm-d control plane, and refused before anything is created where no node (or GPU pool size) can host the preset. " +
-			"On kserve a load job follows the model to readiness. With auto-wire enabled, the ModelConfig is written before readiness. " +
+			"With auto-wiring enabled, a serving job follows the deployment to readiness and refreshes the ModelConfig. " +
 			"A preset served already answers alreadyServing and servingNodes; placement copies on more nodes adds copies there, another node is conflict. mode commit is kserve only.",
 	},
 	ToolListServingPresets: {
@@ -61,10 +61,10 @@ var toolDocs = map[string]toolDoc{
 	},
 	ToolSearchModelCatalog: {
 		summary: "Search the model hub (kserve: Hugging Face Hub) by free text; each hit with gated and private flags and its presets.",
-		details: "Run check_model_fit before pulling.",
+		details: "Run check_model_fit before downloading.",
 	},
 	ToolCheckModelFit: {
-		summary: "Check whether a model or serving preset fits a kserve node before pulling or loading: the verdict serve_model reaches.",
+		summary: "Check whether a model or serving preset fits a node before download or deployment.",
 		details: "Sizes hub weights (OCI presets from the image), adds serving overhead and vLLM's KV cache at --max-model-len, " +
 			"and compares with the node's free budget less what served models reserve. " +
 			"fits covers the checks made: skippedChecks names those it could not make, reason any estimate. " +
@@ -82,7 +82,7 @@ var toolDocs = map[string]toolDoc{
 			"next says what list_served_models shows meanwhile. mode commit is kserve only.",
 	},
 	ToolDeleteDownloadedModel: {
-		summary: "Delete a downloaded model and, by default, its kagent ModelConfig.",
+		summary: "Delete a downloaded model and, by default, its ModelConfig.",
 		details: "lmstudio answers unsupported (LM Studio removes models only with `lms rm` on the host): check list_serving_backends' delete capability, and use unwire_model there to drop only the ModelConfig.",
 	},
 	ToolWireModel: {
@@ -97,20 +97,20 @@ var toolDocs = map[string]toolDoc{
 			"referenced, it answers conflict naming them. A ModelConfig Flux applies from git is never deleted live: gitops_owned names the Flux object.",
 	},
 	ToolListJobs: {
-		summary: "List your pull and load tasks, newest first, with backend, phase and progress.",
-		details: "Tasks are bound to the validated user, client and actor. Kubernetes tasks require current access to their backing resource.",
+		summary: "List your download and serving jobs, newest first, with backend, phase and progress.",
+		details: "Jobs are bound to the validated user, client and actor. Kubernetes-backed jobs require current access to their backing resource.",
 	},
 	ToolGetJob: {
-		summary: "Get one of your tasks: backend, phase, progress, error, and the ModelConfig created on success.",
-		details: "Other callers' task IDs return not_found; Kubernetes resource access is checked on every request.",
+		summary: "Get one of your jobs, including its backend, phase, progress and outcome.",
+		details: "Other callers' job IDs return not_found. Kubernetes resource access is checked on every request.",
 	},
 	ToolCancelJob: {
-		summary: "Cancel your pull or load task; a KServe download or serving resource continues independently.",
-		details: "KServe cancellation stops this task's tracking and follow-up wiring. Stop shared Kubernetes work through its resource API with the required RBAC permissions; stop_serving_model stops serving.",
+		summary: "Cancel your download or serving job. Shared Kubernetes work continues independently.",
+		details: "Cancelling a Kubernetes-backed job stops tracking and follow-up wiring. Use stop_model_download or stop_serving_model to stop the backing work.",
 	},
 	ToolStopModelDownload: {
 		summary: "Stop a running kserve download for everyone: delete its download Job as you.",
-		details: "Every task observing the download fails with download stopped; cancel_job only detaches your own task. " +
+		details: "Every job observing the download fails with download stopped; cancel_job only detaches your own job. " +
 			"Your Kubernetes RBAC decides (delete on batch/jobs in the serving namespace); without downstream OAuth it answers unsupported. " +
 			"Partial files stay in the cache for the next download_model.",
 	},
@@ -124,7 +124,7 @@ var toolDocs = map[string]toolDoc{
 	ToolRemoveServingBackend: {
 		summary: "Remove a backend registered at runtime: unwire model-manager's ModelConfigs for it, then delete its backend document.",
 		details: "Refused with conflict, nothing removed, while a ModelConfig of the backend no model-manager deletes (no instance label, or applied by Flux) would be left pointing at nothing; the refusal names each and where it is removed. " +
-			"Its served models keep running: unload them first. A backend the chart configures cannot be removed here. dryRun reports what would go and blockedBy.",
+			"Its served models keep running. Use stop_serving_model first. A backend the chart configures cannot be removed here. dryRun reports what would go and blockedBy.",
 	},
 }
 

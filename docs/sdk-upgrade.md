@@ -85,6 +85,16 @@ Full compliance requires resource-specific access tokens and separate backend
 credentials (giantswarm/giantswarm#39102). A chart migration does not provide
 that token flow or organization isolation (giantswarm/giantswarm#39787).
 
+A remote KServe API server must use HTTPS. The configured CA authenticates
+that origin. The Kubernetes client rejects redirects to other origins.
+
+Before exposing `add_serving_backend` through Muster, verify that both
+registration names have the hard `Ask` floor on the deployed model-manager
+server. The floor is present on the main line (giantswarm/muster#2160) and
+the v5 line (giantswarm/muster#2181). Agent Platform can also supply both
+names through its managed policy (giantswarm/agent-platform#1719). A release
+candidate does not satisfy a stable-only chart version constraint.
+
 ### Resource and task ownership
 
 | State | Key and authority | Upgrade action |
@@ -130,7 +140,7 @@ credentials:
   cluster refuses everyone else with 403.
 - The delete carries the Job's UID as a precondition, so a Job recreated under
   the same name is never stopped by mistake. Pass the Job's `object.uid` as
-  `downloadId` to `stop_model_download` or as `uid` to REST or `stop_download`.
+  `downloadJobUid` to `stop_model_download` or as `uid` to REST or `stop_download`.
 - `dryRun` asks the cluster to admit the delete without performing it.
 - Every task observing the Job fails with `download stopped`. Partial files
   stay in the cache for the next `download_model`.

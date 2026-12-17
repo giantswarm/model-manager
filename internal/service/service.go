@@ -37,13 +37,11 @@ type Config struct {
 	AutoWire bool
 	// DefaultKeepAlive is passed to Load when the request has none.
 	DefaultKeepAlive string
-	// ReconcileInterval is how often Run re-checks served models for missing
-	// ModelConfigs on ServeLifecycle backends (0 disables).
+	// ReconcileInterval schedules gateway publication and, when authorized,
+	// cache metadata and ModelConfig reconciliation (0 disables).
 	ReconcileInterval time.Duration
-	// CallerOnly means every Kubernetes call is made with the caller's token
-	// (downstream OAuth) and the ServiceAccount holds no permissions: Run
-	// neither adopts running downloads nor reconciles wiring, since both run
-	// without a caller.
+	// CallerOnly keeps download adoption and ModelConfig writes on the caller's
+	// credentials. The gateway reconciler uses its own scoped permissions.
 	CallerOnly bool
 	// Instance, Version and DocumentNamespace name this model-manager in
 	// the no_backend answer: its --instance, its build and the namespace
@@ -96,6 +94,8 @@ type ModelView struct {
 	// backend — created in the same call, before the model is ready; only a
 	// load's answer carries it.
 	Wiring *WiringResult `json:"wiring,omitempty"`
+	// ReadinessJobReason reports why a created workload could not be tracked.
+	ReadinessJobReason string `json:"readinessJobReason,omitempty"`
 }
 
 // LoadedView is a loaded / served model as the loaded list answers it: the
@@ -577,6 +577,10 @@ func aggregate[T any](targets []backend.Backend, fetch func(backend.Backend) ([]
 // backend); none is ErrNotFound unless a backend failed to answer, which is
 // then the error.
 func (s *Service) resolve(ctx context.Context, name, ref string) (backend.Backend, *backend.Model, error) {
+	return s.resolveModel(ctx, name, ref, backend.Backend.GetModel)
+}
+
+func (s *Service) resolveModel(ctx context.Context, name, ref string, lookup func(backend.Backend, context.Context, string) (*backend.Model, error)) (backend.Backend, *backend.Model, error) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
 		return nil, nil, fmt.Errorf("%w: model reference is required", backend.ErrInvalid)
@@ -586,7 +590,7 @@ func (s *Service) resolve(ctx context.Context, name, ref string) (backend.Backen
 		if err != nil {
 			return nil, nil, err
 		}
-		m, err := b.GetModel(ctx, ref)
+		m, err := lookup(b, ctx, ref)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -599,7 +603,7 @@ func (s *Service) resolve(ctx context.Context, name, ref string) (backend.Backen
 	var hits []hit
 	var failure error
 	for _, b := range s.all() {
-		m, err := b.GetModel(ctx, ref)
+		m, err := lookup(b, ctx, ref)
 		switch {
 		case err == nil:
 			hits = append(hits, hit{b, m})
@@ -629,7 +633,7 @@ func (s *Service) resolve(ctx context.Context, name, ref string) (backend.Backen
 	}
 }
 
-// ListModels returns the downloaded models of the named backend, or of every
+// ListModels returns the models of the named backend, or of every
 // backend, enriched with loaded state and ModelConfig references. Enrichment
 // failures are logged, not fatal; a backend that fails to list is reported in
 // Errors while the others' models are returned.
@@ -655,7 +659,27 @@ func (s *Service) ListModels(ctx context.Context, name string) ([]ModelView, Err
 
 // GetModel returns one enriched model, resolved to its backend.
 func (s *Service) GetModel(ctx context.Context, name, ref string) (*ModelView, error) {
-	b, m, err := s.resolve(ctx, name, ref)
+	return s.getModel(ctx, name, ref, backend.Backend.GetModel)
+}
+
+// GetDownloadedModel resolves across backends that have the weights.
+func (s *Service) GetDownloadedModel(ctx context.Context, name, ref string) (*ModelView, error) {
+	return s.getModel(ctx, name, ref, func(b backend.Backend, ctx context.Context, ref string) (*backend.Model, error) {
+		if lookup, ok := b.(interface {
+			GetDownloadedModel(context.Context, string) (*backend.Model, error)
+		}); ok {
+			return lookup.GetDownloadedModel(ctx, ref)
+		}
+		model, err := b.GetModel(ctx, ref)
+		if err == nil && model.Downloaded != nil && !*model.Downloaded {
+			return nil, fmt.Errorf("%w: %s is not downloaded on %s", backend.ErrNotFound, ref, b.Name())
+		}
+		return model, err
+	})
+}
+
+func (s *Service) getModel(ctx context.Context, name, ref string, lookup func(backend.Backend, context.Context, string) (*backend.Model, error)) (*ModelView, error) {
+	b, m, err := s.resolveModel(ctx, name, ref, lookup)
 	if err != nil {
 		return nil, err
 	}
@@ -770,7 +794,8 @@ func (s *Service) Load(ctx context.Context, opts LoadOptions) (*ModelView, error
 	if err != nil {
 		return nil, err
 	}
-	if _, serves := serveLifecycle(b); serves && s.cfg.AutoWire && s.wirer != nil {
+	autoWire := s.cfg.AutoWire && s.wirer != nil
+	if _, serves := serveLifecycle(b); serves && autoWire {
 		if err := s.jobs.CheckUser(ctx); err != nil {
 			return nil, err
 		}
@@ -797,12 +822,17 @@ func (s *Service) Load(ctx context.Context, opts LoadOptions) (*ModelView, error
 	}
 	unlock()
 	if res.AlreadyServing {
-		if err := reconcileServing(ctx, b); err != nil {
-			return nil, err
-		}
-		s.log.Info("model already serving", "backend", b.Name(), "model", m.Name, "preset", req.Preset, "nodes", strings.Join(res.ServingNodes, ","), userAttr(ctx))
+		s.log.InfoContext(ctx, "model already serving", "backend", b.Name(), "model", m.Name, "preset", req.Preset, "nodes", strings.Join(res.ServingNodes, ","), userAttr(ctx))
 		view := s.loadedView(ctx, b, m)
 		view.Fit, view.AlreadyServing, view.ServingNodes = res.Fit, true, res.ServingNodes
+		if autoWire {
+			ref := servedRef(m.Name, req.Preset)
+			if err := checkWiringEndpoint(ctx, b, ref); err != nil {
+				view.Wiring = &WiringResult{Reason: WiringFailed, Error: backend.PublicErrorMessage(err)}
+			} else {
+				s.wireServingView(ctx, b, ref, view)
+			}
+		}
 		return view, nil
 	}
 	fit := res.Fit
@@ -817,14 +847,12 @@ func (s *Service) Load(ctx context.Context, opts LoadOptions) (*ModelView, error
 		view := s.loadedView(ctx, b, m)
 		view.Fit = fit
 		ref := servedRef(m.Name, req.Preset)
-		if s.cfg.AutoWire && s.wirer != nil {
-			view.Wiring = s.wire(ctx, b, ref, WiredOnLoad)
-			if view.Wiring.ModelConfig != nil {
-				view.ModelConfig = view.Wiring.ModelConfig
+		if autoWire {
+			s.wireServingView(ctx, b, ref, view)
+			if err := s.startLoadJob(ctx, b, sl, m.Name, ref, view.Running, req); err != nil {
+				view.ReadinessJobReason = backend.PublicErrorMessage(err)
+				s.log.WarnContext(ctx, "readiness job could not start", "backend", b.Name(), "model", m.Name, "reason", view.ReadinessJobReason)
 			}
-		}
-		if err := s.startLoadJob(ctx, b, sl, m.Name, ref, view.Running, req); err != nil {
-			return nil, err
 		}
 		return view, nil
 	}
@@ -836,6 +864,13 @@ func (s *Service) Load(ctx context.Context, opts LoadOptions) (*ModelView, error
 	view := s.loadedView(ctx, b, m)
 	view.Fit = fit
 	return view, nil
+}
+
+func (s *Service) wireServingView(ctx context.Context, b backend.Backend, ref string, view *ModelView) {
+	view.Wiring = s.wire(ctx, b, ref, WiredOnLoad)
+	if view.Wiring.ModelConfig != nil {
+		view.ModelConfig = view.Wiring.ModelConfig
+	}
 }
 
 // loadTarget resolves a load: the backend, the model and the request the
@@ -884,8 +919,9 @@ func (s *Service) loadTarget(ctx context.Context, opts LoadOptions) (backend.Bac
 func (s *Service) wire(ctx context.Context, b backend.Backend, model, reason string) *WiringResult {
 	ref, err := s.wireModel(ctx, b, model, backend.WireOptions{})
 	if err != nil {
-		s.log.Warn("wiring failed", "backend", b.Name(), "model", model, "occasion", reason, "error", err, userAttr(ctx))
-		return &WiringResult{Reason: WiringFailed, Error: backend.PublicErrorMessage(err)}
+		message := backend.PublicErrorMessage(err)
+		s.log.WarnContext(ctx, "wiring failed", "backend", b.Name(), "model", model, "occasion", reason, "reason", message, userAttr(ctx))
+		return &WiringResult{Reason: WiringFailed, Error: message}
 	}
 	if !ref.Managed {
 		reason = AlreadyWired
@@ -901,8 +937,10 @@ func (s *Service) wire(ctx context.Context, b backend.Backend, model, reason str
 func (s *Service) loadedView(ctx context.Context, b backend.Backend, m *backend.Model) *ModelView {
 	view, err := s.GetModel(ctx, string(b.Name()), m.Name)
 	if err != nil {
-		s.log.Warn("reading the model's state after the load failed; answering with the resolved model", "backend", b.Name(), "model", m.Name, "error", err, userAttr(ctx))
-		return &ModelView{Model: *m}
+		s.log.WarnContext(ctx, "reading serving state failed", "backend", b.Name(), "model", m.Name, "reason", backend.PublicErrorMessage(err), userAttr(ctx))
+		model := *m
+		model.Backend = b.Name()
+		return &ModelView{Model: model}
 	}
 	return view
 }
@@ -915,9 +953,8 @@ func (s *Service) loadedView(ctx context.Context, b backend.Backend, m *backend.
 // restart drops it, and loses nothing but its progress entry. ref is what
 // the wiring resolves the endpoint by (servedRef).
 func (s *Service) startLoadJob(ctx context.Context, b backend.Backend, sl backend.ServeLifecycle, model, ref string, running *backend.LoadedModel, request backend.LoadRequest) error {
-	doWire := s.cfg.AutoWire && s.wirer != nil
 	parameters, _ := json.Marshal(request)
-	start := jobs.StartRequest{Type: jobs.TypeLoad, Backend: b.Name(), Model: model, Wire: doWire, Context: ctx, Authorize: jobAuthorizer(b), Scope: b.JobScope(ctx), Parameters: string(parameters)}
+	start := jobs.StartRequest{Type: jobs.TypeLoad, Backend: b.Name(), Model: model, Wire: true, Context: ctx, Authorize: jobAuthorizer(b), Scope: b.JobScope(ctx), Parameters: string(parameters)}
 	object := model
 	if running != nil {
 		start.Resource, start.Preset = running.Resource, running.Preset
@@ -929,15 +966,11 @@ func (s *Service) startLoadJob(ctx context.Context, b backend.Backend, sl backen
 	job, created, err := s.jobs.Start(start,
 		func(jobCtx context.Context, report func(backend.Progress)) (any, error) {
 			report(backend.Progress{Status: "waiting for " + object + " to become ready"})
-			if err := sl.WaitReady(jobCtx, model); err != nil {
+			if err := sl.WaitReady(jobCtx, ref); err != nil {
 				return nil, err
 			}
 			if err := jobCtx.Err(); err != nil {
 				return nil, err // an unload ended the job after its last readiness read
-			}
-			if !doWire {
-				report(backend.Progress{Status: "ready"})
-				return nil, nil
 			}
 			report(backend.Progress{Status: "ready; refreshing the ModelConfig from the published address"})
 			mc, err := s.wireModel(jobCtx, b, ref, backend.WireOptions{})
@@ -1142,10 +1175,20 @@ func (s *Service) Wire(ctx context.Context, name, ref string, opts backend.WireO
 	if err != nil {
 		return nil, err
 	}
-	if err := reconcileServing(ctx, b); err != nil {
+	reference := wireReference(m, ref)
+	if err := checkWiringEndpoint(ctx, b, reference); err != nil {
 		return nil, err
 	}
-	return s.wireModel(ctx, b, wireReference(m, ref), opts)
+	return s.wireModel(ctx, b, reference, opts)
+}
+
+func checkWiringEndpoint(ctx context.Context, b backend.Backend, reference string) error {
+	if ready, ok := b.(interface {
+		CheckWiringEndpoint(context.Context, string) error
+	}); ok {
+		return ready.CheckWiringEndpoint(ctx, reference)
+	}
+	return nil
 }
 
 func wireReference(model *backend.Model, ref string) string {
@@ -1471,11 +1514,11 @@ func (s *Service) StopDownload(ctx context.Context, name string, req backend.Sto
 // (refreshModelConfigs).
 func (s *Service) Run(ctx context.Context) {
 	if s.cfg.CallerOnly {
-		s.log.Info("caller-only mode: use wire_model or retry serve_model after an interrupted load; retry a download to join its running Job")
-		return
-	}
-	for _, b := range s.all() {
-		s.adoptPulls(ctx, b)
+		s.log.InfoContext(ctx, "caller-only mode: retry serve_model or use wire_model to repair missing ModelConfigs")
+	} else {
+		for _, b := range s.all() {
+			s.adoptPulls(ctx, b)
+		}
 	}
 	if s.cfg.ReconcileInterval <= 0 {
 		return
@@ -1486,11 +1529,19 @@ func (s *Service) Run(ctx context.Context) {
 		// Recomputed every tick: a backend registered at runtime joins.
 		for _, b := range s.all() {
 			rctx, cancel := context.WithTimeout(ctx, 60*time.Second)
-			if err := reconcileServing(rctx, b); err != nil {
-				s.log.Warn("reconciling serving routes and cache failed", "backend", b.Name(), "error", err)
+			var err error
+			if s.cfg.CallerOnly {
+				if reconciler, ok := b.(interface{ ReconcileGatewayModels(context.Context) error }); ok {
+					err = reconciler.ReconcileGatewayModels(rctx)
+				}
+			} else if reconciler, ok := b.(interface{ ReconcileServing(context.Context) error }); ok {
+				err = reconciler.ReconcileServing(rctx)
+			}
+			if err != nil {
+				s.log.WarnContext(rctx, "serving reconciliation failed", "backend", b.Name(), "reason", backend.PublicErrorMessage(err))
 			}
 			cancel()
-			if s.wirer == nil || !s.cfg.AutoWire {
+			if s.cfg.CallerOnly || s.wirer == nil || !s.cfg.AutoWire {
 				continue
 			}
 			if _, ok := serveLifecycle(b); ok {
@@ -1505,13 +1556,6 @@ func (s *Service) Run(ctx context.Context) {
 		case <-ticker.C:
 		}
 	}
-}
-
-func reconcileServing(ctx context.Context, b backend.Backend) error {
-	if reconciler, ok := b.(interface{ ReconcileServing(context.Context) error }); ok {
-		return reconciler.ReconcileServing(ctx)
-	}
-	return nil
 }
 
 func (s *Service) adoptPulls(ctx context.Context, b backend.Backend) {
@@ -1549,7 +1593,7 @@ func (s *Service) reconcileWiring(ctx context.Context, b backend.Backend) {
 	}
 	wired := s.wiredIndex(rctx, b)
 	for _, l := range loaded {
-		if l.Status != "Ready" {
+		if l.Status != "Ready" || l.PublicNameReason != "" {
 			continue
 		}
 		if _, ok := wired.lookup(l.Name, &l); ok {

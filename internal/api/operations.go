@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/giantswarm/mcp-toolkit/toolpolicy"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -187,6 +188,17 @@ type ListModelsOutput struct {
 }
 
 func (o *operations) listDownloadedModels(ctx context.Context, in ListDownloadedModelsInput) (*ListDownloadedModelsOutput, error) {
+	inventory, err := o.listBackendModels(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	inventory.Models = slices.DeleteFunc(inventory.Models, func(model service.ModelView) bool {
+		return model.Downloaded != nil && !*model.Downloaded
+	})
+	return inventory, nil
+}
+
+func (o *operations) listBackendModels(ctx context.Context, in ListDownloadedModelsInput) (*ListDownloadedModelsOutput, error) {
 	models, errs, err := o.svc.ListModels(ctx, in.Backend)
 	if err != nil {
 		return nil, err
@@ -206,7 +218,7 @@ func (o *operations) listModels(ctx context.Context, in ListModelsInput) (*ListM
 		out.Namespace, out.ModelConfigs, out.Permissions = list.Namespace, list.ModelConfigs, list.Permissions
 		return out, nil
 	}
-	inventory, err := o.listDownloadedModels(ctx, in.ListDownloadedModelsInput)
+	inventory, err := o.listBackendModels(ctx, in.ListDownloadedModelsInput)
 	if err != nil {
 		return nil, err
 	}
@@ -247,6 +259,10 @@ type GetModelInput struct {
 
 func (o *operations) getModel(ctx context.Context, in GetModelInput) (*service.ModelView, error) {
 	return o.svc.GetModel(ctx, in.Backend, in.Model)
+}
+
+func (o *operations) getDownloadedModel(ctx context.Context, in GetModelInput) (*service.ModelView, error) {
+	return o.svc.GetDownloadedModel(ctx, in.Backend, in.Model)
 }
 
 // ListLoadedModelsInput is list_served_models' input.

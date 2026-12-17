@@ -185,6 +185,27 @@ func TestListOrganizationPreservesARefusedCallerToken(t *testing.T) {
 	require.NotErrorIs(t, err, backend.ErrUnavailable)
 }
 
+func TestPlacePreservesOnlyCallerUnauthorizedErrors(t *testing.T) {
+	t.Run("service account reads", func(t *testing.T) {
+		manager := service(t, everything, acmeOrganization())
+		manager.cfg.Own.Dynamic.(*dynamicfake.FakeDynamicClient).PrependReactor("get", "organizations", func(k8stesting.Action) (bool, runtime.Object, error) {
+			return true, nil, apierrors.NewUnauthorized("service account credential expired")
+		})
+		_, err := manager.Place(t.Context(), Owner{Organization: acme})
+		require.ErrorIs(t, err, backend.ErrUnavailable)
+		require.False(t, apierrors.IsUnauthorized(err), "%v", err)
+	})
+	t.Run("caller access review", func(t *testing.T) {
+		manager := service(t, everything, acmeOrganization())
+		caller, err := manager.cfg.Callers(t.Context())
+		require.NoError(t, err)
+		caller.Clientset.(*fake.Clientset).PrependReactor("create", "selfsubjectaccessreviews", func(k8stesting.Action) (bool, runtime.Object, error) {
+			return true, nil, apierrors.NewUnauthorized("caller credential expired")
+		})
+		_, err = manager.Place(t.Context(), Owner{Organization: acme})
+		require.True(t, apierrors.IsUnauthorized(err), "%v", err)
+	})
+}
 func TestPlaceRefusals(t *testing.T) {
 	nobody := func(*authorizationv1.ResourceAttributes) bool { return false }
 	s := service(t, nobody, acmeOrganization())

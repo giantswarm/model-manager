@@ -21,11 +21,11 @@ Generated from the registered tools (`make tools-doc`); through muster every too
 | `list_backends` | read-only |
 | `list_downloaded_models` | write |
 | `list_jobs` | read-only |
-| `list_loaded_models` | write |
+| `list_loaded_models` | read-only |
 | `list_models` | write |
 | `list_nodes` | write |
 | `list_presets` | read-only |
-| `list_served_models` | write |
+| `list_served_models` | read-only |
 | `list_serving_backends` | read-only |
 | `list_serving_nodes` | write |
 | `list_serving_presets` | read-only |
@@ -228,7 +228,7 @@ One backend per name (default: the kind); kserve takes one per serving cluster, 
           },
           "type": "object"
         },
-        "huggingFaceToken": {
+        "huggingFaceTokenSecretRef": {
           "additionalProperties": false,
           "description": "Secret in the serving namespace holding the Hugging Face token",
           "properties": {
@@ -236,13 +236,13 @@ One backend per name (default: the kind); kserve takes one per serving cluster, 
               "description": "Key in the Secret (default token)",
               "type": "string"
             },
-            "secret": {
+            "name": {
               "description": "Secret name",
               "type": "string"
             }
           },
           "required": [
-            "secret"
+            "name"
           ],
           "type": "object"
         },
@@ -279,9 +279,9 @@ One backend per name (default: the kind); kserve takes one per serving cluster, 
 ## `cancel_job`
 
 ```text
-Cancel your pull or load task; a KServe download or serving resource continues independently.
+Cancel your download or serving job. Shared Kubernetes work continues independently.
 
-KServe cancellation stops this task's tracking and follow-up wiring. Stop shared Kubernetes work through its resource API with the required RBAC permissions; stop_serving_model stops serving.
+Cancelling a Kubernetes-backed job stops tracking and follow-up wiring. Use stop_model_download or stop_serving_model to stop the backing work.
 ```
 
 ```json
@@ -356,9 +356,9 @@ Deprecated: call check_model_fit instead; model-manager 3.0 removes this name.
 ## `check_model_fit`
 
 ```text
-Check whether a model or serving preset fits a kserve node before pulling or loading: the verdict serve_model reaches.
+Check whether a model or serving preset fits a node before download or deployment.
 
-Sizes hub weights (OCI presets from the image), adds serving overhead and vLLM's KV cache at --max-model-len, and compares with the node's free budget less what served models reserve. fits covers the checks made: skippedChecks names those it could not make, reason any estimate. A GPU pool with no ready node is judged on its instance shapes (unverified without them). Says whether the model is cached there and needs a hub token. KServe inventory may write Jobs and indexes.
+Sizes hub weights (OCI presets from the image), adds serving overhead and vLLM's KV cache at --max-model-len, and compares with the node's free budget less what served models reserve. fits covers the checks made: skippedChecks names those it could not make, reason any estimate. A GPU pool with no ready node is judged on its instance shapes (unverified without them). Says whether the model is cached there and needs a hub token. Cache inventory may create scan Pods that mount the model cache read-only.
 ```
 
 ```json
@@ -407,7 +407,7 @@ Sizes hub weights (OCI presets from the image), adds serving overhead and vLLM's
 ## `delete_downloaded_model`
 
 ```text
-Delete a downloaded model and, by default, its kagent ModelConfig.
+Delete a downloaded model and, by default, its ModelConfig.
 
 lmstudio answers unsupported (LM Studio removes models only with `lms rm` on the host): check list_serving_backends' delete capability, and use unwire_model there to drop only the ModelConfig.
 ```
@@ -495,9 +495,9 @@ Deprecated: call delete_downloaded_model instead; model-manager 3.0 removes this
 ## `download_model`
 
 ```text
-Download a model onto a backend: start a pull job and return at once; poll get_job for progress.
+Download a model onto a backend and return its download job. Poll get_job for progress.
 
-The reference is an Ollama tag or hf.co/… GGUF (ollama), a Lemonade catalog name such as Qwen3-0.6B-GGUF (lemonade), an LM Studio hub reference such as ibm/granite-4-micro (lmstudio), or a Hugging Face repository owner/name (kserve: a download Job into a node's cache after a fit check). On ollama, lemonade and lmstudio a successful download can create a kagent ModelConfig. On kserve, serving the model creates the ModelConfig when auto-wire is enabled.
+The reference is an Ollama tag or hf.co/… GGUF (ollama), a Lemonade catalog name such as Qwen3-0.6B-GGUF (lemonade), an LM Studio hub reference such as ibm/granite-4-micro (lmstudio), or a Hugging Face repository owner/name (kserve: a download Job into a node's cache after a fit check). Host backends can create a ModelConfig on download. Cluster deployments create it when serving starts and auto-wiring is enabled.
 ```
 
 ```json
@@ -566,9 +566,9 @@ Deprecated: call get_serving_backend instead; model-manager 3.0 removes this nam
 ## `get_downloaded_model`
 
 ```text
-Get one downloaded model with its loaded state and kagent ModelConfig.
+Get one downloaded model with its serving state and ModelConfig.
 
-KServe inventory may write Jobs and indexes.
+Cache inventory may create scan Pods that mount the model cache read-only.
 ```
 
 ```json
@@ -607,9 +607,9 @@ Report this server's build, its tool names, the configured backends and, with ag
 ## `get_job`
 
 ```text
-Get one of your tasks: backend, phase, progress, error, and the ModelConfig created on success.
+Get one of your jobs, including its backend, phase, progress and outcome.
 
-Other callers' task IDs return not_found; Kubernetes resource access is checked on every request.
+Other callers' job IDs return not_found. Kubernetes resource access is checked on every request.
 ```
 
 ```json
@@ -631,7 +631,7 @@ Other callers' task IDs return not_found; Kubernetes resource access is checked 
 ## `get_model`
 
 ```text
-Deprecated: call get_downloaded_model instead; model-manager 3.0 removes this name.
+Deprecated: use get_downloaded_model, list_served_models, or list_serving_presets for the resource you need.
 ```
 
 ```json
@@ -691,9 +691,9 @@ Deprecated: call list_serving_backends instead; model-manager 3.0 removes this n
 ## `list_downloaded_models`
 
 ```text
-List downloaded models with backend, size, family and parameters, whether each is loaded, and its kagent ModelConfig.
+List downloaded models with their backend, size, serving state and ModelConfig.
 
-Without backend every backend is listed; one that fails to answer is reported under errors while the others' models are returned. KServe inventory may write Jobs and indexes.
+Without backend every backend is listed; one that fails to answer is reported under errors while the others' models are returned. Cache inventory may create scan Pods that mount the model cache read-only.
 ```
 
 ```json
@@ -712,9 +712,9 @@ Without backend every backend is listed; one that fails to answer is reported un
 ## `list_jobs`
 
 ```text
-List your pull and load tasks, newest first, with backend, phase and progress.
+List your download and serving jobs, newest first, with backend, phase and progress.
 
-Tasks are bound to the validated user, client and actor. Kubernetes tasks require current access to their backing resource.
+Jobs are bound to the validated user, client and actor. Kubernetes-backed jobs require current access to their backing resource.
 ```
 
 ```json
@@ -817,9 +817,9 @@ Deprecated: call list_serving_presets instead; model-manager 3.0 removes this na
 ## `list_served_models`
 
 ```text
-List the models loaded or serving now, with memory use and expiry; on kserve phase, steps, API interfaces and endpoint.
+List models in the serving lifecycle, including models starting, serving, failed or stopping.
 
-If wiring.reason is "model config missing", call wire_model to restore the ModelConfig. A Ready kserve model carries runtime and interfaces, the APIs its server registered ([] with interfacesReason when unreadable); on the platform's LLM endpoint publicName is the model name clients send there. gitops names the Flux object applying a serving object from git: change it there. KServe inventory may write Jobs and indexes.
+If wiring.reason is "model config missing", call wire_model to restore the ModelConfig. A ready deployment can report the runtime and its supported inference APIs. On the platform's LLM endpoint publicName is the model name clients send there. gitops names the Flux object applying a serving object from git: change it there.
 ```
 
 ```json
@@ -855,7 +855,7 @@ Call it first: most tools take an optional backend. An empty list comes with bac
 ```text
 List the nodes a backend serves on, with memory budget, what loaded models reserve and the download cache each holds.
 
-kserve: accelerator nodes only; eligible and eligibilityReason say whether a model can be served there, and serve_model, download_model and check_model_fit refuse an ineligible node with that reason. modelImageEligible says the same for a preset served from an OCI model image. ollama and lemonade: the proxied host, always eligible. lmstudio answers unsupported: LM Studio exposes no host hardware. KServe inventory may write Jobs and indexes.
+kserve: accelerator nodes only; eligible and eligibilityReason say whether a model can be served there, and serve_model, download_model and check_model_fit refuse an ineligible node with that reason. modelImageEligible says the same for a preset served from an OCI model image. ollama and lemonade: the proxied host, always eligible. lmstudio answers unsupported: LM Studio exposes no host hardware. Cache inventory may create scan Pods that mount the model cache read-only.
 ```
 
 ```json
@@ -1063,7 +1063,7 @@ Deprecated: call remove_serving_backend instead; model-manager 3.0 removes this 
 ```text
 Remove a backend registered at runtime: unwire model-manager's ModelConfigs for it, then delete its backend document.
 
-Refused with conflict, nothing removed, while a ModelConfig of the backend no model-manager deletes (no instance label, or applied by Flux) would be left pointing at nothing; the refusal names each and where it is removed. Its served models keep running: unload them first. A backend the chart configures cannot be removed here. dryRun reports what would go and blockedBy.
+Refused with conflict, nothing removed, while a ModelConfig of the backend no model-manager deletes (no instance label, or applied by Flux) would be left pointing at nothing; the refusal names each and where it is removed. Its served models keep running. Use stop_serving_model first. A backend the chart configures cannot be removed here. dryRun reports what would go and blockedBy.
 ```
 
 ```json
@@ -1100,7 +1100,7 @@ Refused with conflict, nothing removed, while a ModelConfig of the backend no mo
 ```text
 Search the model hub (kserve: Hugging Face Hub) by free text; each hit with gated and private flags and its presets.
 
-Run check_model_fit before pulling.
+Run check_model_fit before downloading.
 ```
 
 ```json
@@ -1162,9 +1162,9 @@ Deprecated: call search_model_catalog instead; model-manager 3.0 removes this na
 ## `serve_model`
 
 ```text
-Load a model into memory, or on kserve serve it from a preset after a fit check; auto-wire writes its ModelConfig.
+Start serving a model. Depending on the backend, load it into memory or deploy it from a serving preset.
 
-kserve: refused with unavailable, nothing created, without the llm-d control plane, and refused before anything is created where no node (or GPU pool size) can host the preset. On kserve a load job follows the model to readiness. With auto-wire enabled, the ModelConfig is written before readiness. A preset served already answers alreadyServing and servingNodes; placement copies on more nodes adds copies there, another node is conflict. mode commit is kserve only.
+kserve: refused with unavailable, nothing created, without the llm-d control plane, and refused before anything is created where no node (or GPU pool size) can host the preset. With auto-wiring enabled, a serving job follows the deployment to readiness and refreshes the ModelConfig. A preset served already answers alreadyServing and servingNodes; placement copies on more nodes adds copies there, another node is conflict. mode commit is kserve only.
 ```
 
 ```json
@@ -1289,7 +1289,7 @@ Deprecated: call stop_model_download instead; model-manager 3.0 removes this nam
 ```text
 Stop a running kserve download for everyone: delete its download Job as you.
 
-Every task observing the download fails with download stopped; cancel_job only detaches your own task. Your Kubernetes RBAC decides (delete on batch/jobs in the serving namespace); without downstream OAuth it answers unsupported. Partial files stay in the cache for the next download_model.
+Every job observing the download fails with download stopped; cancel_job only detaches your own job. Your Kubernetes RBAC decides (delete on batch/jobs in the serving namespace); without downstream OAuth it answers unsupported. Partial files stay in the cache for the next download_model.
 ```
 
 ```json
@@ -1300,7 +1300,7 @@ Every task observing the download fails with download stopped; cancel_job only d
       "description": "Backend running the download, as list_serving_backends names it; optional with one backend",
       "type": "string"
     },
-    "downloadId": {
+    "downloadJobUid": {
       "description": "Stop only this download, as get_job reports it (object.uid): never one started again under the same name",
       "type": "string"
     },

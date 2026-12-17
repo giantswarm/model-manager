@@ -8,7 +8,44 @@ import (
 	"github.com/giantswarm/gitops-commit/forge"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace"
 )
+
+func TestGitOpsGitHubRequestPropagatesTraceContext(t *testing.T) {
+	recorder := tracetest.NewSpanRecorder()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	previousProvider, previousPropagator := otel.GetTracerProvider(), otel.GetTextMapPropagator()
+	otel.SetTracerProvider(provider)
+	otel.SetTextMapPropagator(propagation.TraceContext{})
+	t.Cleanup(func() {
+		otel.SetTracerProvider(previousProvider)
+		otel.SetTextMapPropagator(previousPropagator)
+	})
+	headers := make(chan http.Header, 1)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		headers <- r.Header.Clone()
+		_, _ = w.Write([]byte("{}"))
+	}))
+	t.Cleanup(upstream.Close)
+	github, err := NewGitHub("fixture-token", upstream.URL+"/api/v3")
+	require.NoError(t, err)
+
+	ctx, parent := provider.Tracer("test").Start(t.Context(), "commit")
+	allowed, err := github.CanReadRepository(ctx, fleet)
+	parent.End()
+	require.NoError(t, err)
+	require.True(t, allowed)
+	client := recorder.Ended()[0]
+	require.Equal(t, trace.SpanKindClient, client.SpanKind())
+	require.Equal(t, parent.SpanContext().SpanID(), client.Parent().SpanID())
+	header := <-headers
+	require.Contains(t, header.Get("Traceparent"), client.SpanContext().SpanID().String())
+	require.Equal(t, "Bearer fixture-token", header.Get("Authorization"))
+}
 
 // TestGitHubReadsTheRepositoryWithThePersonsToken checks the repository on
 // the configured API URL with the person's token.

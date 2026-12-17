@@ -108,8 +108,11 @@ func operation(method, tool, path string) huma.Operation {
 		d = toolDocs[replacement]
 	}
 	if tool == "list_models" {
-		d.summary = "List downloaded models and the ModelConfigs of the installation or an organization."
+		d.summary = "List backend models and the ModelConfigs of the installation or an organization."
 		d.details = "With organization, lists only ModelConfigs. Set public to select the organization's public namespace."
+	}
+	if tool == "get_model" {
+		d.summary = "Get a cached, serving, or preset model and its ModelConfig."
 	}
 	if tool == "add_backend" {
 		d.details = "Host backends take endpoint. KServe takes servingNamespace and defaults to the local cluster. A remote target takes cluster, apiServer and caBundle. An existing runtime backend document with the same name is replaced."
