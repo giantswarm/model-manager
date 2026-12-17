@@ -3,6 +3,7 @@ package kserve
 import (
 	"archive/tar"
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -59,14 +60,21 @@ var registryRequestTimeout = 1500 * time.Millisecond
 // since the fit check's budget is seconds.
 var registryBackoff = remote.Backoff{Duration: 100 * time.Millisecond, Factor: 2, Steps: 3}
 
-// registryTransport is the transport model images are read through: the
-// default one with every step of a request bounded (registryRequestTimeout),
-// dialling directly, never through HTTP_PROXY or HTTPS_PROXY. It dials the
-// registry the storage URI names (registry, as name.Registry gives it) as
-// any address, an in-cluster mirror included, and every other host the read
-// is sent to — a redirect, a token realm, blob storage — on a public address
-// only (giantswarm/giantswarm#39891).
+// registryTransport is the transport model images are read through:
+// registryHTTPTransport, traced.
 func registryTransport(registry string) http.RoundTripper {
+	return otelhttp.NewTransport(registryHTTPTransport(registry))
+}
+
+// registryHTTPTransport is the default transport with every step of a
+// request bounded (registryRequestTimeout), dialling directly, never through
+// HTTP_PROXY or HTTPS_PROXY: through a proxy, the dialer would see the
+// proxy's address, not the host's. It dials the registry the storage URI
+// names (registry, as name.Registry gives it) on any address, an in-cluster
+// mirror included, and every other host the read is sent to — a redirect, a
+// token realm, blob storage — on a public address only
+// (giantswarm/giantswarm#39891).
+func registryHTTPTransport(registry string) *http.Transport {
 	t := remote.DefaultTransport.(*http.Transport).Clone()
 	t.Proxy = nil
 	own := &net.Dialer{Timeout: registryRequestTimeout, KeepAlive: 30 * time.Second}
@@ -80,14 +88,21 @@ func registryTransport(registry string) http.RoundTripper {
 		if errors.Is(err, errNotPublic) {
 			// The host as the request named it: never the address it
 			// resolves to.
-			return nil, fmt.Errorf("%s %w", addr, errNotPublic)
+			return nil, &refusedDialError{addr: addr}
 		}
 		return conn, err
 	}
 	t.TLSHandshakeTimeout = registryRequestTimeout
 	t.ResponseHeaderTimeout = registryRequestTimeout
-	return otelhttp.NewTransport(t)
+	return t
 }
+
+// refusedDialError is registryHTTPTransport's refusal of a host other than
+// the registry's own: the host:port the request named.
+type refusedDialError struct{ addr string }
+
+func (e *refusedDialError) Error() string { return e.addr + " " + errNotPublic.Error() }
+func (e *refusedDialError) Unwrap() error { return errNotPublic }
 
 // errNotPublic is registryTransport's refusal to dial a host other than the
 // registry's own on an address that is not public.
@@ -162,36 +177,73 @@ func retryRegistry(err error) bool {
 	return (errors.As(err, &ne) && ne.Timeout()) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET)
 }
 
-// describeRegistryFailure words a failed model image read: a registry that
-// did not answer within the budget — its timed-out requests retried
-// (retryRegistry) — is named as such; every other error is given as it is,
-// but for a registry's error answer (registryAnswer). The registry client
-// joins the errors of its ping (https, then http) into one that does not
-// unwrap, so a timeout is also recognised by its message.
+// imageReadError is a failed model image read: the step, in model-manager's
+// own words (the storage URI the preset names), and the cause.
+type imageReadError struct {
+	step string
+	err  error
+}
+
+func (e *imageReadError) Error() string { return e.step + ": " + e.err.Error() }
+func (e *imageReadError) Unwrap() error { return e.err }
+
+// describeRegistryFailure words a failed model image read for
+// check_model_fit: a registry that did not answer within the budget — its
+// timed-out requests retried (retryRegistry) — is named as such, and the
+// cause is given in registryCause's words only.
 func describeRegistryFailure(err error, budget time.Duration) string {
-	raw := err.Error()
-	msg := registryAnswer(err)
-	if ne := net.Error(nil); (errors.As(err, &ne) && ne.Timeout()) || strings.Contains(raw, "timeout") || strings.Contains(raw, context.DeadlineExceeded.Error()) {
+	msg := registryCause(err)
+	var re *imageReadError
+	if errors.As(err, &re) {
+		msg = re.step + ": " + msg
+	}
+	if ne := net.Error(nil); (errors.As(err, &ne) && ne.Timeout()) || errors.Is(err, context.DeadlineExceeded) {
 		return fmt.Sprintf("the registry did not answer within %s, timed-out requests retried (%s)", budget, msg)
 	}
 	return msg
 }
 
-// registryAnswer is the text of a failed read: for an error answer of the
-// registry (or of a host it sent the read to), the request's method and host
-// and the status only. The answer's body — and the error messages the
-// registry client parses out of it — is never given: it is text of a server
-// the caller of check_model_fit does not run.
-func registryAnswer(err error) string {
-	var te *transport.Error
-	if !errors.As(err, &te) {
-		return err.Error()
+// registryCause words the cause of a failed read from errors whose text
+// model-manager or the Go runtime writes: a refused host, a registry's error
+// status (with the request's method and host), a timeout, a connection or
+// name lookup that failed, a refused TLS certificate. The registry's answer
+// — its body, the error messages and fields the registry client parses out
+// of it, a token endpoint's answer — is never given: it is text of a server
+// the caller of check_model_fit does not run (giantswarm/giantswarm#39891).
+func registryCause(err error) string {
+	var (
+		refused *refusedDialError
+		status  *transport.Error
+		ne      net.Error
+		op      *net.OpError
+		dns     *net.DNSError
+		cert    *tls.CertificateVerificationError
+		badName *name.ErrBadName
+	)
+	switch {
+	case errors.As(err, &refused):
+		return refused.Error()
+	case errors.As(err, &status):
+		text := fmt.Sprintf("the registry answered %d %s", status.StatusCode, http.StatusText(status.StatusCode))
+		if status.Request == nil || status.Request.URL == nil {
+			return text
+		}
+		return fmt.Sprintf("%s %s: %s", status.Request.Method, status.Request.URL.Host, text)
+	case errors.As(err, &op):
+		return op.Error()
+	case errors.As(err, &dns):
+		return dns.Error()
+	case errors.As(err, &ne) && ne.Timeout():
+		return "the request timed out"
+	case errors.Is(err, context.DeadlineExceeded):
+		return context.DeadlineExceeded.Error()
+	case errors.As(err, &cert):
+		return "the registry's TLS certificate was not accepted"
+	case errors.As(err, &badName):
+		return badName.Error()
+	default:
+		return "the registry gave an answer model-manager cannot use"
 	}
-	status := fmt.Sprintf("the registry answered %d %s", te.StatusCode, http.StatusText(te.StatusCode))
-	if te.Request == nil || te.Request.URL == nil {
-		return status
-	}
-	return fmt.Sprintf("%s %s: %s", te.Request.Method, te.Request.URL.Host, status)
 }
 
 // modelImage is what a preset served from a model image says about itself,
@@ -237,26 +289,32 @@ func (b *Backend) modelImage(ctx context.Context, storageURI string) (modelImage
 // blob for the labels, and the head of each layer until config.json turns up
 // (params.json read on the way) — streamed, stopped at the first weight file
 // (filesInLayer). An error reading them leaves Config and Params nil: the
-// size and the weights stand on their own.
+// size and the weights stand on their own. A blob the registry sends to a
+// host that is not public fails the read instead: the image is then not
+// remembered as one without a label or a config.json.
 func readModelImage(ctx context.Context, storageURI string) (modelImage, error) {
 	ref, err := name.ParseReference(strings.TrimPrefix(storageURI, "oci://"))
 	if err != nil {
-		return modelImage{}, fmt.Errorf("parse %s: %w", storageURI, err)
+		return modelImage{}, &imageReadError{step: "parse " + storageURI, err: err}
 	}
 	img, err := remote.Image(ref, remote.WithContext(ctx), remote.WithAuth(authn.Anonymous), remote.WithPlatform(modelImagePlatform),
 		remote.WithTransport(registryTransport(ref.Context().RegistryStr())), remote.WithRetryPredicate(retryRegistry), remote.WithRetryBackoff(registryBackoff))
 	if err != nil {
-		return modelImage{}, fmt.Errorf("read the manifest of %s: %w", ref, err)
+		return modelImage{}, &imageReadError{step: "read the manifest of " + ref.String(), err: err}
 	}
 	manifest, err := img.Manifest()
 	if err != nil {
-		return modelImage{}, fmt.Errorf("read the manifest of %s: %w", ref, err)
+		return modelImage{}, &imageReadError{step: "read the manifest of " + ref.String(), err: err}
 	}
 	var out modelImage
 	for _, l := range manifest.Layers {
 		out.Bytes += l.Size
 	}
-	if cfg, err := img.ConfigFile(); err == nil {
+	cfg, err := img.ConfigFile()
+	if errors.Is(err, errNotPublic) {
+		return modelImage{}, &imageReadError{step: "read the config of " + ref.String(), err: err}
+	}
+	if err == nil {
 		if v, err := strconv.ParseInt(cfg.Config.Labels[labelModelImageWeights], 10, 64); err == nil && v > 0 {
 			out.WeightsBytes = v
 		}
@@ -267,6 +325,9 @@ func readModelImage(ctx context.Context, storageURI string) (modelImage, error) 
 	}
 	for _, l := range layers {
 		found, err := filesInLayer(l, modelImageConfigPath, modelImageParamsPath)
+		if errors.Is(err, errNotPublic) {
+			return modelImage{}, &imageReadError{step: "read a layer of " + ref.String(), err: err}
+		}
 		if err != nil {
 			continue
 		}

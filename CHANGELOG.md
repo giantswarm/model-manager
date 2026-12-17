@@ -12,4 +12,4 @@ The changes of each release are in its notes on GitHub Releases:
 
 ### Fixed
 
-- `check_model_fit` reads a model image from the registry its `storageUri` names, an in-cluster mirror included, and follows a redirect, token realm or blob location on another host to public addresses only. It no longer uses `HTTP_PROXY` or `HTTPS_PROXY` for these reads, and a failed read gives the registry's status code, not its answer's body. With a mirror that sends blob reads to a private address, the fit check uses the preset's weights and skips the KV cache and compute capability checks.
+- `check_model_fit` reads a model image from the registry its `storageUri` names, an in-cluster mirror included, and follows a redirect, token realm or blob location on another host to public addresses only. It no longer uses `HTTP_PROXY` or `HTTPS_PROXY` for these reads, and a failed read gives the registry's status code, never what the registry answered. With a mirror that sends blob reads to a private address, the fit check uses the preset's numbers and skips the download size, KV cache and compute capability checks.

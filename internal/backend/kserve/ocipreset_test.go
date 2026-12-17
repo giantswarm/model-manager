@@ -509,10 +509,10 @@ func TestFitCheckNamesTheChecksARegistryTimeoutSkips(t *testing.T) {
 // TestModelImageReadStaysOnTheRegistryAndPublicAddresses
 // (giantswarm/giantswarm#39891): the preset's own registry is dialled as
 // before, a loopback one included, but a redirect it sends — of the ping
-// (/v2/) or of the manifest — to a name that resolves to an internal address
-// is refused without a request there, naming the host and not the address;
-// and the fit check's text gives a registry's status, never its answer's
-// body.
+// (/v2/), the manifest or a blob — to a name that resolves to an internal
+// address is refused without a request there, naming the host and not the
+// address; and the fit check's text gives a registry's status, never what it
+// answered: an error body, a token endpoint's answer, a malformed manifest.
 func TestModelImageReadStaysOnTheRegistryAndPublicAddresses(t *testing.T) {
 	var internalHits atomic.Int32
 	internal := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -521,50 +521,62 @@ func TestModelImageReadStaysOnTheRegistryAndPublicAddresses(t *testing.T) {
 	}))
 	t.Cleanup(internal.Close)
 	internalByName := strings.Replace(internal.URL, "127.0.0.1", "localhost", 1)
+	refused := strings.TrimPrefix(internalByName, "http://") + " does not resolve to a public address"
+	redirect := func(match string) func(w http.ResponseWriter, r *http.Request) bool {
+		return func(w http.ResponseWriter, r *http.Request) bool {
+			if !strings.Contains(r.URL.Path, match) {
+				return false
+			}
+			http.Redirect(w, r, internalByName+"/blob", http.StatusFound)
+			return true
+		}
+	}
+	answer := func(match string, status int, contentType, body string) func(w http.ResponseWriter, r *http.Request) bool {
+		return func(w http.ResponseWriter, r *http.Request) bool {
+			if !strings.HasSuffix(r.URL.Path, match) {
+				return false
+			}
+			w.Header().Set("Content-Type", contentType)
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(body))
+			return true
+		}
+	}
+	const ociManifest = "application/vnd.oci.image.manifest.v1+json"
 
 	for name, tc := range map[string]struct {
 		intercept func(w http.ResponseWriter, r *http.Request) bool
-		want      []string
+		want      string
 	}{
-		"the ping redirected to an internal name": {
-			intercept: func(w http.ResponseWriter, r *http.Request) bool {
-				if r.URL.Path != "/v2/" {
-					return false
-				}
-				http.Redirect(w, r, internalByName+"/v2/", http.StatusFound)
-				return true
-			},
-			want: []string{strings.TrimPrefix(internalByName, "http://") + " does not resolve to a public address"},
-		},
-		"the manifest redirected to an internal name": {
-			intercept: func(w http.ResponseWriter, r *http.Request) bool {
-				if !strings.Contains(r.URL.Path, "/manifests/") {
-					return false
-				}
-				http.Redirect(w, r, internalByName+"/blob", http.StatusFound)
-				return true
-			},
-			want: []string{strings.TrimPrefix(internalByName, "http://") + " does not resolve to a public address"},
-		},
+		"the ping redirected to an internal name":     {intercept: redirect("/v2/"), want: refused},
+		"the manifest redirected to an internal name": {intercept: redirect("/manifests/"), want: refused},
+		"a blob redirected to an internal name":       {intercept: redirect("/blobs/"), want: "read the config of "},
 		"the ping answered 403 with a body": {
-			intercept: func(w http.ResponseWriter, r *http.Request) bool {
-				if r.URL.Path != "/v2/" {
-					return false
-				}
-				http.Error(w, "registry-secret", http.StatusForbidden)
-				return true
-			},
-			want: []string{"the registry answered 403 Forbidden"},
+			intercept: answer("/v2/", http.StatusForbidden, "text/plain", "timeout context deadline exceeded registry-secret"),
+			want:      "the registry answered 403 Forbidden",
 		},
-		"the manifest answered 403 with a body": {
+		"the manifest answered 403 with error messages": {
+			intercept: answer("/manifests/abc123", http.StatusForbidden, "application/json", `{"errors":[{"code":"DENIED","message":"registry-secret"}]}`),
+			want:      "the registry answered 403 Forbidden",
+		},
+		"the token endpoint answered without a token": {
 			intercept: func(w http.ResponseWriter, r *http.Request) bool {
-				if !strings.Contains(r.URL.Path, "/manifests/") {
+				switch r.URL.Path {
+				case "/v2/":
+					w.Header().Set("Www-Authenticate", `Bearer realm="http://`+r.Host+`/token",service="x"`)
+					w.WriteHeader(http.StatusUnauthorized)
+				case "/token":
+					_, _ = w.Write([]byte(`{"refresh_token":"registry-secret"}`))
+				default:
 					return false
 				}
-				http.Error(w, `{"errors":[{"code":"DENIED","message":"registry-secret"}]}`, http.StatusForbidden)
 				return true
 			},
-			want: []string{"the registry answered 403 Forbidden"},
+			want: "the registry gave an answer model-manager cannot use",
+		},
+		"the manifest is malformed": {
+			intercept: answer("/manifests/abc123", http.StatusOK, ociManifest, `{"schemaVersion":2,"mediaType":"`+ociManifest+`","config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":"registry-secret","size":1},"layers":[]}`),
+			want:      "the registry gave an answer model-manager cannot use",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -581,20 +593,31 @@ func TestModelImageReadStaysOnTheRegistryAndPublicAddresses(t *testing.T) {
 			_, err := readModelImage(t.Context(), image)
 			require.Error(t, err)
 			text := describeRegistryFailure(err, 4*time.Second)
-			for _, w := range tc.want {
-				assert.Contains(t, text, w)
-			}
-			assert.NotContains(t, text, "secret", "the registry's answer body is not given")
+			assert.Contains(t, text, tc.want)
+			assert.NotContains(t, text, "secret", "what the registry answered is not given")
+			assert.NotContains(t, text, "did not answer", "the registry answered at once")
 			assert.Zero(t, internalHits.Load(), "the internal server gets no request")
 		})
 	}
+}
 
-	// Every other host is dialled on a public address only.
-	client := &http.Client{Transport: registryTransport("registry.example:443")}
-	for _, addr := range []string{"10.0.0.1", "172.16.0.1", "192.168.0.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "127.0.0.1", "224.0.0.1", "[::1]", "[fe80::1]", "[fd00::1]", "[::ffff:10.0.0.1]", "[64:ff9b::a00:1]"} {
-		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+addr+":1/", nil)
-		require.NoError(t, err)
-		_, err = client.Do(req)
-		assert.ErrorContains(t, err, "does not resolve to a public address", addr)
+// TestRegistryTransportDialsOtherHostsOnPublicAddressesOnly: a host other
+// than the registry's own is dialled on a public address only, by the ranges
+// agent-manager's registry client refuses (giantswarm/agent-manager#731); the
+// registry's own host is known with its port as written, else with https's
+// and http's; and no proxy is asked, whose address the dialer would judge in
+// place of the host's.
+func TestRegistryTransportDialsOtherHostsOnPublicAddressesOnly(t *testing.T) {
+	for _, addr := range []string{"8.8.8.8", "1.1.1.1", "[2606:4700::1111]", "[2001:4860:4860::8888]"} {
+		assert.NoError(t, dialPublicOnly("tcp", addr+":443", nil), addr)
 	}
+	for _, addr := range []string{"10.0.0.1", "172.16.0.1", "192.168.0.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "127.0.0.1", "224.0.0.1", "192.0.2.1", "198.18.0.1", "240.0.0.1", "[::1]", "[fe80::1]", "[fd00::1]", "[::ffff:10.0.0.1]", "[64:ff9b::a00:1]", "[2001:db8::1]", "[ff02::1]"} {
+		assert.ErrorIs(t, dialPublicOnly("tcp", addr+":443", nil), errNotPublic, addr)
+	}
+
+	assert.Equal(t, []string{"mirror.svc:443", "mirror.svc:80"}, registryAddrs("mirror.svc"))
+	assert.Equal(t, []string{"mirror.svc:5000"}, registryAddrs("mirror.svc:5000"))
+	assert.Equal(t, []string{"[fd00::1]:443", "[fd00::1]:80"}, registryAddrs("[fd00::1]"))
+
+	assert.Nil(t, registryHTTPTransport("mirror.svc").Proxy, "HTTP_PROXY and HTTPS_PROXY are not used")
 }
