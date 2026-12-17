@@ -222,6 +222,9 @@ func New(backends []backend.Backend, jm *jobs.Manager, wirer wiring.Wirer, info 
 		s.sources[b.Name()] = backend.SourceStatic
 	}
 	s.static = len(s.backends)
+	if jm != nil {
+		jm.SetSharedAuthorizer(s.authorizeSharedJob)
+	}
 	return s
 }
 
@@ -1016,7 +1019,9 @@ func (s *Service) Unload(ctx context.Context, name, ref string) (*UnloadView, er
 	s.log.Info("model unloaded", "backend", b.Name(), "model", model, userAttr(ctx))
 	view := &UnloadView{Backend: b.Name(), Model: strings.TrimSpace(ref)}
 	if _, ok := serveLifecycle(b); ok && s.wirer != nil {
-		s.endLoadJob(ctx, b, model)
+		if err := s.endLoadJob(ctx, b, model); err != nil {
+			return nil, err
+		}
 		var left *wiring.NotOwnedError
 		switch err := s.wirer.Remove(ctx, b.Name(), model, wiring.CreatedHere); {
 		case errors.As(err, &left):
@@ -1673,24 +1678,37 @@ func thinkString(think *bool) string {
 // waits for it to end: a readiness poll that read the object before the
 // unload deleted it would otherwise re-wire the ModelConfig the unload is
 // about to remove.
-func (s *Service) endLoadJob(ctx context.Context, b backend.Backend, model string) {
+func (s *Service) endLoadJob(ctx context.Context, b backend.Backend, model string) error {
 	scope := b.JobScope(ctx)
-	for _, j := range s.jobs.List() {
-		if j.Type != jobs.TypeLoad || j.Backend != b.Name() || j.Scope != scope || j.Model != model || j.Done() {
+	active, err := s.jobs.CoordinationJobs(ctx)
+	if err != nil {
+		return err
+	}
+	for _, job := range active {
+		if job.Type != jobs.TypeLoad || job.Backend != b.Name() || job.Scope != scope || job.Model != model || job.Done() {
 			continue
 		}
-		if _, err := s.jobs.Cancel(j.ID); err != nil {
-			continue
+		if _, err := s.jobs.CancelContext(ctx, job.ID); err != nil {
+			if errors.Is(err, jobs.ErrNotFound) {
+				continue
+			}
+			return err
 		}
-		if _, err := s.jobs.Await(ctx, j.ID); err != nil {
-			s.log.Warn("waiting for the load job to end failed", "backend", b.Name(), "model", model, "job", j.ID, "error", err)
+		if _, err := s.jobs.Await(ctx, job.ID); err != nil && !errors.Is(err, jobs.ErrNotFound) {
+			return err
 		}
 	}
+	return nil
 }
 
 func (s *Service) hasActiveJob(ctx context.Context, t jobs.Type, b backend.Backend, model string) bool {
 	scope := b.JobScope(ctx)
-	for _, j := range s.jobs.List() {
+	active, err := s.jobs.CoordinationJobs(ctx)
+	if err != nil {
+		s.log.WarnContext(ctx, "cannot check for active serving jobs", "error", err)
+		return true
+	}
+	for _, j := range active {
 		if j.Type == t && j.Backend == b.Name() && j.Scope == scope && j.Model == model && !j.Done() {
 			return true
 		}

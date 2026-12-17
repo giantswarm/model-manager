@@ -140,6 +140,7 @@ can stay empty.
 | kagent.modelConfigPrefix | string | `""` | Prefix for generated ModelConfig names (empty: the sanitized model name, e.g. smollm2:135m -> smollm2-135m). |
 | kagent.autoWire | bool | `true` | Create a ModelConfig automatically when a pull completes or a model is loaded. |
 | kagent.disableWiring | bool | `false` | Disable all ModelConfig management; the `wire` capability reports false. Backend registration keeps Kubernetes access regardless of wiring. With OAuth enabled, serving and wiring use the caller's permissions; the ServiceAccount only reads backend configuration. |
+| jobs.shared | bool | `false` | Store job progress and cancellation in the configured OAuth Valkey. |
 | oauth | object | `{"enabled":false}` | OAuth is off only for local development. With OAuth enabled, Kubernetes requests use the caller's credentials; the ServiceAccount watches backend configuration. |
 | credentials.apiURL | string | `""` |  |
 | credentials.audience | string | `"credential-api"` |  |

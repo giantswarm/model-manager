@@ -14,6 +14,8 @@ import (
 
 // Options carries per-driver configuration. Each driver reads its own block.
 type Options struct {
+	// JobScope identifies the Kubernetes revision of a registered backend.
+	JobScope string
 	Ollama   OllamaOptions
 	KServe   KServeOptions
 	Lemonade LemonadeOptions

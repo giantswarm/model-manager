@@ -88,7 +88,11 @@ type Backend struct {
 
 // Factory builds the driver from backend.Options.
 func Factory(opts backend.Options) (backend.Backend, error) {
-	return New(opts.Ollama)
+	driver, err := New(opts.Ollama)
+	if err == nil && opts.JobScope != "" {
+		driver.jobScope = opts.JobScope
+	}
+	return driver, err
 }
 
 // New builds the driver. AgentHost defaults to Endpoint.

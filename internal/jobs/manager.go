@@ -108,14 +108,16 @@ type entry struct {
 
 // Manager owns the job table.
 type Manager struct {
-	mu             sync.Mutex
-	jobs           map[string]*entry
-	retention      time.Duration
-	maxJobs        int
-	newID          func() string
-	lifetime       context.Context
-	stopping       bool
-	allowAnonymous bool
+	mu              sync.Mutex
+	jobs            map[string]*entry
+	retention       time.Duration
+	maxJobs         int
+	newID           func() string
+	lifetime        context.Context
+	stopping        bool
+	allowAnonymous  bool
+	shared          *ValkeyStore
+	sharedAuthorize func(context.Context, Job) error
 }
 
 // Option configures a Manager.
@@ -132,6 +134,14 @@ func WithLifetime(ctx context.Context) Option { return func(m *Manager) { m.life
 
 // WithAnonymousAccess enables the explicit single-user development mode.
 func WithAnonymousAccess(allowed bool) Option { return func(m *Manager) { m.allowAnonymous = allowed } }
+
+// WithValkey coordinates jobs across replicas through store.
+func WithValkey(store *ValkeyStore) Option { return func(m *Manager) { m.shared = store } }
+
+// SetSharedAuthorizer installs the current-backend check before serving requests.
+func (m *Manager) SetSharedAuthorizer(authorize func(context.Context, Job) error) {
+	m.sharedAuthorize = authorize
+}
 
 // NewManager builds a Manager.
 func NewManager(opts ...Option) *Manager {
@@ -213,7 +223,7 @@ func (m *Manager) Start(req StartRequest, fn RunFunc) (job Job, created bool, er
 	}
 	m.pruneLocked()
 	for _, e := range m.jobs {
-		if e.key == key && !e.job.Done() {
+		if m.shared == nil && e.key == key && !e.job.Done() {
 			existing, authorize := snapshot(e.job), e.authorize
 			m.mu.Unlock()
 			if authorize != nil {
@@ -246,15 +256,46 @@ func (m *Manager) Start(req StartRequest, fn RunFunc) (job Job, created bool, er
 		cancel: cancel,
 		done:   make(chan struct{}),
 	}
+	operation := ""
+	if m.shared != nil {
+		if req.Scope == "" {
+			m.mu.Unlock()
+			stopLifetime()
+			cancel()
+			return Job{}, false, errors.New("shared jobs require a backend revision")
+		}
+		operation = digest(key)
+		storageContext, stopStorage := sharedContext(parent)
+		existing, err := m.shared.start(storageContext, jobRecord{Job: e.job, Scope: e.job.Scope, Owner: digest(owner)}, operation)
+		stopStorage()
+		if err != nil || existing != e.job.ID {
+			m.mu.Unlock()
+			stopLifetime()
+			cancel()
+			if err != nil {
+				return Job{}, false, sharedError(err)
+			}
+			current, err := m.GetFor(parent, existing)
+			return current, false, err
+		}
+	}
 	m.jobs[e.job.ID] = e
 	createdJob := snapshot(e.job)
 	m.mu.Unlock()
-	go func() { defer stopLifetime(); defer cancel(); m.run(ctx, e.job.ID, e.done, fn) }()
+	go func() {
+		defer close(e.done)
+		defer stopLifetime()
+		defer cancel()
+		if m.shared == nil {
+			m.run(ctx, e.job.ID, fn)
+			return
+		}
+		m.runShared(ctx, e.job.ID, digest(owner), operation, cancel, fn)
+	}()
 	return createdJob, true, nil
 }
 
-func (m *Manager) run(ctx context.Context, id string, done chan struct{}, fn RunFunc) {
-	defer close(done)
+func (m *Manager) run(ctx context.Context, id string, fn RunFunc) {
 	m.update(id, func(j *Job) {
 		t := time.Now()
 		j.Phase = PhaseRunning
@@ -347,13 +388,15 @@ func (m *Manager) List() []Job {
 	for _, e := range m.jobs {
 		out = append(out, snapshot(e.job))
 	}
-	sort.Slice(out, func(i, k int) bool {
-		if out[i].CreatedAt.Equal(out[k].CreatedAt) {
-			return out[i].ID < out[k].ID
-		}
-		return out[i].CreatedAt.After(out[k].CreatedAt)
-	})
+	sort.Slice(out, func(i, j int) bool { return jobBefore(out[i], out[j]) })
 	return out
+}
+
+func jobBefore(first, second Job) bool {
+	if first.CreatedAt.Equal(second.CreatedAt) {
+		return first.ID < second.ID
+	}
+	return first.CreatedAt.After(second.CreatedAt)
 }
 
 // Cancel stops a pending/running job. Cancelling a finished job is a no-op.
@@ -375,6 +418,9 @@ func (m *Manager) Cancel(id string) (Job, error) {
 
 // Await blocks until the job reached a terminal phase, or ctx ends.
 func (m *Manager) Await(ctx context.Context, id string) (Job, error) {
+	if m.shared != nil {
+		return m.awaitShared(ctx, id)
+	}
 	m.mu.Lock()
 	e, ok := m.jobs[id]
 	m.mu.Unlock()
@@ -426,6 +472,11 @@ func (m *Manager) pruneLocked() {
 	finished := make([]*entry, 0)
 	for id, e := range m.jobs {
 		if !e.job.Done() || e.job.FinishedAt == nil {
+			continue
+		}
+		select {
+		case <-e.done:
+		default:
 			continue
 		}
 		if e.job.FinishedAt.Before(cutoff) {

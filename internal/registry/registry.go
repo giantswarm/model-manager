@@ -22,7 +22,7 @@ import (
 )
 
 // Builder constructs the backend a valid document describes.
-type Builder func(doc *backend.Document) (backend.Backend, error)
+type Builder func(doc *backend.Document, jobScope string) (backend.Backend, error)
 
 // Registry watches the documents of one namespace with the ServiceAccount —
 // the one background read model-manager keeps under downstream OAuth, since
@@ -123,7 +123,11 @@ func (r *Registry) load(cm *corev1.ConfigMap) (b backend.Backend, source string,
 	if cm.Name != backend.DocumentName(name) {
 		return nil, "", fmt.Errorf("metadata.name: the ConfigMap of the %s document is named %s", name, backend.DocumentName(name))
 	}
-	b, err = r.build(doc)
+	var scope string
+	if cm.UID != "" && cm.ResourceVersion != "" {
+		scope = "configmap:" + string(cm.UID) + ":" + cm.ResourceVersion
+	}
+	b, err = r.build(doc, scope)
 	if err != nil {
 		return nil, "", fmt.Errorf("build %s backend: %w", name, err)
 	}

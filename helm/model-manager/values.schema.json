@@ -5782,6 +5782,16 @@
             "type": "object",
             "additionalProperties": true
         },
+        "jobs": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "shared": {
+                    "type": "boolean",
+                    "description": "Store job progress and cancellation in the configured OAuth Valkey."
+                }
+            }
+        },
         "kagent": {
             "type": "object",
             "additionalProperties": false,

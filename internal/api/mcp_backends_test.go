@@ -52,7 +52,7 @@ type registrationFixture struct {
 
 func newRegistrationFixture(t *testing.T, static ...backend.Backend) *registrationFixture {
 	t.Helper()
-	return newRegistrationFixtureBuilding(t, func(doc *backend.Document) (backend.Backend, error) {
+	return newRegistrationFixtureBuilding(t, func(doc *backend.Document, _ string) (backend.Backend, error) {
 		if doc.Spec.Endpoint == unbuildableEndpoint {
 			return nil, errors.New("unbuildable endpoint")
 		}
@@ -289,7 +289,7 @@ func TestAddBackendDryRunAndApply(t *testing.T) {
 
 func TestAddBackendReportsInvalidDocumentWithoutDetails(t *testing.T) {
 	const refusedEndpoint = "http://remote-target:11434"
-	f := newRegistrationFixtureBuilding(t, func(doc *backend.Document) (backend.Backend, error) {
+	f := newRegistrationFixtureBuilding(t, func(doc *backend.Document, _ string) (backend.Backend, error) {
 		if doc.Spec.Endpoint == refusedEndpoint {
 			return nil, errors.New("kserve target wc1: --downstream-oauth is off")
 		}
@@ -701,7 +701,7 @@ func kserveDocument(name, cluster string) *corev1.ConfigMap {
 func TestSeveralKServeBackendsOnePerCluster(t *testing.T) {
 	built := map[backend.Name]*fakeServing{}
 	var mu sync.Mutex
-	f := newRegistrationFixtureBuilding(t, func(doc *backend.Document) (backend.Backend, error) {
+	f := newRegistrationFixtureBuilding(t, func(doc *backend.Document, _ string) (backend.Backend, error) {
 		fs := newFakeServing()
 		fs.name = doc.Name()
 		// Every cluster's cache holds the model: only the backend named
