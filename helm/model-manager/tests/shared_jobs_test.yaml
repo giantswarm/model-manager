@@ -1,0 +1,40 @@
+suite: Shared model-manager jobs
+templates:
+  - templates/deployment.yaml
+set:
+  jobs.shared: true
+  oauth:
+    enabled: true
+    authorizationServer:
+      issuer: https://manager.example.test
+      openIDProvider:
+        type: dex
+        issuer: https://dex.example.test
+        client:
+          id: manager
+          secretKeyRef: {name: manager-dex, key: secret}
+      storage:
+        type: valkey
+        valkey:
+          address: muster-valkey:6379
+          username: model-manager
+          keyPrefix: "agent-platform:model-manager:"
+tests:
+  - it: configures shared jobs and the static backend revision
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --shared-jobs
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MODEL_MANAGER_STATIC_BACKEND_REVISION
+            valueFrom:
+              fieldRef:
+                fieldPath: metadata.labels['pod-template-hash']
+  - it: requires a dedicated Valkey identity
+    set:
+      oauth.authorizationServer.storage.valkey.username: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: jobs.shared requires OAuth Valkey storage with a username and keyPrefix

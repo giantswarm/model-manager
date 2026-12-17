@@ -135,7 +135,11 @@ func (b *Backend) dynamic(ctx context.Context) (dynamic.Interface, error) {
 
 // Factory builds the driver from backend.Options.
 func Factory(opts backend.Options) (backend.Backend, error) {
-	return New(opts.KServe)
+	driver, err := New(opts.KServe)
+	if err == nil && opts.JobScope != "" {
+		driver.jobScope = opts.JobScope
+	}
+	return driver, err
 }
 
 // New builds the driver.

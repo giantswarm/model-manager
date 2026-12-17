@@ -140,6 +140,7 @@ can stay empty.
 | kagent.modelConfigPrefix | string | `""` | Prefix for generated ModelConfig names (empty: the sanitized model name, e.g. smollm2:135m -> smollm2-135m). |
 | kagent.autoWire | bool | `true` | Create a ModelConfig automatically when a pull completes or a model is loaded. |
 | kagent.disableWiring | bool | `false` | Disable all ModelConfig management; the `wire` capability reports false. Backend registration keeps Kubernetes access regardless of wiring. With OAuth enabled, serving and wiring use the caller's permissions; the ServiceAccount only reads backend configuration. |
+| jobs.shared | bool | `false` | Store job progress and cancellation in the configured OAuth Valkey. |
 | oauth | object | `{"enabled":false}` | OAuth is off only for local development. With OAuth enabled, Kubernetes requests use the caller's credentials; the ServiceAccount watches backend configuration. |
 | github.enabled | bool | `false` | Offer commit mode (`mode: commit` on `wire_model` and `unwire_model`: the pull request opened as the person in the repository that owns the kagent namespace). Needs `oauth.enabled` and `tokenExchange`: the MCPServer forwards the person's ID token as without commit mode and model-manager fetches their GitHub App user access token per commit. Off: muster forwards the ID token as the bearer (`muster.mcpServer.auth.forwardToken`) and commit mode is refused. |
 | github.apiURL | string | `"https://api.github.com"` | GitHub's REST API, for `GET /user` and the pull request. |

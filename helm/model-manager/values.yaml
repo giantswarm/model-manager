@@ -123,6 +123,10 @@ kagent:
   # the ServiceAccount only reads backend configuration.
   disableWiring: false
 
+jobs:
+  # -- Store job progress and cancellation in the configured OAuth Valkey.
+  shared: false
+
 # -- OAuth is off only for local development. With OAuth enabled, Kubernetes
 # requests use the caller's credentials; the ServiceAccount watches backend configuration.
 oauth:  # @schema hidden: true
