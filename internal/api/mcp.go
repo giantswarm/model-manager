@@ -96,38 +96,38 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 	)...)
 	o.registerBackendTools(s)
 
-	addTool(s, mcp.NewTool(ToolGetInfo,
+	addTool(o, s, mcp.NewTool(ToolGetInfo,
 		describe(ToolGetInfo),
 		readOnly(),
 		mcp.WithOpenWorldHintAnnotation(false),
 	), o.getInfo)
 
-	addTool(s, mcp.NewTool(ToolGetServingBackend,
+	addTool(o, s, mcp.NewTool(ToolGetServingBackend,
 		describe(ToolGetServingBackend),
 		readOnly(),
 	), o.getBackend)
 
-	addTool(s, mcp.NewTool(ToolListServingBackends,
+	addTool(o, s, mcp.NewTool(ToolListServingBackends,
 		describe(ToolListServingBackends),
 		readOnly(),
 	), o.listBackends)
 
-	addTool(s, mcp.NewTool(ToolListDownloadedModels,
+	addTool(o, s, mcp.NewTool(ToolListDownloadedModels,
 		describe(ToolListDownloadedModels),
 		inventoryOperation(),
 	), o.listDownloadedModels)
 
-	addTool(s, mcp.NewTool(ToolGetDownloadedModel,
+	addTool(o, s, mcp.NewTool(ToolGetDownloadedModel,
 		describe(ToolGetDownloadedModel),
 		inventoryOperation(),
 	), o.getDownloadedModel)
 
-	addTool(s, mcp.NewTool(ToolListServedModels,
+	addTool(o, s, mcp.NewTool(ToolListServedModels,
 		describe(ToolListServedModels),
 		readOnly(),
 	), o.listLoadedModels)
 
-	addTool(s, mcp.NewTool(ToolDownloadModel,
+	addTool(o, s, mcp.NewTool(ToolDownloadModel,
 		describe(ToolDownloadModel),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(true),
@@ -135,7 +135,7 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 		mcp.WithIdempotentHintAnnotation(false),
 	), o.pullModel)
 
-	addTool(s, mcp.NewTool(ToolServeModel,
+	addTool(o, s, mcp.NewTool(ToolServeModel,
 		describe(ToolServeModel),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(true),
@@ -143,27 +143,27 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 		mcp.WithIdempotentHintAnnotation(true),
 	), o.loadModel)
 
-	addTool(s, mcp.NewTool(ToolListServingPresets,
+	addTool(o, s, mcp.NewTool(ToolListServingPresets,
 		describe(ToolListServingPresets),
 		readOnly(),
 	), o.listPresets)
 
-	addTool(s, mcp.NewTool(ToolSearchModelCatalog,
+	addTool(o, s, mcp.NewTool(ToolSearchModelCatalog,
 		describe(ToolSearchModelCatalog),
 		readOnly(),
 	), o.searchModels)
 
-	addTool(s, mcp.NewTool(ToolCheckModelFit,
+	addTool(o, s, mcp.NewTool(ToolCheckModelFit,
 		describe(ToolCheckModelFit),
 		inventoryOperation(),
 	), o.checkFit)
 
-	addTool(s, mcp.NewTool(ToolListServingNodes,
+	addTool(o, s, mcp.NewTool(ToolListServingNodes,
 		describe(ToolListServingNodes),
 		inventoryOperation(),
 	), o.listNodes)
 
-	addTool(s, mcp.NewTool(ToolStopServingModel,
+	addTool(o, s, mcp.NewTool(ToolStopServingModel,
 		describe(ToolStopServingModel),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(true),
@@ -171,7 +171,7 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 		mcp.WithIdempotentHintAnnotation(true),
 	), o.unloadModel)
 
-	addTool(s, mcp.NewTool(ToolDeleteDownloadedModel,
+	addTool(o, s, mcp.NewTool(ToolDeleteDownloadedModel,
 		describe(ToolDeleteDownloadedModel),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(true),
@@ -179,7 +179,7 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 		mcp.WithIdempotentHintAnnotation(true),
 	), o.deleteModel)
 
-	addTool(s, mcp.NewTool(ToolWireModel,
+	addTool(o, s, mcp.NewTool(ToolWireModel,
 		describe(ToolWireModel),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(true),
@@ -187,7 +187,7 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 		mcp.WithIdempotentHintAnnotation(true),
 	), o.wireModel)
 
-	addTool(s, mcp.NewTool(ToolUnwireModel,
+	addTool(o, s, mcp.NewTool(ToolUnwireModel,
 		describe(ToolUnwireModel),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(true),
@@ -195,17 +195,17 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 		mcp.WithIdempotentHintAnnotation(true),
 	), o.unwireModel)
 
-	addTool(s, mcp.NewTool(ToolListJobs,
+	addTool(o, s, mcp.NewTool(ToolListJobs,
 		describe(ToolListJobs),
 		readOnly(),
 	), o.listJobs)
 
-	addTool(s, mcp.NewTool(ToolGetJob,
+	addTool(o, s, mcp.NewTool(ToolGetJob,
 		describe(ToolGetJob),
 		readOnly(),
 	), o.getJob)
 
-	addTool(s, mcp.NewTool(ToolCancelJob,
+	addTool(o, s, mcp.NewTool(ToolCancelJob,
 		describe(ToolCancelJob),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(true),
@@ -213,7 +213,7 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 		mcp.WithIdempotentHintAnnotation(true),
 	), o.cancelJob)
 
-	addTool(s, mcp.NewTool(ToolStopModelDownload,
+	addTool(o, s, mcp.NewTool(ToolStopModelDownload,
 		describe(ToolStopModelDownload),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(true),
@@ -232,18 +232,22 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 // decoded into I. A refusal answers errResult, so the tool keeps its code
 // and structured error content, and a result is O as structured content
 // with its compact JSON as the text copy: the result size limit counts both.
-func addTool[I, O any](s *mcpserver.MCPServer, tool mcp.Tool, run func(context.Context, I) (*O, error)) {
+func addTool[I, O any](o *operations, s *mcpserver.MCPServer, tool mcp.Tool, run func(context.Context, I) (*O, error)) {
 	input := schemaOf[I]()
 	mcp.WithRawInputSchema(input.raw)(&tool)
 	mcp.WithRawOutputSchema(schemaOf[O]().raw)(&tool)
 	s.AddTool(tool, func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		ctx, result, err := o.githubConnectRetry(ctx, request)
+		if result != nil || err != nil {
+			return result, err
+		}
 		in, err := bind[I](input, request)
 		if err != nil {
 			return errResult(ctx, err), nil
 		}
 		out, err := run(ctx, in)
 		if err != nil {
-			return errResult(ctx, err), nil
+			return o.toolFailure(ctx, request, err)
 		}
 		return mcp.NewToolResultStructuredOnly(out), nil
 	})

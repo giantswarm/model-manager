@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/giantswarm/mcp-oauth/providers"
 	"github.com/giantswarm/mcp-toolkit/toolpolicy"
+	urlelicitationmcpgo "github.com/giantswarm/mcp-toolkit/urlelicitation/mcpgo"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
 	"github.com/giantswarm/model-manager/internal/backend"
@@ -23,11 +25,12 @@ import (
 // huma generates from the types' doc, enum, default and required tags
 // (schemaOf).
 type operations struct {
-	policy toolpolicy.Options
-	svc    *service.Service
-	build  buildinfo.Info
-	store  *registry.Store        // nil: no Kubernetes access, registration refuses
-	orgs   *organizations.Service // nil: no agent wiring, no place's ModelConfigs
+	policy         toolpolicy.Options
+	githubElicitor *urlelicitationmcpgo.Elicitor[*providers.UserInfo]
+	svc            *service.Service
+	build          buildinfo.Info
+	store          *registry.Store        // nil: no Kubernetes access, registration refuses
+	orgs           *organizations.Service // nil: no agent wiring, no place's ModelConfigs
 }
 
 // Option tunes NewMCPServer and NewREST.

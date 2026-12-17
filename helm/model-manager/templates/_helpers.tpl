@@ -73,6 +73,12 @@ token is the subject token), an audience, and a client secret (existingSecret or
 */}}
 {{- define "model-manager.githubTokenExchange" -}}
 {{- $tokenExchange := .Values.github.tokenExchange -}}
+{{- if .Values.github.oauthClient.existingSecret -}}
+{{- $oauth := include "helm-mcp-lib.oauth.values" . | fromJson -}}
+{{- if not (and .Values.github.enabled $oauth.enabled $oauth.authorizationServer.enabled) -}}
+{{- fail "github.oauthClient.existingSecret requires github.enabled and the model-manager OAuth authorization server" -}}
+{{- end -}}
+{{- end -}}
 {{- if $tokenExchange.tokenEndpoint -}}
 {{- if not .Values.github.enabled -}}
 {{- fail "github.tokenExchange.tokenEndpoint is set and github.enabled is false: set github.enabled to offer commit mode with the token exchange" -}}
@@ -95,8 +101,8 @@ token is the subject token), an audience, and a client secret (existingSecret or
 true
 {{- else if or $tokenExchange.audience $tokenExchange.clientID $tokenExchange.clientSecret $tokenExchange.existingSecret $tokenExchange.caSecretName -}}
 {{- fail "github.tokenExchange.tokenEndpoint is required when any other github.tokenExchange value is set" -}}
-{{- else if .Values.github.enabled -}}
-{{- fail "github.enabled needs github.tokenExchange.tokenEndpoint: commit mode fetches the person's GitHub App user access token per commit from muster's broker (github.tokenExchange)" -}}
+{{- else if and .Values.github.enabled (not .Values.github.oauthClient.existingSecret) -}}
+{{- fail "github.enabled needs github.oauthClient.existingSecret or github.tokenExchange.tokenEndpoint" -}}
 {{- end -}}
 {{- end }}
 
@@ -233,6 +239,12 @@ driver's flags follow), else the single backend.
 - --github-token-exchange-ca-file=/etc/model-manager/github-token-exchange-ca/ca.crt
 {{- end }}
 {{- end }}
+{{- end }}
+{{- if $root.Values.github.oauthClient.existingSecret }}
+- --github-oauth-client-id-file=/etc/model-manager/github-oauth-client/client-id
+- --github-oauth-client-secret-file=/etc/model-manager/github-oauth-client/client-secret
+{{- end }}
+{{- if $root.Values.github.enabled }}
 - --github-api-url={{ $root.Values.github.apiURL }}
 {{- end }}
 {{- end }}

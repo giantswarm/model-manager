@@ -32,7 +32,7 @@ const (
 )
 
 func (o *operations) registerBackendTools(s *mcpserver.MCPServer) {
-	addTool(s, mcp.NewTool(ToolAddServingBackend,
+	addTool(o, s, mcp.NewTool(ToolAddServingBackend,
 		describe(ToolAddServingBackend),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(true),
@@ -40,7 +40,7 @@ func (o *operations) registerBackendTools(s *mcpserver.MCPServer) {
 		mcp.WithIdempotentHintAnnotation(true),
 	), o.addBackend)
 
-	addTool(s, mcp.NewTool(ToolRemoveServingBackend,
+	addTool(o, s, mcp.NewTool(ToolRemoveServingBackend,
 		describe(ToolRemoveServingBackend),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(true),

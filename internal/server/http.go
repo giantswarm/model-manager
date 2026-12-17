@@ -8,10 +8,12 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/giantswarm/mcp-toolkit/health"
 	"github.com/giantswarm/mcp-toolkit/httpx"
+	"github.com/giantswarm/mcp-toolkit/telemetry/tracing"
 	mcpserver "github.com/mark3labs/mcp-go/server"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
@@ -36,7 +38,8 @@ type Config struct {
 	// and every call carries the caller's identity. Off: anonymous, acting as
 	// the ServiceAccount — only for a server nothing but a trusted proxy can
 	// reach.
-	OAuth *OAuthConfig
+	OAuth        *OAuthConfig
+	GitHubGrants *GitHubGrants
 }
 
 // Server is the assembled HTTP server.
@@ -85,6 +88,14 @@ func New(cfg Config, svc *service.Service, rest *api.REST, mcpSrv *mcpserver.MCP
 		}
 		o.register(mux)
 		s.oauth = o
+		if cfg.GitHubGrants != nil {
+			if err := cfg.GitHubGrants.bind(o, cfg.OAuth.Settings.Server.Issuer, mux); err != nil {
+				o.shutdown(context.Background())
+				return nil, err
+			}
+		}
+	} else if cfg.GitHubGrants != nil {
+		return nil, errors.New("GitHub App authorization requires OAuth")
 	}
 
 	// The REST API and the MCP endpoint answer the same callers, so both get
@@ -119,18 +130,19 @@ func New(cfg Config, svc *service.Service, rest *api.REST, mcpSrv *mcpserver.MCP
 		s.mcp = mcpHandler
 	}
 
-	listener.Handler = otelhttp.NewHandler(mux, "model-manager", otelhttp.WithFilter(traced))
+	listener.Handler = tracing.HTTPHandler(mux, "model-manager", otelhttp.WithFilter(traceRequest))
 	healthState.SetReady(true)
 	return s, nil
 }
 
+// Connect URLs carry sealed links and callback codes in the query string.
+func traceRequest(request *http.Request) bool {
+	path := request.URL.Path
+	return !strings.HasSuffix(path, "/connect/github") && !strings.HasSuffix(path, "/connect/github/callback")
+}
+
 // maxBodyBytes bounds a REST or MCP request body.
 const maxBodyBytes = 1 << 20
-
-// traced leaves the kubelet probes out of the traces.
-func traced(r *http.Request) bool {
-	return r.URL.Path != "/healthz" && r.URL.Path != "/readyz"
-}
 
 // guard requires an authenticated caller when OAuth is on.
 func (s *Server) guard(next http.Handler) http.Handler {

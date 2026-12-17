@@ -125,3 +125,36 @@ tests:
       muster.mcpServer.auth.tokenExchange.enabled: true
     asserts:
       - failedTemplate: {errorPattern: muster.mcpServer.auth.forwardToken}
+
+  - it: mounts the App credentials alongside the broker credentials
+    template: templates/deployment.yaml
+    set:
+      oauth.enabled: true
+      global.domain: example.test
+      global.identity: {issuerUrl: 'https://dex.example.test', clientId: platform, existingSecret: oauth}
+      github.enabled: true
+      github.oauthClient.existingSecret: manager-github-app
+      github.tokenExchange: {tokenEndpoint: 'https://muster.example.test/oauth/token', audience: model-manager-app, existingSecret: exchange}
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes[?(@.name=="github-oauth-client")].secret.secretName
+          value: manager-github-app
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --github-oauth-client-secret-file=/etc/model-manager/github-oauth-client/client-secret
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --github-token-exchange-endpoint=https://muster.example.test/oauth/token
+
+  - it: can offer commit mode using only its GitHub App
+    template: templates/mcpserver.yaml
+    set:
+      oauth.enabled: true
+      global.domain: example.test
+      global.identity: {issuerUrl: 'https://dex.example.test', clientId: platform, existingSecret: oauth}
+      github.enabled: true
+      github.oauthClient.existingSecret: manager-github-app
+      muster.mcpServer.enabled: true
+    asserts:
+      - notExists:
+          path: spec.auth.providerApps

@@ -129,11 +129,11 @@ func TestCommitOpensThePullRequestAsThePerson(t *testing.T) {
 	assert.Contains(t, string(files["platform/kustomization.yaml"]), "model-manager")
 }
 
-func TestCommitWithoutGitHubAuthorizationNamesTheConsent(t *testing.T) {
+func TestCommitWithoutGitHubAuthorizationRefuses(t *testing.T) {
 	c := committer(cluster(), forgetest.NewRemote())
 	_, err := c.Commit(context.Background(), Request{Namespace: "kagent", Write: []*unstructured.Unstructured{modelConfig("x")}, Verb: "wire", Subject: "x"})
 	require.ErrorIs(t, err, ErrAuthRequired)
-	assert.Contains(t, err.Error(), "core_auth_login server=model-manager")
+	assert.Contains(t, err.Error(), "this call carries none")
 }
 
 // TestCommitAsksForTheGrant: with the user access token fetched per commit,

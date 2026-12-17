@@ -3,10 +3,8 @@ package server
 import (
 	"context"
 	"crypto/tls"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -19,6 +17,7 @@ import (
 	"github.com/giantswarm/mcp-oauth/handler"
 	"github.com/giantswarm/mcp-oauth/oauthconfig"
 	"github.com/giantswarm/mcp-oauth/providers/oidc"
+	gogithub "github.com/google/go-github/v93/github"
 
 	"github.com/giantswarm/model-manager/internal/backend"
 	"github.com/giantswarm/model-manager/internal/gitops"
@@ -52,10 +51,15 @@ func (c GitHubExchangeConfig) Validate() error {
 	if (c.ClientID == "" && c.ClientIDFile == "") || c.ClientSecretFile == "" || c.Audience == "" {
 		return errors.New("GitHub token exchange requires a client ID or client ID file, a client secret file and an audience")
 	}
-	if c.APIURL != "" {
-		apiURL, err := url.Parse(c.APIURL)
+	return ValidateGitHubAPIURL(c.APIURL)
+}
+
+// ValidateGitHubAPIURL checks the operator-controlled GitHub API endpoint.
+func ValidateGitHubAPIURL(rawURL string) error {
+	if rawURL != "" {
+		apiURL, err := url.Parse(rawURL)
 		if err != nil || apiURL.Scheme != "https" || apiURL.Host == "" || apiURL.User != nil || apiURL.RawQuery != "" || apiURL.Fragment != "" {
-			return errors.New("GitHub token exchange requires an HTTPS GitHub API URL")
+			return errors.New("GitHub authorization requires an HTTPS GitHub API URL")
 		}
 	}
 	return nil
@@ -147,30 +151,33 @@ func newGitHubExchange(configuration GitHubExchangeConfig, client *http.Client, 
 		if !strings.EqualFold(result.TokenType, "Bearer") || result.IssuedTokenType != oidc.TokenTypeAccessToken || result.ExpiresIn <= 0 || result.RefreshToken != "" {
 			return nil, errors.New("GitHub authorization service returned an invalid access token response")
 		}
-		apiURL := strings.TrimRight(configuration.APIURL, "/")
-		if apiURL == "" {
-			apiURL = DefaultGitHubAPIURL
-		}
-		request, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL+"/user", nil)
-		if err != nil {
-			return nil, errors.New("GitHub API URL is invalid")
-		}
-		request.Header.Set("Authorization", "Bearer "+result.AccessToken)
-		request.Header.Set("Accept", "application/vnd.github+json")
-		response, err := client.Do(request)
-		if err != nil {
-			return nil, fmt.Errorf("%w: GitHub user verification is unavailable", backend.ErrUnavailable)
-		}
-		defer func() { _ = response.Body.Close() }()
-		if response.StatusCode == http.StatusUnauthorized {
+		userAccess, err := verifyGitHubUser(ctx, client, configuration.APIURL, result.AccessToken)
+		if errors.Is(err, errGitHubTokenRejected) {
 			return nil, grantRequired("GitHub refused your grant of the GitHub App muster keeps as %s: grant it again in muster (core_auth_login app=%s), then call again")
 		}
-		var gitHubUser struct {
-			Login string `json:"login"`
-		}
-		if response.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(response.Body, 16*1024)).Decode(&gitHubUser) != nil || gitHubUser.Login == "" {
+		return userAccess, err
+	}
+}
+
+var errGitHubTokenRejected = errors.New("GitHub rejected the user access token")
+
+func verifyGitHubUser(ctx context.Context, client *http.Client, apiURL, accessToken string) (*gitops.GitHubUserAccessToken, error) {
+	if apiURL == "" {
+		apiURL = DefaultGitHubAPIURL
+	}
+	githubClient, err := gogithub.NewClient(gogithub.WithHTTPClient(client), gogithub.WithAuthToken(accessToken), gogithub.WithURLs(&apiURL, nil))
+	if err != nil {
+		return nil, errors.New("GitHub API URL is invalid")
+	}
+	user, response, err := githubClient.Users.Get(ctx, "")
+	if response != nil && response.StatusCode == http.StatusUnauthorized {
+		return nil, errGitHubTokenRejected
+	}
+	if err != nil || user.GetLogin() == "" {
+		if response != nil {
 			return nil, fmt.Errorf("%w: GitHub user verification answered status %d", backend.ErrUnavailable, response.StatusCode)
 		}
-		return &gitops.GitHubUserAccessToken{Login: gitHubUser.Login, Token: result.AccessToken}, nil
+		return nil, fmt.Errorf("%w: GitHub user verification is unavailable", backend.ErrUnavailable)
 	}
+	return &gitops.GitHubUserAccessToken{Login: user.GetLogin(), Token: accessToken}, nil
 }

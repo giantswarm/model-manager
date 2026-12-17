@@ -131,7 +131,7 @@ oauth:  # @schema hidden: true
 github:
   # -- Offer commit mode (`mode: commit` on `wire_model` and `unwire_model`:
   # the pull request opened as the person in the repository that owns the
-  # kagent namespace). Needs `oauth.enabled` and `tokenExchange`: the
+  # kagent namespace). Needs `oauth.enabled` and either `oauthClient.existingSecret` or `tokenExchange`: the
   # MCPServer forwards the person's ID token as without commit mode and
   # model-manager fetches their GitHub App user access token per commit. Off: muster
   # forwards the ID token as the bearer (`muster.mcpServer.auth.forwardToken`)
@@ -139,6 +139,9 @@ github:
   enabled: false
   # -- GitHub's REST API, for `GET /user` and the pull request.
   apiURL: https://api.github.com
+  oauthClient:
+    # -- Secret with client-id and client-secret for model-manager's GitHub App. Register the OAuth issuer plus /connect/github/callback on that App.
+    existingSecret: ""
   tokenExchange:
     # -- RFC 8693 token endpoint (muster's broker) that releases the person's
     # GitHub App user access token for a commit: only commit mode asks for GitHub,
@@ -146,8 +149,7 @@ github:
     # `audience`. Needs `github.enabled`, `oauth.enabled` with Dex,
     # `muster.mcpServer.auth.forwardToken`.
     # With `auth.providerApps`, muster also attaches the person's App token
-    # to every call until giantswarm/giantswarm#39227. Required with
-    # `github.enabled`.
+    # to every call until giantswarm/giantswarm#39227. Used during the grant overlap.
     tokenEndpoint: ""
     # -- RFC 8693 audience: muster's name for the provider App whose grant the
     # broker releases (its `aggregator.providerApps` key), installed with
