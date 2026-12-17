@@ -131,8 +131,6 @@ func (o *operations) registerLegacyTools(s *mcpserver.MCPServer) {
 		tool.Description = deprecationNotice(deprecatedTools[name])
 		return tool
 	}
-	addTool(s, legacy("list_models"), o.listModels)
-	addTool(s, legacy("get_model"), o.getModel)
 	addTool(s, legacy("pull_model"), o.legacyPullModel)
 	addTool(s, legacy("delete_model"), o.legacyDeleteModel)
 	addTool(s, legacy("stop_download"), o.legacyStopDownload)

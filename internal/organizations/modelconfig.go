@@ -105,10 +105,10 @@ func (s *Service) ListModelConfigs(ctx context.Context, p *Place) (*List, error)
 	// One review per verb for the namespace: RBAC on ModelConfigs is granted
 	// per namespace, not per name.
 	authz := p.caller.Authorizer()
-	create := s.may(ctx, authz, p.Namespace, "create")
+	create := s.may(ctx, authz, p.Namespace, "create", "")
 	out.Permissions = &PlacePermissions{CreateModelConfigs: create}
 	if len(out.ModelConfigs) > 0 {
-		perms := &ModelConfigPermissions{UpdateModelConfig: s.may(ctx, authz, p.Namespace, "update"), DeleteModelConfig: s.may(ctx, authz, p.Namespace, "delete")}
+		perms := s.modelPermissions(ctx, authz, p.Namespace, "")
 		for i := range out.ModelConfigs {
 			out.ModelConfigs[i].Permissions = perms
 		}
@@ -118,10 +118,17 @@ func (s *Service) ListModelConfigs(ctx context.Context, p *Place) (*List, error)
 
 // may asks the caller's authorizer for verb on modelconfigs in ns; nil when
 // the review failed.
-func (s *Service) may(ctx context.Context, authz authorizer.Authorizer, ns, verb string) *bool {
+func (s *Service) modelPermissions(ctx context.Context, authz authorizer.Authorizer, namespace, name string) *ModelConfigPermissions {
+	return &ModelConfigPermissions{
+		UpdateModelConfig: s.may(ctx, authz, namespace, "update", name),
+		DeleteModelConfig: s.may(ctx, authz, namespace, "delete", name),
+	}
+}
+
+func (s *Service) may(ctx context.Context, authz authorizer.Authorizer, ns, verb, name string) *bool {
 	gvr := s.gvr()
 	decision, _, err := authz.Authorize(ctx, authorizer.AttributesRecord{
-		Namespace: ns, Verb: verb, APIGroup: gvr.Group, Resource: gvr.Resource, ResourceRequest: true,
+		Namespace: ns, Verb: verb, Name: name, APIGroup: gvr.Group, Resource: gvr.Resource, ResourceRequest: true,
 	})
 	allowed := decision == authorizer.DecisionAllow
 	if err != nil && !allowed {
