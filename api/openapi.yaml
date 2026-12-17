@@ -1613,6 +1613,9 @@ components:
         code:
           description: "Stable error code clients switch on, the last segment of type: not_found, conflict, grant_required, ..."
           type: string
+        connectURL:
+          description: "With grant_required: the GitHub connect URL for the caller"
+          type: string
         detail:
           description: What failed, without upstream details
           type: string

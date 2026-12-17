@@ -23,11 +23,12 @@ import (
 // huma generates from the types' doc, enum, default and required tags
 // (schemaOf).
 type operations struct {
-	policy toolpolicy.Options
-	svc    *service.Service
-	build  buildinfo.Info
-	store  *registry.Store        // nil: no Kubernetes access, registration refuses
-	orgs   *organizations.Service // nil: no agent wiring, no place's ModelConfigs
+	githubElicitation *githubElicitor
+	policy            toolpolicy.Options
+	svc               *service.Service
+	build             buildinfo.Info
+	store             *registry.Store        // nil: no Kubernetes access, registration refuses
+	orgs              *organizations.Service // nil: no agent wiring, no place's ModelConfigs
 }
 
 // Option tunes NewMCPServer and NewREST.

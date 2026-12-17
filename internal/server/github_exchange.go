@@ -147,30 +147,36 @@ func newGitHubExchange(configuration GitHubExchangeConfig, client *http.Client, 
 		if !strings.EqualFold(result.TokenType, "Bearer") || result.IssuedTokenType != oidc.TokenTypeAccessToken || result.ExpiresIn <= 0 || result.RefreshToken != "" {
 			return nil, errors.New("GitHub authorization service returned an invalid access token response")
 		}
-		apiURL := strings.TrimRight(configuration.APIURL, "/")
-		if apiURL == "" {
-			apiURL = DefaultGitHubAPIURL
-		}
-		request, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL+"/user", nil)
-		if err != nil {
-			return nil, errors.New("GitHub API URL is invalid")
-		}
-		request.Header.Set("Authorization", "Bearer "+result.AccessToken)
-		request.Header.Set("Accept", "application/vnd.github+json")
-		response, err := client.Do(request)
-		if err != nil {
-			return nil, fmt.Errorf("%w: GitHub user verification is unavailable", backend.ErrUnavailable)
-		}
-		defer func() { _ = response.Body.Close() }()
-		if response.StatusCode == http.StatusUnauthorized {
-			return nil, grantRequired("GitHub refused your grant of the GitHub App muster keeps as %s: grant it again in muster (core_auth_login app=%s), then call again")
-		}
-		var gitHubUser struct {
-			Login string `json:"login"`
-		}
-		if response.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(response.Body, 16*1024)).Decode(&gitHubUser) != nil || gitHubUser.Login == "" {
-			return nil, fmt.Errorf("%w: GitHub user verification answered status %d", backend.ErrUnavailable, response.StatusCode)
-		}
-		return &gitops.GitHubUserAccessToken{Login: gitHubUser.Login, Token: result.AccessToken}, nil
+		return verifyGitHubUser(ctx, client, configuration.APIURL, result.AccessToken, func() error {
+			return grantRequired("GitHub refused your grant of the GitHub App muster keeps as %s: grant it again in muster (core_auth_login app=%s), then call again")
+		})
 	}
+}
+
+func verifyGitHubUser(ctx context.Context, client *http.Client, apiURL, accessToken string, refused func() error) (*gitops.GitHubUserAccessToken, error) {
+	apiURL = strings.TrimRight(apiURL, "/")
+	if apiURL == "" {
+		apiURL = DefaultGitHubAPIURL
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL+"/user", nil)
+	if err != nil {
+		return nil, errors.New("GitHub API URL is invalid")
+	}
+	request.Header.Set("Authorization", "Bearer "+accessToken)
+	request.Header.Set("Accept", "application/vnd.github+json")
+	response, err := client.Do(request)
+	if err != nil {
+		return nil, fmt.Errorf("%w: GitHub user verification is unavailable", backend.ErrUnavailable)
+	}
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode == http.StatusUnauthorized {
+		return nil, refused()
+	}
+	var gitHubUser struct {
+		Login string `json:"login"`
+	}
+	if response.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(response.Body, 16*1024)).Decode(&gitHubUser) != nil || gitHubUser.Login == "" {
+		return nil, fmt.Errorf("%w: GitHub user verification answered status %d", backend.ErrUnavailable, response.StatusCode)
+	}
+	return &gitops.GitHubUserAccessToken{Login: gitHubUser.Login, Token: accessToken}, nil
 }

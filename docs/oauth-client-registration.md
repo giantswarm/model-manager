@@ -31,3 +31,21 @@ The container includes system CA roots. For an HTTPS inspection proxy, extend
 system trust with the proxy CA rather than disabling certificate verification.
 Verify a real public metadata fetch from the deployed pod after changing egress,
 proxy or trust settings.
+
+
+## GitHub commit grants
+
+To enable server-held grants for commit mode, set `github.enabled` and
+`github.connect.clientID`. Point `github.connect.existingSecret` at a Secret
+in the release namespace containing `client-secret`. Register the OAuth
+issuer's `/connect/github/callback` URL on the GitHub App. Route the
+issuer's `/connect` and `/oauth/callback` paths to model-manager. Allow
+model-manager to reach `github.com` and `api.github.com` over HTTPS. The App needs contents and pull
+request write permissions on repositories used for commits.
+
+Configure the OAuth authorization server with the platform Valkey under
+`oauth.authorizationServer.storage`. Use a model-manager ACL user with a
+dedicated key prefix and keep the OAuth encryption key across rollouts.
+The first commit-mode call without a grant asks the person to connect GitHub.
+Once the flow completes, retry the commit. The connector uses the same
+verified platform account as the original call.

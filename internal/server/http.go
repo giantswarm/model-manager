@@ -36,7 +36,8 @@ type Config struct {
 	// and every call carries the caller's identity. Off: anonymous, acting as
 	// the ServiceAccount — only for a server nothing but a trusted proxy can
 	// reach.
-	OAuth *OAuthConfig
+	OAuth        *OAuthConfig
+	GitHubGrants *GitHubGrants
 }
 
 // Server is the assembled HTTP server.
@@ -85,6 +86,14 @@ func New(cfg Config, svc *service.Service, rest *api.REST, mcpSrv *mcpserver.MCP
 		}
 		o.register(mux)
 		s.oauth = o
+		if cfg.GitHubGrants != nil {
+			if err := cfg.GitHubGrants.register(o, cfg.OAuth.Settings.Server.Issuer, mux, log); err != nil {
+				cleanupContext, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				o.shutdown(cleanupContext)
+				return nil, err
+			}
+		}
 	}
 
 	// The REST API and the MCP endpoint answer the same callers, so both get

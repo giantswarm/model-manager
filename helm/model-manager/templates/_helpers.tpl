@@ -64,6 +64,26 @@ The same selector as a label-selector string (passed to the Deployment).
 model-manager.giantswarm.io/component=cache-agent,app.kubernetes.io/instance={{ .Release.Name }}
 {{- end }}
 
+{{- define "model-manager.githubConnect" -}}
+{{- $connect := .Values.github.connect -}}
+{{- if or $connect.clientID $connect.existingSecret -}}
+{{- if not .Values.github.enabled -}}
+{{- fail "github.connect requires github.enabled" -}}
+{{- end -}}
+{{- if not (and $connect.clientID $connect.existingSecret) -}}
+{{- fail "github.connect requires clientID and existingSecret" -}}
+{{- end -}}
+{{- $oauth := include "helm-mcp-lib.oauth.values" . | fromJson -}}
+{{- if not (and $oauth.enabled $oauth.authorizationServer.enabled (eq $oauth.authorizationServer.storage.type "valkey")) -}}
+{{- fail "github.connect requires oauth.enabled and the OAuth authorization server with Valkey storage" -}}
+{{- end -}}
+{{- if not (and $oauth.authorizationServer.storage.valkey.username $oauth.authorizationServer.storage.valkey.keyPrefix) -}}
+{{- fail "github.connect requires a Valkey username and keyPrefix" -}}
+{{- end -}}
+true
+{{- end -}}
+{{- end -}}
+
 {{/*
 "true" when github.tokenExchange is on (tokenEndpoint set), after refusing an
 incomplete or contradictory configuration: github.enabled needs the exchange,
@@ -74,6 +94,9 @@ token is the subject token), an audience, and a client secret (existingSecret or
 {{- define "model-manager.githubTokenExchange" -}}
 {{- $tokenExchange := .Values.github.tokenExchange -}}
 {{- if $tokenExchange.tokenEndpoint -}}
+{{- if include "model-manager.githubConnect" . -}}
+{{- fail "configure either github.connect or github.tokenExchange" -}}
+{{- end -}}
 {{- if not .Values.github.enabled -}}
 {{- fail "github.tokenExchange.tokenEndpoint is set and github.enabled is false: set github.enabled to offer commit mode with the token exchange" -}}
 {{- end -}}
@@ -95,8 +118,8 @@ token is the subject token), an audience, and a client secret (existingSecret or
 true
 {{- else if or $tokenExchange.audience $tokenExchange.clientID $tokenExchange.clientSecret $tokenExchange.existingSecret $tokenExchange.caSecretName -}}
 {{- fail "github.tokenExchange.tokenEndpoint is required when any other github.tokenExchange value is set" -}}
-{{- else if .Values.github.enabled -}}
-{{- fail "github.enabled needs github.tokenExchange.tokenEndpoint: commit mode fetches the person's GitHub App user access token per commit from muster's broker (github.tokenExchange)" -}}
+{{- else if and .Values.github.enabled (not (include "model-manager.githubConnect" .)) -}}
+{{- fail "github.enabled needs github.connect or github.tokenExchange.tokenEndpoint" -}}
 {{- end -}}
 {{- end }}
 
@@ -233,6 +256,12 @@ driver's flags follow), else the single backend.
 - --github-token-exchange-ca-file=/etc/model-manager/github-token-exchange-ca/ca.crt
 {{- end }}
 {{- end }}
+{{- end }}
+{{- if .githubConnect }}
+- --github-app-client-id={{ $root.Values.github.connect.clientID }}
+- --github-app-client-secret-file=/etc/model-manager/github-connect/client-secret
+{{- end }}
+{{- if or .githubConnect .githubExchange }}
 - --github-api-url={{ $root.Values.github.apiURL }}
 {{- end }}
 {{- end }}

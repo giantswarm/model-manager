@@ -33,7 +33,10 @@ func classify(ctx context.Context, err error) (int, errorDetail) {
 		status, detail.Code, detail.Message = http.StatusBadGateway, "backend_error", "backend request failed"
 	}
 	if grant, ok := errors.AsType[*gitops.ErrGrantRequired](err); ok {
-		detail.Apps = []string{grant.App}
+		if grant.App != "" {
+			detail.Apps = []string{grant.App}
+		}
+		detail.ConnectURL = grant.ConnectURL
 	}
 	return status, detail
 }
@@ -196,6 +199,7 @@ type problem struct {
 	Errors       []*huma.ErrorDetail `json:"errors,omitempty" doc:"Where a refused request is wrong"`
 	Code         string              `json:"code" doc:"Stable error code clients switch on, the last segment of type: not_found, conflict, grant_required, ..."`
 	Apps         []string            `json:"apps,omitempty" doc:"With grant_required: the provider Apps (muster's names) the person must grant"`
+	ConnectURL   string              `json:"connectURL,omitempty" doc:"With grant_required: the GitHub connect URL for the caller"`
 	PullRequests []string            `json:"pullRequests,omitempty" doc:"Pull requests a commit opened before it was refused: they stay open"`
 }
 
@@ -203,7 +207,7 @@ func newProblem(ctx context.Context, err error) *problem {
 	status, detail := classify(ctx, err)
 	p := &problem{
 		Type: problemTypes + detail.Code, Title: problemTitles[detail.Code], Status: status, Detail: detail.Message,
-		Code: detail.Code, Apps: detail.Apps, PullRequests: detail.PullRequests,
+		Code: detail.Code, Apps: detail.Apps, ConnectURL: detail.ConnectURL, PullRequests: detail.PullRequests,
 	}
 	if refused, ok := errors.AsType[*huma.ErrorModel](err); ok && refused.Status < 500 {
 		p.Errors = refused.Errors

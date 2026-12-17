@@ -25,6 +25,8 @@ Members besides the RFC's own:
   values sent are never repeated.
 - `apps`: with `grant_required`, the provider Apps (muster's names) the person
   must grant.
+- `connectURL`: in a REST `grant_required` response, the URL for the caller to connect GitHub
+  to model-manager when it holds its own grants.
 - `pullRequests`: pull requests a commit opened before it was refused. They
   stay open.
 
@@ -50,8 +52,9 @@ single client or actor. Signing in again does not change it.
 
 ## grant_required
 
-403. The person has not granted the provider App the operation needs. `apps`
-names it; muster answers with its sign-in.
+403. The person has not granted the provider App the operation needs. For
+server-held grants, MCP can request URL elicitation and REST includes
+`connectURL`. With token exchange, `apps` identifies the App in muster.
 
 ## auth_required
 

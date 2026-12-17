@@ -5,13 +5,18 @@ client's files. The ServiceAccount token is mounted (serviceAccount.automount):
 runtime backend registration watches the backend documents of the release
 namespace, and the kserve backend works through the Kubernetes API.
 */}}
+{{- $githubConnect := include "model-manager.githubConnect" . }}
 {{- $githubExchange := include "model-manager.githubTokenExchange" . }}
 {{- $oauth := include "helm-mcp-lib.oauth.values" . | fromJson }}
 {{- $mcp := include "helm-mcp-lib.mcp.values" . | fromJson }}
 {{- $service := include "helm-mcp-lib.service.values" . | fromJson }}
-{{- $args := include "model-manager.args" (dict "root" . "oauth" $oauth "mcp" $mcp "service" $service "githubExchange" $githubExchange) | fromYamlArray }}
+{{- $args := include "model-manager.args" (dict "root" . "oauth" $oauth "mcp" $mcp "service" $service "githubExchange" $githubExchange "githubConnect" $githubConnect) | fromYamlArray }}
 {{- $volumeMounts := list }}
 {{- $volumes := list }}
+{{- if $githubConnect }}
+{{- $volumeMounts = append $volumeMounts (dict "name" "github-connect" "mountPath" "/etc/model-manager/github-connect" "readOnly" true) }}
+{{- $volumes = append $volumes (dict "name" "github-connect" "secret" (dict "secretName" .Values.github.connect.existingSecret "defaultMode" 0440 "items" (list (dict "key" "client-secret" "path" "client-secret")))) }}
+{{- end }}
 {{- if $githubExchange }}
 {{- $volumeMounts = append $volumeMounts (dict "name" "github-token-exchange" "mountPath" "/etc/model-manager/github-token-exchange" "readOnly" true) }}
 {{- $volumes = append $volumes (dict "name" "github-token-exchange" "secret" (dict "secretName" (include "model-manager.githubTokenExchangeSecretName" .) "defaultMode" 0440)) }}

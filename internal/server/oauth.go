@@ -17,6 +17,7 @@ import (
 	"github.com/giantswarm/mcp-oauth/oauthconfig"
 	"github.com/giantswarm/mcp-oauth/security"
 	oauthserver "github.com/giantswarm/mcp-oauth/server"
+	"github.com/giantswarm/mcp-oauth/thirdparty"
 
 	"github.com/giantswarm/model-manager/internal/api"
 	"github.com/giantswarm/model-manager/internal/idtoken"
@@ -45,6 +46,7 @@ type OAuthConfig struct {
 
 type oauthRuntime struct {
 	server          *oauthserver.Server
+	grantStore      thirdparty.GrantStore
 	handler         *handler.Handler
 	cleanup         func(context.Context) error
 	downstreamOAuth bool
@@ -84,7 +86,7 @@ func newOAuth(cfg OAuthConfig, mcpPath string, log *slog.Logger) (*oauthRuntime,
 	log.Info("OAuth resource server enabled", "provider", providerName(settings), "issuer", serverConfig.Issuer,
 		"trustedAudiences", serverConfig.TrustedAudiences, "trustedIssuers", len(settings.TrustedIssuers),
 		"downstreamOAuth", cfg.DownstreamOAuth)
-	return &oauthRuntime{server: runtime.Server, handler: runtime.Handler, cleanup: cleanup,
+	return &oauthRuntime{server: runtime.Server, grantStore: runtime.ThirdPartyGrantStore(), handler: runtime.Handler, cleanup: cleanup,
 		downstreamOAuth: cfg.DownstreamOAuth, mcpPath: mcpPath, log: log}, nil
 }
 

@@ -1,0 +1,53 @@
+suite: Model-manager GitHub grants
+templates:
+  - templates/deployment.yaml
+set:
+  github:
+    enabled: true
+    connect:
+      clientID: Iv1.example
+      existingSecret: github-app
+  oauth:
+    enabled: true
+    authorizationServer:
+      issuer: https://manager.example.test
+      openIDProvider:
+        type: dex
+        issuer: https://dex.example.test
+        client:
+          id: manager
+          secretKeyRef: {name: manager-dex, key: secret}
+      storage:
+        type: valkey
+        valkey:
+          address: muster-valkey:6379
+          username: model-manager
+          keyPrefix: "agent-platform:model-manager:"
+          password:
+            secretKeyRef: {name: valkey-users, key: model-manager-password}
+tests:
+  - it: mounts the App secret and renders the Valkey connection
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --github-app-client-id=Iv1.example
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --github-app-client-secret-file=/etc/model-manager/github-connect/client-secret
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTH_VALKEY_USERNAME, value: model-manager}
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: github-connect
+            secret:
+              secretName: github-app
+              defaultMode: 288
+              items: [{key: client-secret, path: client-secret}]
+  - it: requires Valkey for GitHub grants
+    set:
+      oauth.authorizationServer.storage.type: memory
+    asserts:
+      - failedTemplate:
+          errorMessage: github.connect requires oauth.enabled and the OAuth authorization server with Valkey storage
