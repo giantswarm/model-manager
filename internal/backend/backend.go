@@ -79,7 +79,7 @@ var (
 	// reconciliation, so it is changed in git (mode commit) or not at all.
 	ErrGitOpsOwned = errors.New("owned by GitOps")
 	// ErrStopped means the shared download a task observed was deleted
-	// (stop_download, or a delete through the Kubernetes API).
+	// (stop_model_download, or a delete through the Kubernetes API).
 	ErrStopped = errors.New("download stopped")
 )
 
@@ -311,7 +311,7 @@ type LoadedModel struct {
 	RuntimeImage string `json:"runtimeImage,omitempty"`
 	ChartVersion string `json:"chartVersion,omitempty"`
 	// GitOps is the Flux object that applies the serving object from git
-	// (kserve), held to its Kustomization's inventory as unload_model holds
+	// (kserve), held to its Kustomization's inventory as stop_serving_model holds
 	// it: absent for an object written live and for one its Kustomization does
 	// not list or that is gone. On a remote target a Kustomization on
 	// model-manager's own cluster counts only when it applies through the
@@ -708,7 +708,7 @@ type FitResult struct {
 	Copies           []NodeFit `json:"copies,omitempty"`
 	// Pool is the GPU pool the model is placed on — the chosen node's
 	// giantswarm.io/machine-pool, or the pool with no node yet whose size
-	// hosts it — when no single pool pins every predictor; load_model pins
+	// hosts it — when no single pool pins every predictor; serve_model pins
 	// the predictor to it (giantswarm/model-manager#152).
 	Pool          string `json:"pool,omitempty"`
 	BudgetBytes   int64  `json:"budgetBytes"`
@@ -1005,7 +1005,7 @@ type PullAdopter interface {
 	RunningPulls(ctx context.Context) ([]PullRequest, error)
 }
 
-// StopDownloadRequest names a running download by what pull_model took. Node
+// StopDownloadRequest names a running download by what download_model took. Node
 // and Preset narrow the match when the model downloads to several caches.
 // UID, when set, must be the download object's: a download recreated under
 // the same name is never stopped by a reference to its predecessor.

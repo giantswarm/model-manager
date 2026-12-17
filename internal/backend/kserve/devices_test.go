@@ -31,7 +31,7 @@ func devicesFixture(t *testing.T, n *corev1.Node, shapes ...backend.InstanceShap
 // A one-GPU node whose device a running predictor holds is no placement for
 // a second model, whatever memory its budget has left: the verdict names the
 // devices; the model holding it is still judged on it (its own GPU is not
-// taken), and list_nodes shows the node's free devices
+// taken), and list_serving_nodes shows the node's free devices
 // (giantswarm/model-manager#257).
 func TestFitCheckRefusesANodeWhoseGPUIsTaken(t *testing.T) {
 	ctx := context.Background()

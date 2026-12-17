@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+
 	"github.com/giantswarm/model-manager/internal/backend"
 )
 
@@ -110,7 +112,7 @@ func New(opts backend.OllamaOptions) (*Backend, error) {
 	if timeout <= 0 {
 		timeout = 60 * time.Second
 	}
-	hc := &http.Client{Timeout: timeout, Transport: http.DefaultTransport.(*http.Transport).Clone()}
+	hc := &http.Client{Timeout: timeout, Transport: otelhttp.NewTransport(http.DefaultTransport.(*http.Transport).Clone())}
 	return &Backend{jobScope: rand.Text(), client: NewClient(endpoint, hc), endpoint: endpoint, agentHost: agentHost, meminfoPath: procMeminfo, memoryBudgetGiB: opts.MemoryBudgetGiB, contextLength: opts.ContextLength, think: opts.Think}, nil
 }
 

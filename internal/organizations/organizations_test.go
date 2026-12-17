@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 	authorizationv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -170,6 +171,41 @@ func TestListOrganization(t *testing.T) {
 	require.False(t, *list.ModelConfigs[0].Permissions.DeleteModelConfig)
 }
 
+func TestListOrganizationPreservesARefusedCallerToken(t *testing.T) {
+	service := service(t, everything, acmeOrganization())
+	place, err := service.Place(t.Context(), Owner{Organization: acme})
+	require.NoError(t, err)
+	caller := place.caller.Dynamic.(*dynamicfake.FakeDynamicClient)
+	caller.PrependReactor("list", "modelconfigs", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, apierrors.NewUnauthorized("credential expired")
+	})
+
+	_, err = service.ListModelConfigs(t.Context(), place)
+	require.True(t, apierrors.IsUnauthorized(err), "%v", err)
+	require.NotErrorIs(t, err, backend.ErrUnavailable)
+}
+
+func TestPlacePreservesOnlyCallerUnauthorizedErrors(t *testing.T) {
+	t.Run("service account reads", func(t *testing.T) {
+		manager := service(t, everything, acmeOrganization())
+		manager.cfg.Own.Dynamic.(*dynamicfake.FakeDynamicClient).PrependReactor("get", "organizations", func(k8stesting.Action) (bool, runtime.Object, error) {
+			return true, nil, apierrors.NewUnauthorized("service account credential expired")
+		})
+		_, err := manager.Place(t.Context(), Owner{Organization: acme})
+		require.ErrorIs(t, err, backend.ErrUnavailable)
+		require.False(t, apierrors.IsUnauthorized(err), "%v", err)
+	})
+	t.Run("caller access review", func(t *testing.T) {
+		manager := service(t, everything, acmeOrganization())
+		caller, err := manager.cfg.Callers(t.Context())
+		require.NoError(t, err)
+		caller.Clientset.(*fake.Clientset).PrependReactor("create", "selfsubjectaccessreviews", func(k8stesting.Action) (bool, runtime.Object, error) {
+			return true, nil, apierrors.NewUnauthorized("caller credential expired")
+		})
+		_, err = manager.Place(t.Context(), Owner{Organization: acme})
+		require.True(t, apierrors.IsUnauthorized(err), "%v", err)
+	})
+}
 func TestPlaceRefusals(t *testing.T) {
 	nobody := func(*authorizationv1.ResourceAttributes) bool { return false }
 	s := service(t, nobody, acmeOrganization())

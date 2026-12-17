@@ -2,6 +2,10 @@ package gitops
 
 import (
 	"errors"
+	"net/http"
+	"time"
+
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
 	"github.com/giantswarm/gitops-commit/forge"
 	"github.com/giantswarm/gitops-commit/forge/github"
@@ -33,7 +37,10 @@ type Remote interface {
 // REST API at apiURL (https://api.github.com, or a GitHub Enterprise
 // Server's …/api/v3).
 func NewGitHub(token, apiURL string) (Remote, error) {
-	var opts []github.Option
+	opts := []github.Option{github.WithHTTPClient(&http.Client{
+		Transport: otelhttp.NewTransport(nil),
+		Timeout:   30 * time.Second,
+	})}
 	if apiURL != "" && apiURL != githubAPI {
 		opts = append(opts, github.WithBaseURL(apiURL))
 	}

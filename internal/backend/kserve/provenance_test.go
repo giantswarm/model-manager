@@ -28,7 +28,7 @@ func (f *fixture) addPinnedPreset(ctx context.Context, chartVersion string) {
 	require.NoError(f.t, err)
 }
 
-// A benchmark records how its model was served from list_presets: the image
+// A benchmark records how its model was served from list_serving_presets: the image
 // the load composes into the predictor — the preset's own, else the
 // well-known template's — and the chart version that shipped the preset.
 func TestListPresetsReportsRuntimeImageAndChartVersion(t *testing.T) {

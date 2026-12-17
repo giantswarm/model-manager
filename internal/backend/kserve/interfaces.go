@@ -82,7 +82,7 @@ func (sv served) apiKey() string {
 // what the model said to its first request (answer.go): from
 // the driver's memory for a transition already read, else by reading the
 // servers concurrently. Entries of objects no longer listed are forgotten.
-func (b *Backend) serverAPIs(ctx context.Context, list []served) {
+func (b *Backend) serverAPIs(ctx context.Context, list []served, probe, completeInventory bool) {
 	now := time.Now()
 	b.apiMu.Lock()
 	if b.apiCache == nil {
@@ -105,17 +105,23 @@ func (b *Backend) serverAPIs(ctx context.Context, list []served) {
 		keep[k] = true
 		if a, ok := b.apiCache[k]; ok && (a.retryAt.IsZero() || now.Before(a.retryAt)) {
 			sv.API = a
-			continue
+			if !probe || a.Answer != (firstAnswer{}) {
+				continue
+			}
 		}
 		toRead = append(toRead, i)
 	}
-	for k := range b.apiCache {
-		if !keep[k] {
-			delete(b.apiCache, k)
+	if completeInventory {
+		for k := range b.apiCache {
+			if !keep[k] {
+				delete(b.apiCache, k)
+			}
 		}
 	}
 	b.apiMu.Unlock()
-	b.forgetAsks(uids)
+	if completeInventory {
+		b.forgetAsks(uids)
+	}
 	if len(toRead) == 0 {
 		return
 	}
@@ -131,13 +137,23 @@ func (b *Backend) serverAPIs(ctx context.Context, list []served) {
 				sv.API.Answer = firstAnswer{Waiting: why}
 				return
 			}
-			sv.API = b.readServerAPI(ctx, origin)
-			sv.API.Answer = b.askFirst(ctx, *sv, origin, sv.API)
+			if !sv.API.read() {
+				sv.API = b.readServerAPI(ctx, origin)
+			}
+			if probe {
+				sv.API.Answer = b.askFirst(ctx, *sv, origin, sv.API)
+			} else if sv.API.retryAt.IsZero() {
+				if path, _ := firstRequest(sv.API, sv.Model); path == "" {
+					sv.API.Answer = skippedFirstRequest(sv.API)
+				}
+			} else {
+				sv.API.Answer = firstAnswer{Waiting: sv.API.Reason}
+			}
 			if sv.API.Answer.Waiting != "" && sv.API.retryAt.IsZero() {
 				sv.API.retryAt = time.Now().Add(serverReadRetry)
 			}
 			if sv.API.Answer.Failure != "" {
-				b.log.Info("served model failed its first request", "llminferenceservice", sv.Namespace+"/"+sv.Name, "path", sv.API.Answer.Path, "answer", sv.API.Answer.Failure)
+				b.log.WarnContext(ctx, "served model failed its first request", "llminferenceservice", sv.Namespace+"/"+sv.Name, "path", sv.API.Answer.Path, "status", sv.API.Answer.StatusCode)
 			}
 			if sv.API.Reason != "" {
 				b.log.Info("served model reports no API interfaces", "llminferenceservice", sv.Namespace+"/"+sv.Name, "reason", sv.API.Reason)
@@ -147,7 +163,11 @@ func (b *Backend) serverAPIs(ctx context.Context, list []served) {
 	wg.Wait()
 	b.apiMu.Lock()
 	for _, i := range toRead {
-		b.apiCache[list[i].apiKey()] = list[i].API
+		key := list[i].apiKey()
+		if previous := b.apiCache[key]; probe || previous.Answer == (firstAnswer{}) ||
+			(!previous.retryAt.IsZero() && now.After(previous.retryAt)) {
+			b.apiCache[key] = list[i].API
+		}
 	}
 	b.apiMu.Unlock()
 }

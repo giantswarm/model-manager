@@ -74,7 +74,7 @@ func TestCommitChecksARemovalWhereTheKustomizationPrunes(t *testing.T) {
 }
 
 // TestCommitChecksARemotePartOnItsCluster: the serving part of a remote
-// target, written (load_model) or removed (unload_model), is checked with the
+// target, written (serve_model) or removed (stop_serving_model), is checked with the
 // caller's client of that cluster; a refusal there opens no pull request in
 // either repository.
 func TestCommitChecksARemotePartOnItsCluster(t *testing.T) {
@@ -87,7 +87,7 @@ func TestCommitChecksARemotePartOnItsCluster(t *testing.T) {
 		refuse(t, target, "patch", servingGVR)
 		fleetFiles := map[string][]byte{"clusters/wc/wc-out-of-band/kustomization.yaml": []byte("resources: []\n")}
 		if removal {
-			req.Remove, req.Write, req.Also, req.Verb, req.Tool = req.Write, nil, nil, "unserve", "unload_model"
+			req.Remove, req.Write, req.Also, req.Verb, req.Tool = req.Write, nil, nil, "unserve", "stop_serving_model"
 			want = "prune LLMInferenceService model-serving/qwen3"
 			refuse(t, target, "delete", servingGVR)
 			fleetFiles = map[string][]byte{

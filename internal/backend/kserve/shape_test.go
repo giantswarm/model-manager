@@ -169,7 +169,7 @@ func TestShapeOnTheReferenceNode(t *testing.T) {
 	}
 }
 
-// check_fit refuses a placement whose devices per pod the node cannot
+// check_model_fit refuses a placement whose devices per pod the node cannot
 // schedule, naming them.
 func TestShapeRefusesMoreDevicesThanAllocatable(t *testing.T) {
 	n := g6e12xlarge("half")

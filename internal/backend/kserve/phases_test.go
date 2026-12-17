@@ -772,7 +772,7 @@ func TestLastErrorLine(t *testing.T) {
 	assert.True(t, strings.HasSuffix(got, "…"), got)
 }
 
-// The wiring of giantswarm/model-manager#117: list_loaded_models reads the
+// The wiring of giantswarm/model-manager#117: list_served_models reads the
 // crashed runtime's previous log as the caller, and a caller who may not
 // read pods/log gets the crash without the line and the reason.
 func TestListLoadedNamesACrashLoopingRuntime(t *testing.T) {
@@ -825,7 +825,7 @@ func TestListLoadedNamesACrashLoopingRuntime(t *testing.T) {
 	assert.NotContains(t, loaded[0].Message, "PermissionError")
 }
 
-// The wiring: list_loaded_models reads the predictor pod, its Events (by the
+// The wiring: list_served_models reads the predictor pod, its Events (by the
 // pod's UID) and its node, and a Pending pod whose initializer runs is never
 // an empty Pending.
 func TestListLoadedCarriesPhaseAndSteps(t *testing.T) {
@@ -869,7 +869,7 @@ func TestListLoadedCarriesPhaseAndSteps(t *testing.T) {
 }
 
 // The wiring behind giantswarm/model-manager#121: for a pod without a node,
-// list_loaded_models reads the NodeClaim Karpenter nominated (by the name in
+// list_served_models reads the NodeClaim Karpenter nominated (by the name in
 // the pod's Nominated event) and, unless it launched, Karpenter's refusal
 // events in the default namespace — as the caller — and the model's own
 // reason and message carry Karpenter's answer instead of the scheduler's

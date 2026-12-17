@@ -58,7 +58,8 @@ type firstAnswer struct {
 	At time.Time
 	// Failure is the runtime's answer to a request that failed: its status and
 	// the first line of its error.
-	Failure string
+	Failure    string
+	StatusCode int
 	// Waiting says why no answer is known yet: the request got none.
 	Waiting string
 	// Skipped says why no request was sent: the route list names neither chat
@@ -127,11 +128,7 @@ func (b *Backend) askFirst(ctx context.Context, sv served, origin serverOrigin, 
 		path, body := firstRequest(api, sv.Model)
 		if path == "" {
 			b.askMu.Unlock()
-			reason := api.Reason
-			if reason == "" {
-				reason = "the model answers neither chat completions nor embeddings"
-			}
-			return firstAnswer{Skipped: "no request was sent: " + reason}
+			return skippedFirstRequest(api)
 		}
 		ask = &firstAsk{transition: sv.apiKey(), path: path, sent: time.Now(), done: make(chan struct{})}
 		if b.asks == nil {
@@ -152,6 +149,14 @@ func (b *Backend) askFirst(ctx context.Context, sv served, origin serverOrigin, 
 	case <-ctx.Done():
 		return firstAnswer{Path: ask.path, Waiting: fmt.Sprintf("POST %s has no answer yet (%v)", ask.path, ctx.Err())}
 	}
+}
+
+func skippedFirstRequest(api serverAPI) firstAnswer {
+	reason := api.Reason
+	if reason == "" {
+		reason = "the model answers neither chat completions nor embeddings"
+	}
+	return firstAnswer{Skipped: "no request was sent: " + reason}
 }
 
 // standingFailure is the failed first request of the object with uid, while
@@ -191,7 +196,7 @@ func (b *Backend) send(ctx context.Context, origin serverOrigin, path string, bo
 	defer func() { _ = resp.Body.Close() }()
 	answer, _ := io.ReadAll(io.LimitReader(resp.Body, answerBodyLimit))
 	if resp.StatusCode/100 != 2 {
-		return firstAnswer{Path: path, Failure: resp.Status + ": " + firstErrorLine(answer)}
+		return firstAnswer{Path: path, Failure: resp.Status + ": " + firstErrorLine(answer), StatusCode: resp.StatusCode}
 	}
 	return firstAnswer{Path: path, At: time.Now()}
 }
@@ -246,6 +251,9 @@ func (sv *served) applyAnswer() {
 		return
 	}
 	a := sv.API.Answer
+	if a == (firstAnswer{}) {
+		return
+	}
 	t := &timeline{steps: sv.Steps}
 	switch {
 	case a.Skipped != "":

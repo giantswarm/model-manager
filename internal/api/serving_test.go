@@ -202,6 +202,7 @@ func (f *fakeServing) AgentEndpoint(model string) backend.AgentEndpoint {
 	return backend.AgentEndpoint{Provider: "OpenAI", BaseURL: f.endpoint(name) + "/v1", Model: name, APIKeyPassthrough: routed, PlaceholderAPIKey: !routed, Name: name}
 }
 func (f *fakeServing) WaitReady(ctx context.Context, model string) error {
+	model = f.repoOf(model)
 	for {
 		f.mu.Lock()
 		ok, readRace, hold := f.ready[model], f.readRace, f.hold
@@ -388,7 +389,7 @@ func TestServingReportsTheInterfacesOfAReadyModel(t *testing.T) {
 	status, body = f.do(t, http.MethodGet, Prefix+"/models", nil)
 	require.Equal(t, http.StatusOK, status)
 	running := body["models"].([]any)[0].(map[string]any)["running"].(map[string]any)
-	assert.Equal(t, lm["interfaces"], running["interfaces"], "list_models shows a loaded model's interfaces")
+	assert.Equal(t, lm["interfaces"], running["interfaces"], "list_downloaded_models shows a loaded model's interfaces")
 
 	status, body = f.do(t, http.MethodGet, Prefix+"/presets", nil)
 	require.Equal(t, http.StatusOK, status)
@@ -614,11 +615,7 @@ func TestServingLoadWiresARoutedModelWithPassthroughBeforeReady(t *testing.T) {
 	assert.Equal(t, "https://models.example.com/model-serving/org-tiny/v1", mc["endpoint"])
 }
 
-// A served model model-manager manages that has no ModelConfig — a load that
-// ran before this rule, or a wiring that failed — is wired by the next read
-// of the loaded list, as the caller, and the entry says so. Objects someone
-// else manages are theirs to wire.
-func TestServingReadWiresAManagedServedModelWithoutModelConfig(t *testing.T) {
+func TestServingInventoryLeavesWiringToTheCaller(t *testing.T) {
 	f := newServingFixture(t)
 	f.backend.models["org/theirs"] = backend.Model{Name: "org/theirs", SizeBytes: 10, Preset: "tiny"}
 	f.backend.fakeBackend.mu.Lock()
@@ -640,22 +637,21 @@ func TestServingReadWiresAManagedServedModelWithoutModelConfig(t *testing.T) {
 	ours := byName["org/tiny"]
 	require.NotNil(t, ours, body)
 	wiringOut := ours["wiring"].(map[string]any)
-	assert.Equal(t, true, wiringOut["wired"])
-	assert.Equal(t, service.WiredOnRead, wiringOut["reason"])
-	assert.Equal(t, "org-tiny", wiringOut["modelConfig"].(map[string]any)["name"])
-	assert.Equal(t, "org-tiny", ours["modelConfig"].(map[string]any)["name"])
-	ref, ok := f.wirer.get(backend.NameKServe, "org/tiny")
-	require.True(t, ok)
-	assert.True(t, ref.Managed)
+	assert.Equal(t, false, wiringOut["wired"])
+	assert.Equal(t, service.ModelConfigMissing, wiringOut["reason"])
+	assert.Nil(t, ours["modelConfig"])
+	require.Zero(t, f.wirer.count())
 
 	theirs := byName["org/theirs"]
 	require.NotNil(t, theirs, body)
 	assert.Nil(t, theirs["wiring"], "an object someone else manages is not wired by a read")
 	assert.Nil(t, theirs["modelConfig"])
-	_, ok = f.wirer.get(backend.NameKServe, "org/theirs")
+	_, ok := f.wirer.get(backend.NameKServe, "org/theirs")
 	assert.False(t, ok)
 
-	// The next read finds the ModelConfig and reports no wiring of its own.
+	status, body = f.do(t, http.MethodPost, Prefix+"/models/wire", map[string]any{"backend": "kserve", "model": "org/tiny"})
+	require.Equal(t, http.StatusOK, status, body)
+
 	status, body = f.do(t, http.MethodGet, Prefix+"/loaded", nil)
 	require.Equal(t, http.StatusOK, status)
 	for _, e := range body["loaded"].([]any) {
@@ -669,9 +665,7 @@ func TestServingReadWiresAManagedServedModelWithoutModelConfig(t *testing.T) {
 }
 
 // A model-manager restart between load and Ready drops the in-memory load
-// job. The model stays wired — the load wrote the ModelConfig — and a model
-// whose ModelConfig is missing all the same is wired by the caller's next
-// read, so an agent created on it answers once the model serves.
+// job. The load writes the ModelConfig before it starts waiting for Ready.
 func TestServingRestartDuringColdStartLeavesAWiredModel(t *testing.T) {
 	f := newServingFixture(t)
 	status, body := f.load(t, map[string]any{"model": "org/tiny"})
@@ -697,15 +691,17 @@ func TestServingRestartDuringColdStartLeavesAWiredModel(t *testing.T) {
 	assert.Equal(t, "org-tiny", entry["modelConfig"].(map[string]any)["name"], "wired although no job watches the model")
 	assert.Nil(t, entry["wiring"], "nothing to mend")
 
-	// A served model whose ModelConfig is missing all the same (wired by a
-	// job that died before this rule) is mended by the read.
+	// An explicit write can restore a missing ModelConfig after a restart.
 	require.NoError(t, f.wirer.Remove(context.Background(), backend.NameKServe, "org/tiny", wiring.CreatedHere))
 	status, body = after.do(t, http.MethodGet, Prefix+"/loaded", nil)
 	require.Equal(t, http.StatusOK, status, body)
 	entry = body["loaded"].([]any)[0].(map[string]any)
 	wiringOut := entry["wiring"].(map[string]any)
-	assert.Equal(t, true, wiringOut["wired"])
-	assert.Equal(t, service.WiredOnRead, wiringOut["reason"])
+	assert.Equal(t, false, wiringOut["wired"])
+	assert.Equal(t, service.ModelConfigMissing, wiringOut["reason"])
+	require.Zero(t, f.wirer.count())
+	status, body = after.do(t, http.MethodPost, Prefix+"/models/wire", map[string]any{"backend": "kserve", "model": "org/tiny"})
+	require.Equal(t, http.StatusOK, status, body)
 	_, ok = f.wirer.get(backend.NameKServe, "org/tiny")
 	assert.True(t, ok)
 
@@ -777,57 +773,57 @@ func TestServingMCPTools(t *testing.T) {
 	svc := service.New([]backend.Backend{fb}, jobs.NewManager(jobs.WithAnonymousAccess(true)), fw, &service.WiringInfo{Namespace: "kagent"}, service.Config{AutoWire: true}, nil)
 	srv := NewMCPServer(svc, buildinfo.Info{Version: "test"})
 
-	out, isErr := callTool(t, srv, ToolListPresets, nil)
+	out, isErr := callTool(t, srv, ToolListServingPresets, nil)
 	require.False(t, isErr, out)
 	assert.Contains(t, out, `"name":"tiny"`)
 	require.Empty(t, fb.presets[0].Backend)
 	require.Nil(t, fb.presets[0].Target)
 
-	out, isErr = callTool(t, srv, ToolSearchModels, map[string]any{"query": "tiny", "limit": 3})
+	out, isErr = callTool(t, srv, ToolSearchModelCatalog, map[string]any{"query": "tiny", "limit": 3})
 	require.False(t, isErr, out)
 	assert.Contains(t, out, `"org/tiny"`)
 	assert.Contains(t, out, `"limit/3"`)
-	out, isErr = callTool(t, srv, ToolSearchModels, map[string]any{})
+	out, isErr = callTool(t, srv, ToolSearchModelCatalog, map[string]any{})
 	assert.True(t, isErr, out)
 
-	out, isErr = callTool(t, srv, ToolCheckFit, map[string]any{"model": "org/huge"})
+	out, isErr = callTool(t, srv, ToolCheckModelFit, map[string]any{"model": "org/huge"})
 	require.False(t, isErr, out)
 	assert.Contains(t, out, `"fits":false`)
-	out, isErr = callTool(t, srv, ToolCheckFit, map[string]any{"preset": "tiny"})
+	out, isErr = callTool(t, srv, ToolCheckModelFit, map[string]any{"preset": "tiny"})
 	require.False(t, isErr, out)
 	assert.Contains(t, out, `"fits":true`)
 
-	out, isErr = callTool(t, srv, ToolListNodes, nil)
+	out, isErr = callTool(t, srv, ToolListServingNodes, nil)
 	require.False(t, isErr, out)
 	assert.Contains(t, out, `"name":"n1"`)
 
-	out, isErr = callTool(t, srv, ToolLoadModel, map[string]any{"preset": "tiny"})
+	out, isErr = callTool(t, srv, ToolServeModel, map[string]any{"preset": "tiny"})
 	require.False(t, isErr, out)
 	assert.Contains(t, out, `"loaded":true`)
 	assert.Contains(t, out, `"wired":true`, "the ModelConfig is created in the load call")
 	assert.Contains(t, out, `"reason":"wired on load"`)
-	out, isErr = callTool(t, srv, ToolLoadModel, map[string]any{})
+	out, isErr = callTool(t, srv, ToolServeModel, map[string]any{})
 	assert.True(t, isErr, out)
 	assert.Contains(t, out, "invalid_request")
 
-	out, isErr = callTool(t, srv, ToolUnloadModel, map[string]any{"model": "org/tiny"})
+	out, isErr = callTool(t, srv, ToolStopServingModel, map[string]any{"model": "org/tiny"})
 	require.False(t, isErr, out)
 	assert.Contains(t, out, `"status":"Terminating"`)
 	assert.Contains(t, out, `"refreshing":true`, "the answer says the inventory is rescanned in the background")
 	assert.Contains(t, out, "the cache inventory is rescanned in the background")
-	out, isErr = callTool(t, srv, ToolUnloadModel, map[string]any{"model": "org/tiny"})
+	out, isErr = callTool(t, srv, ToolStopServingModel, map[string]any{"model": "org/tiny"})
 	assert.True(t, isErr, out)
 	assert.Contains(t, out, "not_found", "nothing serves it any more")
 
-	out, isErr = callTool(t, srv, ToolPullModel, map[string]any{"model": "org/huge"})
+	out, isErr = callTool(t, srv, ToolDownloadModel, map[string]any{"model": "org/huge"})
 	require.False(t, isErr, out, "the job is accepted; the fit refusal fails the job")
-	out, isErr = callTool(t, srv, ToolPullModel, map[string]any{"model": "org/x", "wire": true})
+	out, isErr = callTool(t, srv, ToolDownloadModel, map[string]any{"model": "org/x", "createModelConfig": true})
 	assert.True(t, isErr, out)
 	assert.Contains(t, out, "wired when loaded")
 
 	// The ollama-shaped fake answers unsupported for the kserve tools.
 	plain := NewMCPServer(service.New([]backend.Backend{newFakeBackend()}, jobs.NewManager(jobs.WithAnonymousAccess(true)), nil, nil, service.Config{}, nil), buildinfo.Info{Version: "test"})
-	for _, tool := range []string{ToolListPresets, ToolListNodes} {
+	for _, tool := range []string{ToolListServingPresets, ToolListServingNodes} {
 		out, isErr = callTool(t, plain, tool, nil)
 		assert.True(t, isErr, tool)
 		assert.Contains(t, out, "unsupported", tool)
@@ -977,12 +973,26 @@ func TestServingLoadOfAServedModelStartsNoLoadJob(t *testing.T) {
 	require.Len(t, jobs, 1)
 	f.backend.setReady("org/tiny")
 	f.waitJob(t, jobs[0]["id"].(string))
+	require.NoError(t, f.wirer.Remove(t.Context(), backend.NameKServe, "org/tiny", wiring.CreatedHere))
 
 	status, body = f.load(t, map[string]any{"model": "org/tiny"})
 	require.Equal(t, http.StatusOK, status, body)
 	assert.Equal(t, true, body["alreadyServing"])
 	assert.Equal(t, []any{"n1"}, body["servingNodes"])
+	require.Equal(t, 1, f.wirer.count(), "the retry restores the ModelConfig")
 	assert.Len(t, loadJobs(), 1, "no second load job follows a model this call did not start")
+}
+
+func TestServingWithoutAutoWireNeedsNoPrivateJob(t *testing.T) {
+	f := newServingFixture(t)
+	manager := jobs.NewManager()
+	svc := service.New([]backend.Backend{fakeServer{f.backend}}, manager, nil, nil, service.Config{CallerOnly: true}, nil)
+
+	result, err := svc.Load(t.Context(), service.LoadOptions{Model: "org/tiny"})
+	require.NoError(t, err)
+	require.Empty(t, result.ReadinessJobReason)
+	require.ErrorIs(t, manager.CheckUser(t.Context()), jobs.ErrIdentityRequired)
+	require.True(t, f.backend.loaded["org/tiny"])
 }
 
 // The tracing switch reaches the backend's load request from both APIs, off
@@ -1002,10 +1012,10 @@ func TestServingLoadTracingSwitch(t *testing.T) {
 	assert.Equal(t, true, tracing(body), "the served model reports it")
 
 	srv := NewMCPServer(f.svc, buildinfo.Info{Version: "test"})
-	out, isErr := callTool(t, srv, ToolLoadModel, map[string]any{"preset": "tiny"})
+	out, isErr := callTool(t, srv, ToolServeModel, map[string]any{"preset": "tiny"})
 	require.False(t, isErr, out)
 	assert.False(t, f.backend.loadTracing["org/tiny"], "MCP: off by default")
-	out, isErr = callTool(t, srv, ToolLoadModel, map[string]any{"preset": "tiny", "tracing": true})
+	out, isErr = callTool(t, srv, ToolServeModel, map[string]any{"preset": "tiny", "tracing": true})
 	require.False(t, isErr, out)
 	assert.True(t, f.backend.loadTracing["org/tiny"], "MCP: the switch reaches the backend")
 	assert.Contains(t, out, `"tracing":true`)

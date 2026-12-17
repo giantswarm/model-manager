@@ -25,6 +25,8 @@ import (
 	"sync"
 	"time"
 
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -88,12 +90,8 @@ type Backend struct {
 	// askMu guards asks: each object's first request by uid (answer.go).
 	askMu sync.Mutex
 	asks  map[string]*firstAsk
-	// gwMu guards what the last write of the LLM endpoint's
-	// AgentgatewayModels found and when (gatewaymodel.go).
-	gwMu          sync.Mutex
-	gwOnEndpoint  gatewayState
-	gwFingerprint string
-	gwSyncedAt    time.Time
+	// servingMu serializes route and cache reconciliation with Stop.
+	servingMu sync.Mutex
 	// imageMu guards images: what each model image's registry described,
 	// by storage URI (modelimage.go).
 	imageMu sync.Mutex
@@ -178,9 +176,9 @@ func New(opts backend.KServeOptions) (*Backend, error) {
 	// The client's timeout is the ceiling of one exchange; the interactive
 	// lookups (fit check, search) are bounded by opts.HFTimeout on their
 	// context, so a hub that does not answer cannot outlive the caller.
-	b.hub = newHubClient(opts.HFEndpoint, &http.Client{Timeout: 30 * time.Second}, b.hubToken)
-	b.agentHTTP = &http.Client{Timeout: opts.InventoryTimeout}
-	b.serverHTTP = &http.Client{Timeout: serverReadTimeout}
+	b.hub = newHubClient(opts.HFEndpoint, nil, b.hubToken)
+	b.agentHTTP = &http.Client{Timeout: opts.InventoryTimeout, Transport: otelhttp.NewTransport(nil)}
+	b.serverHTTP = &http.Client{Timeout: serverReadTimeout, Transport: otelhttp.NewTransport(nil)}
 	b.targetREST = b.callerREST
 	b.scan = b.scanNode
 	if opts.InventoryMode == InventoryModeDaemonSet {
@@ -434,6 +432,15 @@ func (b *Backend) cacheEntries(ctx context.Context) ([]cacheEntry, error) {
 // directory or preset name; a model only known from a preset is returned with
 // downloaded=false so it can be loaded (the LLMInferenceService downloads).
 func (b *Backend) GetModel(ctx context.Context, name string) (*backend.Model, error) {
+	return b.getModel(ctx, name, false)
+}
+
+// GetDownloadedModel finds cached weights by repository, directory or preset.
+func (b *Backend) GetDownloadedModel(ctx context.Context, name string) (*backend.Model, error) {
+	return b.getModel(ctx, name, true)
+}
+
+func (b *Backend) getModel(ctx context.Context, name string, downloadedOnly bool) (*backend.Model, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return nil, fmt.Errorf("%w: empty model name", backend.ErrInvalid)
@@ -456,9 +463,15 @@ func (b *Backend) GetModel(ctx context.Context, name string) (*backend.Model, er
 	}
 	for i := range models {
 		m := models[i]
+		if downloadedOnly && m.Downloaded != nil && !*m.Downloaded {
+			continue
+		}
 		if strings.EqualFold(m.Name, repo) || m.Path == name || (m.Preset != "" && m.Preset == name) {
 			return &m, nil
 		}
+	}
+	if downloadedOnly {
+		return nil, fmt.Errorf("%w: %s is not downloaded", backend.ErrNotFound, name)
 	}
 	presets, _, err := b.presets(ctx)
 	if err != nil {
@@ -820,6 +833,8 @@ func (b *Backend) Unload(ctx context.Context, name string) error {
 // (refreshInventory), so a caller under a short deadline gets the deletion
 // done whatever the scan would take (giantswarm/model-manager#119).
 func (b *Backend) Stop(ctx context.Context, name string) (*backend.UnloadResult, error) {
+	b.servingMu.Lock()
+	defer b.servingMu.Unlock()
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return nil, fmt.Errorf("%w: empty model name", backend.ErrInvalid)
@@ -849,12 +864,11 @@ func (b *Backend) Stop(ctx context.Context, name string) (*backend.UnloadResult,
 		b.log.Info("serving object deleted", "name", sv.Name, "namespace", sv.Namespace, "model", sv.Model)
 		// Off the LLM endpoint in the same call: a client sending the public
 		// name gets model_not_found, not a dead upstream.
-		if name := sv.publicModelName(); sv.LLM != nil && name != "" {
-			if err := b.deleteGatewayModel(ctx, sv.LLM, name); err != nil {
-				return nil, err
-			}
+		if err := b.deleteGatewayModel(ctx, sv); err != nil {
+			b.log.WarnContext(ctx, "gateway route cleanup failed", "namespace", sv.Namespace, "name", sv.Name, "reason", backend.PublicErrorMessage(err))
 		}
 	}
+	b.recordServed(ctx, matches)
 	b.forgetStale(ctx, matches)
 	return &backend.UnloadResult{Model: matches[0].Model, Inventory: b.refreshInventory(ctx)}, nil
 }
@@ -935,6 +949,17 @@ func (b *Backend) servedFor(ctx context.Context, name string) ([]served, error) 
 	if err != nil {
 		return nil, err
 	}
+	return matchingServed(servedList, name, false), nil
+}
+
+func matchingServed(servedList []served, name string, preferResource bool) []served {
+	if preferResource {
+		for _, model := range servedList {
+			if model.Name == name {
+				return []served{model}
+			}
+		}
+	}
 	repo, _ := splitRevision(name)
 	var out []served
 	for _, sv := range servedList {
@@ -942,7 +967,28 @@ func (b *Backend) servedFor(ctx context.Context, name string) ([]served, error) 
 			out = append(out, sv)
 		}
 	}
-	return out, nil
+	return out
+}
+
+// CheckWiringEndpoint checks that the selected model's gateway routes can be used.
+func (b *Backend) CheckWiringEndpoint(ctx context.Context, name string) error {
+	list, err := b.listServed(ctx)
+	if err != nil {
+		return err
+	}
+	matches := matchingServed(list, name, true)
+	if len(matches) > 1 {
+		return fmt.Errorf("%w: several serving objects match %s; specify the serving preset", backend.ErrConflict, name)
+	}
+	if len(matches) == 1 {
+		model := matches[0]
+		if model.LLM != nil && model.publicModelName() != "" && !model.OnEndpoint {
+			return fmt.Errorf("%w: gateway routes for %s are not ready", backend.ErrUnavailable, model.Name)
+		}
+	} else if endpoint := b.cfg.last().LLMEndpoint; endpoint != nil && b.AgentEndpoint(name).BaseURL == endpoint.Endpoint+"/v1" {
+		return fmt.Errorf("%w: no serving object for %s has published gateway routes", backend.ErrUnavailable, name)
+	}
+	return nil
 }
 
 // WaitReady implements backend.ServeLifecycle.
@@ -952,7 +998,9 @@ func (b *Backend) WaitReady(ctx context.Context, model string) error {
 	ticker := time.NewTicker(b.opts.PollInterval)
 	defer ticker.Stop()
 	for {
-		matches, err := b.servedFor(ctx, model)
+		s := b.cfg.settings(ctx)
+		list, err := b.readServed(ctx, s)
+		matches := matchingServed(list, model, true)
 		switch {
 		case apierrors.IsUnauthorized(err) || apierrors.IsForbidden(err):
 			// The credential this wait runs with — a caller token that expired
@@ -964,8 +1012,14 @@ func (b *Backend) WaitReady(ctx context.Context, model string) error {
 		case len(matches) == 0:
 			return fmt.Errorf("%w: %s for %s is gone", backend.ErrNotFound, kindLLMInferenceService, model)
 		default:
+			b.serverAPIs(ctx, matches, true, false)
+			for i := range matches {
+				matches[i].applyAnswer()
+			}
+			b.observeGatewayModels(ctx, s, matches)
 			for _, sv := range matches {
-				if sv.Ready {
+				if sv.Ready && (sv.LLM == nil || sv.publicModelName() == "" || sv.OnEndpoint) {
+					b.recordServed(ctx, []served{sv})
 					return nil
 				}
 			}
@@ -1011,10 +1065,8 @@ func (b *Backend) AgentEndpoint(model string) backend.AgentEndpoint {
 	servedList := b.servedCache
 	presets := b.presetCache
 	b.mu.Unlock()
-	for _, sv := range servedList {
-		if strings.EqualFold(sv.Model, repo) || sv.Name == model {
-			return sv.agentEndpoint()
-		}
+	if matches := matchingServed(servedList, model, true); len(matches) != 0 {
+		return matches[0].agentEndpoint()
 	}
 	// Not served (yet): the object the preset would create, at the address
 	// it will get.
@@ -1101,7 +1153,7 @@ func (b *Backend) FitCheck(ctx context.Context, req backend.FitRequest) (*backen
 
 // placementCheck is the fit check of a placement: a split's, else the
 // copies'; verdicts adds each node's verdict of one copy to a check that
-// names no node (check_fit, not load_model).
+// names no node (check_model_fit, not serve_model).
 func (b *Backend) placementCheck(ctx context.Context, req backend.FitRequest, verdicts bool) (*fitPlan, error) {
 	if req.Placement == backend.PlacementSplit {
 		return b.splitCheck(ctx, req, true)

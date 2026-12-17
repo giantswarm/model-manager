@@ -31,12 +31,17 @@ func TestChartApprovalMapNamesTheRegisteredTools(t *testing.T) {
 	if err := yaml.Unmarshal(raw, &values); err != nil {
 		t.Fatalf("parse the chart values: %v", err)
 	}
+	for _, name := range []string{"add_backend", ToolAddServingBackend} {
+		if got := values.Muster.MCPServer.Approval.Tools[name]; got != "Ask" {
+			t.Fatalf("%s approval = %q, want Ask", name, got)
+		}
+	}
 
 	var inChart []string
 	for name := range values.Muster.MCPServer.Approval.Tools {
 		inChart = append(inChart, name)
 	}
-	registered := append([]string(nil), ToolNames()...)
+	registered := ToolNames()
 	sort.Strings(inChart)
 	sort.Strings(registered)
 

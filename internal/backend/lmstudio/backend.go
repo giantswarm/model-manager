@@ -24,6 +24,8 @@ import (
 	"strings"
 	"time"
 
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+
 	"github.com/giantswarm/model-manager/internal/backend"
 )
 
@@ -95,7 +97,7 @@ func New(opts backend.LMStudioOptions) (*Backend, error) {
 	if timeout <= 0 {
 		timeout = 60 * time.Second
 	}
-	hc := &http.Client{Timeout: timeout, Transport: http.DefaultTransport.(*http.Transport).Clone()}
+	hc := &http.Client{Timeout: timeout, Transport: otelhttp.NewTransport(http.DefaultTransport.(*http.Transport).Clone())}
 	return &Backend{jobScope: rand.Text(), client: NewClient(endpoint, hc, opts.LoadTimeout), endpoint: endpoint, agentHost: agentHost,
 		pollInterval: defaultPollInterval}, nil
 }
@@ -360,7 +362,7 @@ func (b *Backend) Delete(ctx context.Context, name string) error {
 // Load implements backend.Backend. Loading a model that is already resident
 // is a no-op, as on ollama and lemonade: LM Studio loads an *instance*, and
 // one model can hold several, so a second load would pin another copy of a
-// multi-GB model rather than answer "already loaded" — and load_model is
+// multi-GB model rather than answer "already loaded" — and serve_model is
 // annotated idempotent for MCP clients, which retry.
 func (b *Backend) Load(ctx context.Context, req backend.LoadRequest) error {
 	name := strings.TrimSpace(req.Name)

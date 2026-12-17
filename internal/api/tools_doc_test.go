@@ -28,7 +28,7 @@ var docsServer = sync.OnceValue(func() *mcpserver.MCPServer {
 // TOOLS_DOC_UPDATE=1 rewrites the file (`make tools-doc`).
 func TestToolsDocIsCurrent(t *testing.T) {
 	page, err := tooldescmcpgo.RenderServerDoc(docsServer(), "# The tools\n\nGenerated from the registered tools (`make tools-doc`); through muster every tool is `x_<server>_<name>`. "+
-		"Every configuration registers all of them; `"+ToolAddBackend+"` and `"+ToolRemoveBackend+"` refuse without Kubernetes access.")
+		"Every configuration registers all of them; `"+ToolAddServingBackend+"` and `"+ToolRemoveServingBackend+"` refuse without Kubernetes access.")
 	require.NoError(t, err)
 	tooldesctest.AssertDocFile(t, "../../docs/tools.md", page)
 }
@@ -53,7 +53,7 @@ func TestReadOnlyToolsAreNotDestructive(t *testing.T) {
 }
 
 func TestToolEffectsIncludeInventoryWrites(t *testing.T) {
-	inventory := map[string]bool{ToolListModels: true, ToolGetModel: true, ToolListLoadedModels: true, ToolCheckFit: true, ToolListNodes: true}
+	inventory := map[string]bool{ToolListDownloadedModels: true, ToolGetDownloadedModel: true, ToolCheckModelFit: true, ToolListServingNodes: true}
 	local := map[string]bool{ToolGetInfo: true}
 	for _, registered := range docsServer().ListTools() {
 		tool := registered.Tool

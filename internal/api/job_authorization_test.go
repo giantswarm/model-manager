@@ -54,7 +54,7 @@ func TestRESTAndMCPJobAuthorization(t *testing.T) {
 						arguments["dryRun"] = dryRun[0]
 					}
 					switch operation {
-					case ToolPullModel:
+					case ToolDownloadModel:
 						arguments["model"] = "shared-model"
 					case ToolGetJob, ToolCancelJob:
 						arguments["id"] = identifier
@@ -64,7 +64,7 @@ func TestRESTAndMCPJobAuthorization(t *testing.T) {
 					payload = string(encoded)
 				} else {
 					switch operation {
-					case ToolPullModel:
+					case ToolDownloadModel:
 						method, path, payload = http.MethodPost, Prefix+"/models/pull", `{"model":"shared-model"}`
 					case ToolListJobs:
 						method, path = http.MethodGet, Prefix+"/jobs"
@@ -102,10 +102,10 @@ func TestRESTAndMCPJobAuthorization(t *testing.T) {
 				require.NoError(t, json.Unmarshal([]byte(text), &decoded))
 				return decoded, false
 			}
-			alice, failed := invoke("alice", ToolPullModel, "")
+			alice, failed := invoke("alice", ToolDownloadModel, "")
 			require.False(t, failed, alice)
 			aliceID := alice["job"].(map[string]any)["id"].(string)
-			bob, failed := invoke("bob", ToolPullModel, "")
+			bob, failed := invoke("bob", ToolDownloadModel, "")
 			require.False(t, failed, bob)
 			bobID := bob["job"].(map[string]any)["id"].(string)
 			require.NotEqual(t, aliceID, bobID)

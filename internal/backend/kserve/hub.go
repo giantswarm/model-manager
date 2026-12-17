@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+
 	"github.com/giantswarm/model-manager/internal/backend"
 )
 
@@ -37,7 +39,7 @@ func (e *hubError) Error() string {
 
 func newHubClient(base string, hc *http.Client, token func(ctx context.Context) string) *hubClient {
 	if hc == nil {
-		hc = &http.Client{Timeout: 30 * time.Second}
+		hc = &http.Client{Timeout: 30 * time.Second, Transport: otelhttp.NewTransport(nil)}
 	}
 	if token == nil {
 		token = func(context.Context) string { return "" }

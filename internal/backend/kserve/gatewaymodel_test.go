@@ -2,6 +2,7 @@ package kserve
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -12,6 +13,8 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/giantswarm/model-manager/internal/backend"
 )
@@ -53,11 +56,31 @@ func (f *fixture) gatewayModel(ctx context.Context, name string) *unstructured.U
 	return obj
 }
 
+func (f *fixture) acceptGatewayModels(ctx context.Context, preset string) {
+	f.t.Helper()
+	for _, name := range []string{preset, workloadModelName(preset)} {
+		object := f.gatewayModel(ctx, name)
+		require.NotNil(f.t, object)
+		conditions := []any{
+			map[string]any{"type": "Accepted", "status": "True", "observedGeneration": object.GetGeneration()},
+			map[string]any{"type": "ResolvedRefs", "status": "True", "observedGeneration": object.GetGeneration()},
+		}
+		parents, _, err := unstructured.NestedSlice(object.Object, "spec", "parentRefs")
+		require.NoError(f.t, err)
+		for i, parent := range parents {
+			parents[i] = map[string]any{"parentRef": parent, "conditions": conditions}
+		}
+		require.NoError(f.t, unstructured.SetNestedSlice(object.Object, parents, "status", "parents"))
+		_, err = f.dyn.Resource(agentgatewayModelGVR).Namespace(testPlatformNS).UpdateStatus(ctx, object, metav1.UpdateOptions{})
+		require.NoError(f.t, err)
+	}
+}
+
 // A Ready model created from a preset is put on the LLM endpoint under the
 // preset's name: an Internal concrete model — a Custom provider on the
 // workload Service's /v1 with the formats its server registered, matched on
 // the Hugging Face id vLLM serves — and the public virtual model targeting
-// it, which rewrites the request's model; list_loaded_models names the public
+// it, which rewrites the request's model; list_served_models names the public
 // name and the endpoint.
 func TestReadyModelIsPutOnTheLLMEndpoint(t *testing.T) {
 	f := newFixture(t)
@@ -67,6 +90,17 @@ func TestReadyModelIsPutOnTheLLMEndpoint(t *testing.T) {
 	f.readyLLMISVC(ctx, "tiny", time.Now())
 
 	lm := loadedOne(t, f.b)
+	assert.Empty(t, lm.PublicName)
+	assert.Nil(t, f.gatewayModel(ctx, "tiny"), "listing does not publish routes")
+	require.NoError(t, f.b.ReconcileGatewayModels(ctx))
+	lm = loadedOne(t, f.b)
+	assert.Empty(t, lm.PublicName, "created routes still need gateway acceptance")
+	assert.Contains(t, lm.PublicNameReason, "waiting for the gateway")
+	require.ErrorIs(t, f.b.CheckWiringEndpoint(ctx, "tiny"), backend.ErrUnavailable)
+	f.acceptGatewayModels(ctx, "tiny")
+	require.NoError(t, f.b.WaitReady(ctx, "tiny"))
+	require.NoError(t, f.b.CheckWiringEndpoint(ctx, "tiny"))
+	lm = loadedOne(t, f.b)
 	assert.Equal(t, "tiny", lm.PublicName)
 	assert.Equal(t, testLLMEndpoint, lm.Endpoint, "the endpoint a client reaches the public name at")
 	assert.Empty(t, lm.PublicNameReason)
@@ -114,12 +148,43 @@ func TestUnloadTakesTheModelOffTheLLMEndpoint(t *testing.T) {
 	f.withLLMEndpoint(ctx)
 	f.serve("tiny", vllmServer(t, devVersion, generateDoc))
 	f.readyLLMISVC(ctx, "tiny", time.Now())
-	loadedOne(t, f.b)
+	require.NoError(t, f.b.ReconcileServing(ctx))
 	require.NotNil(t, f.gatewayModel(ctx, "tiny"))
 
 	require.NoError(t, f.b.Unload(ctx, "tiny"))
 	assert.Nil(t, f.gatewayModel(ctx, "tiny"), "gone with the serving object")
 	assert.Nil(t, f.gatewayModel(ctx, "tiny-workload"), "the concrete model too")
+}
+
+func TestGatewayReconcilerRetriesRouteFailures(t *testing.T) {
+	fixture := newFixture(t)
+	ctx := t.Context()
+	fixture.withLLMEndpoint(ctx)
+	fixture.serve("tiny", vllmServer(t, devVersion, generateDoc))
+	fixture.readyLLMISVC(ctx, "tiny", time.Now())
+
+	blockedVerb := "create"
+	fixture.dyn.PrependReactor("*", agentgatewayModelGVR.Resource, func(action k8stesting.Action) (bool, runtime.Object, error) {
+		if action.GetVerb() == blockedVerb {
+			return true, nil, apierrors.NewForbidden(agentgatewayModelGVR.GroupResource(), "tiny", errors.New("fixture refusal"))
+		}
+		return false, nil, nil
+	})
+	require.Error(t, fixture.b.ReconcileGatewayModels(ctx))
+	require.Nil(t, fixture.gatewayModel(ctx, "tiny"))
+	blockedVerb = ""
+	require.NoError(t, fixture.b.ReconcileGatewayModels(ctx))
+	fixture.acceptGatewayModels(ctx, "tiny")
+	require.NoError(t, fixture.b.CheckWiringEndpoint(ctx, "tiny"))
+
+	blockedVerb = "delete"
+	require.NoError(t, fixture.b.Unload(ctx, "tiny"))
+	require.NotNil(t, fixture.gatewayModel(ctx, "tiny"))
+	require.Error(t, fixture.b.ReconcileGatewayModels(ctx))
+	blockedVerb = ""
+	require.NoError(t, fixture.b.ReconcileGatewayModels(ctx))
+	require.Nil(t, fixture.gatewayModel(ctx, "tiny"))
+	require.Nil(t, fixture.gatewayModel(ctx, "tiny-workload"))
 }
 
 // A model whose server reports no interfaces gets no object, and the list
@@ -156,6 +221,7 @@ func TestUnansweredModelStaysOffTheLLMEndpoint(t *testing.T) {
 	f.serve("tiny", server)
 	f.readyLLMISVC(ctx, "tiny", time.Now())
 
+	require.NoError(t, f.b.ReconcileServing(ctx))
 	lm := loadedOne(t, f.b)
 	assert.Empty(t, lm.PublicName)
 	assert.Equal(t, "not on the LLM endpoint until the model is Ready", lm.PublicNameReason)
@@ -163,6 +229,8 @@ func TestUnansweredModelStaysOffTheLLMEndpoint(t *testing.T) {
 
 	server.silent = false
 	expireServerReads(f)
+	require.NoError(t, f.b.ReconcileServing(ctx))
+	f.acceptGatewayModels(ctx, "tiny")
 	lm = loadedOne(t, f.b)
 	assert.Equal(t, "tiny", lm.PublicName)
 	assert.NotNil(t, f.gatewayModel(ctx, "tiny"))
@@ -174,6 +242,7 @@ func TestUnansweredModelStaysOffTheLLMEndpoint(t *testing.T) {
 	failing.answerBody = `{"error":{"message":"vocab file missing"}}`
 	g.serve("tiny", failing)
 	g.readyLLMISVC(ctx, "tiny", time.Now())
+	require.NoError(t, g.b.ReconcileServing(ctx))
 	lm = loadedOne(t, g.b)
 	assert.Equal(t, backend.PhaseFailed, lm.Phase)
 	assert.Empty(t, lm.PublicName)
@@ -189,8 +258,9 @@ func TestGatewayModelsFollowTheServingObjects(t *testing.T) {
 	f.withLLMEndpoint(ctx)
 	f.serve("tiny", vllmServer(t, devVersion, generateDoc))
 	f.readyLLMISVC(ctx, "tiny", time.Now().Add(-time.Hour))
-	loadedOne(t, f.b)
+	require.NoError(t, f.b.ReconcileServing(ctx))
 	require.NotNil(t, f.gatewayModel(ctx, "tiny"))
+	f.acceptGatewayModels(ctx, "tiny")
 
 	llmisvcs := f.dyn.Resource(llmisvcGVR).Namespace(testServingNS)
 	obj, err := llmisvcs.Get(ctx, "tiny", metav1.GetOptions{})
@@ -203,18 +273,17 @@ func TestGatewayModelsFollowTheServingObjects(t *testing.T) {
 	assert.Equal(t, "tiny", lm.PublicName)
 
 	f.setReady(ctx, "tiny", time.Now())
-	loadedOne(t, f.b)
+	require.NoError(t, f.b.ReconcileServing(ctx))
 	require.NoError(t, f.dyn.Resource(agentgatewayModelGVR).Namespace(testPlatformNS).Delete(ctx, "tiny-workload", metav1.DeleteOptions{}))
-	f.b.gwMu.Lock()
-	f.b.gwSyncedAt = time.Now().Add(-gatewayResync)
-	f.b.gwMu.Unlock()
-	loadedOne(t, f.b)
+	require.NoError(t, f.b.ReconcileServing(ctx))
 	assert.NotNil(t, f.gatewayModel(ctx, "tiny-workload"), "an object deleted by hand is back after the resync")
 
 	require.NoError(t, llmisvcs.Delete(ctx, "tiny", metav1.DeleteOptions{}))
 	loaded, err := f.b.ListLoaded(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, loaded)
+	assert.NotNil(t, f.gatewayModel(ctx, "tiny"), "listing does not delete routes")
+	require.NoError(t, f.b.ReconcileServing(ctx))
 	assert.Nil(t, f.gatewayModel(ctx, "tiny"), "the objects of a serving object deleted elsewhere go")
 	assert.Nil(t, f.gatewayModel(ctx, "tiny-workload"))
 }

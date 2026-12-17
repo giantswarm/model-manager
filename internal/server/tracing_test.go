@@ -17,10 +17,33 @@ import (
 
 	"github.com/giantswarm/model-manager/internal/api"
 	"github.com/giantswarm/model-manager/internal/backend"
+	"github.com/giantswarm/model-manager/internal/backend/ollama"
 	"github.com/giantswarm/model-manager/internal/buildinfo"
 	"github.com/giantswarm/model-manager/internal/jobs"
 	"github.com/giantswarm/model-manager/internal/service"
 )
+
+func TestOllamaInventoryPropagatesTraceContext(t *testing.T) {
+	recorder := recordSpans(t)
+	headers := make(chan string, 1)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		headers <- r.Header.Get("Traceparent")
+		_, _ = io.WriteString(w, `{"models":[]}`)
+	}))
+	t.Cleanup(upstream.Close)
+	driver, err := ollama.New(backend.OllamaOptions{Endpoint: upstream.URL})
+	require.NoError(t, err)
+
+	ctx, parent := otel.Tracer("test").Start(t.Context(), "inventory")
+	_, err = driver.ListModels(ctx)
+	parent.End()
+	require.NoError(t, err)
+
+	clientSpan := spanNamed(t, recorder.Ended(), "GET")
+	require.Equal(t, trace.SpanKindClient, clientSpan.SpanKind())
+	require.Equal(t, parent.SpanContext().SpanID(), clientSpan.Parent().SpanID())
+	require.Contains(t, <-headers, clientSpan.SpanContext().SpanID().String())
+}
 
 const (
 	callerTraceID = "4bf92f3577b34da6a3ce929d0e0e4736"

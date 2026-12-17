@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
 
 // Client is a minimal Ollama HTTP API client covering the management surface
@@ -34,7 +36,7 @@ func (e *APIError) Error() string {
 // NewClient returns a client for the given base URL (e.g. http://127.0.0.1:11434).
 func NewClient(endpoint string, hc *http.Client) *Client {
 	if hc == nil {
-		hc = &http.Client{Timeout: 30 * time.Second}
+		hc = &http.Client{Timeout: 30 * time.Second, Transport: otelhttp.NewTransport(nil)}
 	}
 	return &Client{base: strings.TrimRight(endpoint, "/"), http: hc}
 }

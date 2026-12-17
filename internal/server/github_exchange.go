@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+
 	"github.com/giantswarm/mcp-oauth/handler"
 	"github.com/giantswarm/mcp-oauth/oauthconfig"
 	"github.com/giantswarm/mcp-oauth/providers/oidc"
@@ -84,7 +86,7 @@ func NewGitHubExchange(configuration GitHubExchangeConfig, log *slog.Logger) (gi
 	if roots != nil {
 		transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}
 	}
-	client := &http.Client{Transport: transport, Timeout: 15 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
+	client := &http.Client{Transport: otelhttp.NewTransport(transport), Timeout: 15 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
 	return newGitHubExchange(configuration, client, log), nil
 }
 
@@ -124,17 +126,23 @@ func newGitHubExchange(configuration GitHubExchangeConfig, client *http.Client, 
 			if !ok {
 				return nil, fmt.Errorf("%w: GitHub authorization service is unavailable", backend.ErrUnavailable)
 			}
-			log.WarnContext(ctx, "GitHub token exchange refused", "audience", configuration.Audience, "status", refusal.StatusCode, "error", refusal.Code, "errorDescription", refusal.Description)
+			code := refusal.Code
+			switch code {
+			case "invalid_request", "invalid_client", "invalid_grant", "unauthorized_client", "unsupported_grant_type", "invalid_scope", "invalid_target":
+			default:
+				code = "unknown"
+			}
+			log.WarnContext(ctx, "GitHub token exchange refused", "audience", configuration.Audience, "status", refusal.StatusCode, "error", code)
 			// The broker answers invalid_target for a person without the
 			// grant, with a description that does not tell it apart from an
 			// audience the client may not request.
-			if refusal.StatusCode == http.StatusBadRequest && refusal.Code == "invalid_target" {
+			if refusal.StatusCode == http.StatusBadRequest && code == "invalid_target" {
 				return nil, grantRequired("this call opens a pull request as you with your grant of the GitHub App muster keeps as %s, which you have not given: grant it (core_auth_login app=%s), then call again")
 			}
 			if refusal.StatusCode >= http.StatusInternalServerError {
 				return nil, fmt.Errorf("%w: GitHub authorization service is unavailable", backend.ErrUnavailable)
 			}
-			return nil, fmt.Errorf("GitHub authorization service refused model-manager's token exchange (%s): check the token exchange client and audience", refusal.Code)
+			return nil, fmt.Errorf("GitHub authorization service refused model-manager's token exchange (%s): check the token exchange client and audience", code)
 		}
 		if !strings.EqualFold(result.TokenType, "Bearer") || result.IssuedTokenType != oidc.TokenTypeAccessToken || result.ExpiresIn <= 0 || result.RefreshToken != "" {
 			return nil, errors.New("GitHub authorization service returned an invalid access token response")

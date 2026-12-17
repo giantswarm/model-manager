@@ -201,7 +201,7 @@ func TestIsCachedFromIndexWhenNoScanCanAnswer(t *testing.T) {
 	assert.Equal(t, 0, f.scanCount(), "no scan pod")
 }
 
-// load_model on a fresh slice with the pool at zero: the serving object is
+// serve_model on a fresh slice with the pool at zero: the serving object is
 // composed and created within the caller's deadline, no scan pod runs inside
 // the call, and the loaded models list shows the object right after
 // (giantswarm/model-manager#104).
@@ -215,7 +215,7 @@ func TestLoadAnswersWithinDeadlineAtScaleFromZero(t *testing.T) {
 	start := time.Now()
 	require.NoError(t, f.b.Load(ctx, backend.LoadRequest{Preset: "tiny"}))
 	assert.Less(t, time.Since(start), 3*time.Second, "answered within the deadline")
-	assert.Equal(t, 0, f.scanCount(), "no scan pod inside load_model")
+	assert.Equal(t, 0, f.scanCount(), "no scan pod inside serve_model")
 	obj, err := f.b.getServing(bg, f.b.cfg.settings(bg).Namespace, "tiny")
 	require.NoError(t, err)
 	require.NotNil(t, obj, "the serving object exists")
@@ -292,7 +292,7 @@ func TestScanRunsAsOwnedJob(t *testing.T) {
 	assert.True(t, apierrors.IsNotFound(err), "the Job is deleted once read")
 }
 
-// unload_model with a cache scan that would outlast the caller's deadline (a
+// stop_serving_model with a cache scan that would outlast the caller's deadline (a
 // scan pod that cannot schedule): the serving object is deleted and the call
 // answers within the deadline, no scan runs inside it, and the inventory is
 // rescanned in the background — the answer says so

@@ -110,7 +110,7 @@ func TestSettingsWhoseDocumentNamesNoPoolYetStandBriefly(t *testing.T) {
 // children land seconds after its discovery document, and settings resolved
 // in between say nothing would reconcile a load. Resolved without the control
 // plane, the settings stand for ControlPlaneAbsentTTL — not DiscoveryTTL — so
-// get_backend and check_fit see it soon after it lands; settings with the
+// get_serving_backend and check_model_fit see it soon after it lands; settings with the
 // control plane stand for the full TTL.
 func TestSettingsWithoutTheControlPlaneStandBriefly(t *testing.T) {
 	ctx := context.Background()

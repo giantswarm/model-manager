@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -23,13 +24,14 @@ import (
 // A 401 or 403 the target answers carries the precondition the call missed
 // (explainAuth), on every client these clients hand out.
 func NewForTarget(apiServer string, caBundle []byte) (*Factory, error) {
-	if apiServer == "" {
-		return nil, fmt.Errorf("target apiserver is empty")
+	endpoint, err := url.Parse(apiServer)
+	if err != nil || endpoint.Scheme != "https" || endpoint.Hostname() == "" || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" {
+		return nil, fmt.Errorf("target apiserver must be an HTTPS URL without credentials, query or fragment")
 	}
 	if len(caBundle) == 0 {
 		return nil, fmt.Errorf("target CA bundle is empty")
 	}
-	wrap := explainAuth(apiServer)
+	wrap := explainAuth(endpoint)
 	cfg := &rest.Config{Host: apiServer, TLSClientConfig: rest.TLSClientConfig{CAData: caBundle}, UserAgent: rest.DefaultKubernetesUserAgent(), WrapTransport: wrap}
 	c, err := fromRESTConfig(cfg)
 	if err != nil {
@@ -43,21 +45,24 @@ func NewForTarget(apiServer string, caBundle []byte) (*Factory, error) {
 // installation's Dex, a caller token that ran out, the caller's RBAC there, a
 // call made without a caller — instead of a bare "Unauthorized". The code and
 // reason stay, so apierrors.IsUnauthorized / IsForbidden still hold.
-func explainAuth(apiServer string) transport.WrapperFunc {
+func explainAuth(endpoint *url.URL) transport.WrapperFunc {
 	return func(rt http.RoundTripper) http.RoundTripper {
-		return authExplainer{next: rt, apiServer: apiServer}
+		return authExplainer{next: rt, endpoint: endpoint}
 	}
 }
 
 type authExplainer struct {
-	next      http.RoundTripper
-	apiServer string
+	next     http.RoundTripper
+	endpoint *url.URL
 }
 
 // maxStatusBody bounds what is read of a refusal's body.
 const maxStatusBody = 64 << 10
 
 func (a authExplainer) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Scheme != a.endpoint.Scheme || !strings.EqualFold(req.URL.Host, a.endpoint.Host) {
+		return nil, fmt.Errorf("target apiserver request left its configured HTTPS origin")
+	}
 	resp, err := a.next.RoundTrip(req)
 	if err != nil || (resp.StatusCode != http.StatusUnauthorized && resp.StatusCode != http.StatusForbidden) {
 		return resp, err
@@ -80,7 +85,7 @@ func (a authExplainer) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	status.TypeMeta = metav1.TypeMeta{Kind: "Status", APIVersion: "v1"}
 	token, _ := strings.CutPrefix(req.Header.Get("Authorization"), "Bearer ")
-	status.Message = authFailure(a.apiServer, resp.StatusCode, status.Message, token, time.Now())
+	status.Message = authFailure(a.endpoint.String(), resp.StatusCode, status.Message, token, time.Now())
 	out, err := json.Marshal(status)
 	if err != nil {
 		return nil, err

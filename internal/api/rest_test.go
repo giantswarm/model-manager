@@ -623,6 +623,18 @@ func TestDeleteTheBackendFailsKeepsTheModelConfig(t *testing.T) {
 	assert.Zero(t, f.wirer.count(), "the delete unwired once the weights were gone")
 }
 
+func TestDeleteWithUnwireFalseKeepsTheModelConfig(t *testing.T) {
+	f := newFixture(t, true)
+	status, body := f.do(t, http.MethodPost, Prefix+"/models/wire", map[string]any{"model": "qwen3:0.6b"})
+	require.Equal(t, http.StatusOK, status, body)
+
+	status, body = f.do(t, http.MethodDelete, Prefix+"/models/qwen3:0.6b?unwire=false", nil)
+	require.Equal(t, http.StatusOK, status, body)
+	require.Equal(t, true, body["deleted"])
+	require.Equal(t, false, body["unwired"])
+	require.Equal(t, 1, f.wirer.count())
+}
+
 // A delete repeated after the weights went, its ModelConfig left, removes
 // the ModelConfig: the delete is idempotent. With nothing left, it is a 404.
 func TestDeleteRepeatedAfterTheWeightsWentUnwires(t *testing.T) {

@@ -46,7 +46,7 @@ func (s *Service) PlanWire(ctx context.Context, name, ref string, opts backend.W
 	if err != nil {
 		return nil, err
 	}
-	model, ep, existing, err := s.endpointFor(ctx, b, m.Name, opts)
+	model, ep, existing, err := s.endpointFor(ctx, b, wireReference(m, ref), opts)
 	if err != nil {
 		return nil, err
 	}

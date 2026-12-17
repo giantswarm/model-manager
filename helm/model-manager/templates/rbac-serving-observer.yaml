@@ -1,0 +1,30 @@
+{{- $oauth := include "helm-mcp-lib.oauth.values" . | fromJson }}
+{{- if and .Values.rbac.create $oauth.enabled (include "model-manager.hasBackend" (dict "root" . "name" "kserve")) }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "helm-mcp-lib.fullname" . }}-serving-observer
+  namespace: {{ include "model-manager.kserveNamespace" . }}
+  labels:
+    {{- include "helm-mcp-lib.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["serving.kserve.io"]
+    resources: ["llminferenceservices"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "helm-mcp-lib.fullname" . }}-serving-observer
+  namespace: {{ include "model-manager.kserveNamespace" . }}
+  labels:
+    {{- include "helm-mcp-lib.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "helm-mcp-lib.fullname" . }}-serving-observer
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "helm-mcp-lib.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}

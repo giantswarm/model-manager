@@ -19,9 +19,9 @@ import (
 // restNames are the REST spellings of tool arguments that differ: a path
 // segment or query parameter named for the URL.
 var restNames = map[string]map[string]string{
-	ToolGetModel:     {"name": "model"},
-	ToolDeleteModel:  {"name": "model"},
-	ToolSearchModels: {"q": "query"},
+	"get_model":     {"name": "model"},
+	"delete_model":  {"name": "model"},
+	"search_models": {"q": "query"},
 }
 
 // jsonSchema is the part of a JSON Schema both transports' documents are
@@ -88,6 +88,9 @@ type member struct {
 
 func memberOf(s jsonSchema, required bool) member {
 	m := member{Description: s.Description, Enum: s.Enum, Required: required}
+	if s.Ref != "" {
+		m.Type = "object" // REST refers to a nested object's schema; MCP inlines it
+	}
 	switch typ := s.Type.(type) {
 	case string:
 		m.Type = typ
@@ -130,8 +133,10 @@ func TestOperationsAreTheSameOnBothTransports(t *testing.T) {
 		}
 	}
 	tools := NewMCPServer(svc, build).ListTools()
+	for _, name := range deprecatedTools {
+		delete(tools, name)
+	}
 	require.ElementsMatch(t, slices.Collect(maps.Keys(tools)), slices.Collect(maps.Keys(operations)), "every operation on both transports")
-	require.ElementsMatch(t, ToolNames(), slices.Collect(maps.Keys(tools)))
 
 	for name, op := range operations {
 		t.Run(name, func(t *testing.T) {

@@ -100,7 +100,7 @@ func TestFitCheckJudgesVLLMsShareOnAUnifiedMemoryNode(t *testing.T) {
 	assert.Zero(t, res.FitGPUMemoryUtilization, "no utilization holds 110 GiB within 105.7 GiB")
 }
 
-// load_model refuses what check_fit refuses and creates nothing; what it
+// serve_model refuses what check_model_fit refuses and creates nothing; what it
 // sizes down it composes at the sized utilization.
 func TestLoadOnAUnifiedMemoryNode(t *testing.T) {
 	f := newFixture(t, gb10Node("gb10"), utilizationPreset("crowded", 80, 30, "0.90"), utilizationPreset("gpt-oss-20b", 12.8, 9, "0.90"))
@@ -138,7 +138,7 @@ func residentPreset(name string, weightsGiB, residentGiB, overheadGiB float64, u
 
 // A claim the node leaves but that cannot hold the weights and overhead it
 // serves is refused, naming the utilization that holds them — never sized
-// up behind the preset's back, and load_model refuses it too. Weights held on
+// up behind the preset's back, and serve_model refuses it too. Weights held on
 // disk do not count against the claim.
 func TestFitCheckRefusesAUnifiedClaimShortOfItsNeed(t *testing.T) {
 	f := newFixture(t,

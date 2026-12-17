@@ -409,11 +409,11 @@ func TestLLMInferenceServiceIsRoutedOnTheDiscoveryGatewayBeforeKServePublishes(t
 	assert.False(t, ep.PlaceholderAPIKey)
 }
 
-// load_model fails fast, with nothing created, where no llm-d control plane
+// serve_model fails fast, with nothing created, where no llm-d control plane
 // would reconcile the object (giantswarm/model-manager#129): the
 // LLMInferenceService API not served, or served by the CRDs alone with the
 // controller — and the well-known LLMInferenceServiceConfig it composes from
-// — absent; and where the driver cannot tell. get_backend carries the same
+// — absent; and where the driver cannot tell. get_serving_backend carries the same
 // reason before anyone tries.
 func TestLoadFailsFastWithoutTheLLMDControlPlane(t *testing.T) {
 	ctx := context.Background()
@@ -492,7 +492,7 @@ func TestLoadFailsFastWithoutTheLLMDControlPlane(t *testing.T) {
 
 // A load judged on settings cached before the slice's runtime configs landed
 // (giantswarm/model-manager#148): the pool's slice publishes its discovery
-// document first and the well-known config seconds later, and a load_model
+// document first and the well-known config seconds later, and a serve_model
 // with every chart of the slice Ready was refused on settings resolved in
 // between — with a hint to turn on components that were on. A load about to
 // be refused resolves the settings once more first, and everyone gets the

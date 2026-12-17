@@ -22,7 +22,7 @@ import (
 // platform's redirect policy mounts the claim a model pod names
 // (settings.CacheNodeClaims), every node outside the claim's reach gets a
 // cache claim of its own, <claim>-<node>, of the claim's class, access modes
-// and size: pull_model with a node creates it and its download Job fills it,
+// and size: download_model with a node creates it and its download Job fills it,
 // a split's leader and worker pods name the claim of their node
 // (CacheClaimAnnotation, WorkerCacheClaimAnnotation), and the claim of each
 // node is scanned on its own. The redirect policy reads the annotations;

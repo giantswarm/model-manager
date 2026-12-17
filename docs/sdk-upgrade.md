@@ -85,6 +85,16 @@ Full compliance requires resource-specific access tokens and separate backend
 credentials (giantswarm/giantswarm#39102). A chart migration does not provide
 that token flow or organization isolation (giantswarm/giantswarm#39787).
 
+A remote KServe API server must use HTTPS. The configured CA authenticates
+that origin. The Kubernetes client rejects redirects to other origins.
+
+Before exposing `add_serving_backend` through Muster, verify that both
+registration names have the hard `Ask` floor on the deployed model-manager
+server. The floor is present on the main line (giantswarm/muster#2160) and
+the v5 line (giantswarm/muster#2181). Agent Platform can also supply both
+names through its managed policy (giantswarm/agent-platform#1719). A release
+candidate does not satisfy a stable-only chart version constraint.
+
 ### Resource and task ownership
 
 | State | Key and authority | Upgrade action |
@@ -113,7 +123,7 @@ owned task, but does not reuse a worker holding an older credential.
 
 Cancelling a KServe task stops its observer and follow-up wiring; it does not
 delete a shared download or serving object. Stop a download with
-`stop_download` (below), or use `unload_model` to stop serving. These operations use the acting caller's
+`stop_model_download` (below), or use `stop_serving_model` to stop serving. These operations use the acting caller's
 authority. The Kubernetes Job controller owns execution of submitted downloads.
 Downloads on different node caches have distinct Job identities; a matching
 existing Job can be joined after the caller's Kubernetes access is checked.
@@ -122,18 +132,18 @@ existing Job can be joined after the caller's Kubernetes access is checked.
 
 A task is bound to the caller's authorization context, as the MCP tasks
 specification requires, so cancelling it never ends another caller's task. The
-download Job is shared work. `stop_download` (`POST
+download Job is shared work. `stop_model_download` (`POST
 /api/v1/models/stop-download`) deletes it with the caller's own Kubernetes
 credentials:
 
 - The caller needs `delete` on `batch/jobs` in the serving namespace. The
   cluster refuses everyone else with 403.
 - The delete carries the Job's UID as a precondition, so a Job recreated under
-  the same name is never stopped by mistake. `uid` narrows it to the object a
-  task reported.
+  the same name is never stopped by mistake. Pass the Job's `object.uid` as
+  `downloadJobUid` to `stop_model_download` or as `uid` to REST or `stop_download`.
 - `dryRun` asks the cluster to admit the delete without performing it.
 - Every task observing the Job fails with `download stopped`. Partial files
-  stay in the cache for the next `pull_model`.
+  stay in the cache for the next `download_model`.
 - Without downstream OAuth the delete would run with the ServiceAccount's
   permissions, so the call answers `unsupported` and the Job is deleted through
   the Kubernetes API instead.
@@ -158,7 +168,7 @@ KServe's `LocalModelCache` was evaluated as the download object
 
 Revisit it once a KServe release ships `pvcRef`, the KServe app ships the
 local model components, and the platform offers a ReadWriteMany cache class.
-`stop_download` would then delete the namespaced cache as the caller.
+`stop_model_download` would then delete the namespaced cache as the caller.
 
 Task state is in memory, so restart requires a new private handle. A fresh pull
 can join an existing matching download through the caller's Kubernetes access.

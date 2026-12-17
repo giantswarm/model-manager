@@ -186,6 +186,20 @@ func (sv served) agentEndpoint() backend.AgentEndpoint {
 // node their workload runs on.
 func (b *Backend) listServed(ctx context.Context) ([]served, error) {
 	s := b.cfg.settings(ctx)
+	list, err := b.readServed(ctx, s)
+	if err != nil {
+		return nil, err
+	}
+	b.serverAPIs(ctx, list, false, false)
+	for i := range list {
+		list[i].applyAnswer()
+	}
+	b.observeGatewayModels(ctx, s, list)
+	b.rememberServed(list)
+	return list, nil
+}
+
+func (b *Backend) readServed(ctx context.Context, s settings) ([]served, error) {
 	client, err := b.dynamic(ctx)
 	if err != nil {
 		return nil, err
@@ -216,18 +230,53 @@ func (b *Backend) listServed(ctx context.Context) ([]served, error) {
 		out = append(out, sv)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	b.serverAPIs(ctx, out)
-	for i := range out {
-		out[i].applyAnswer()
-	}
-	// After the answers: a model that has not answered its first request is
-	// not Ready, so it stays off the LLM endpoint.
-	b.syncGatewayModels(ctx, s, out)
-	b.rememberServed(out)
-	// While they exist, remember which repository each one fills its cache
-	// directory from (index.go).
-	b.recordServed(ctx, out)
 	return out, nil
+}
+
+// ReconcileServing publishes ready models and records their cache entries.
+func (b *Backend) ReconcileServing(ctx context.Context) error {
+	b.servingMu.Lock()
+	defer b.servingMu.Unlock()
+	s := b.cfg.settings(ctx)
+	list, err := b.readServed(ctx, s)
+	if err != nil {
+		return err
+	}
+	b.serverAPIs(ctx, list, true, true)
+	for i := range list {
+		list[i].applyAnswer()
+	}
+	err = b.syncGatewayModels(ctx, s, list)
+	b.observeGatewayModels(ctx, s, list)
+	b.rememberServed(list)
+	b.recordServed(ctx, list)
+	return err
+}
+
+// ReconcileGatewayModels publishes local routes using the ServiceAccount's
+// serving-object read and gateway-model write permissions.
+func (b *Backend) ReconcileGatewayModels(ctx context.Context) error {
+	b.servingMu.Lock()
+	defer b.servingMu.Unlock()
+	endpoint, err := b.cfg.readLLMEndpoint(ctx)
+	if err != nil || endpoint == nil {
+		return err
+	}
+	namespace := b.cfg.last().Namespace
+	objects, err := b.dyn.Resource(llmisvcGVR).Namespace(namespace).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return fmt.Errorf("list serving objects in %s: %w", namespace, err)
+	}
+	s := settings{Namespace: namespace, LLMEndpoint: endpoint}
+	list := make([]served, 0, len(objects.Items))
+	for i := range objects.Items {
+		model := parseServed(&objects.Items[i], presetIndex{}, s)
+		if model.publicModelName() != "" {
+			list = append(list, model)
+		}
+	}
+	b.serverAPIs(ctx, list, true, true)
+	return b.syncGatewayModels(ctx, s, list)
 }
 
 // servingNodes are the nodes an existing serving object runs on: a split's

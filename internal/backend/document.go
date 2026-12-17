@@ -19,7 +19,7 @@ import (
 // model-manager's namespace carrying DocumentLabel=true, whose DocumentKey
 // holds a ModelBackend document. model-manager watches the label and
 // enforces the schema below when it reads a document — one that fails it is
-// reported (list_backends `invalid`) and not loaded. This is the contract
+// reported (list_serving_backends `invalid`) and not loaded. This is the contract
 // cluster-manager and the portal's Add model backend page write against;
 // docs/backends.md spells it out.
 const (
@@ -84,11 +84,11 @@ func (e *NoBackendError) Error() string {
 	}
 	fmt.Fprintf(&b, ": 0 valid backend documents in namespace %s (ConfigMaps labelled %s)", e.Namespace, DocumentSelector)
 	if e.Invalid > 0 {
-		fmt.Fprintf(&b, ", %d invalid (list_backends names the problem)", e.Invalid)
+		fmt.Fprintf(&b, ", %d invalid (list_serving_backends names the problem)", e.Invalid)
 	}
-	b.WriteString("; register one with add_backend kind=kserve servingNamespace=<namespace> " +
+	b.WriteString("; register one with add_serving_backend kind=kserve kserve.servingNamespace=<namespace> " +
 		"(cluster-manager registers " + DocumentName(kserveClusterName) + " with the first GPU node pool it creates on a cluster, one per serving cluster) " +
-		"or add_backend kind=ollama|lmstudio|lemonade endpoint=<url>, or configure --backends")
+		"or add_serving_backend kind=ollama|lmstudio|lemonade host.endpoint=<url>, or configure --backends")
 	return b.String()
 }
 
@@ -177,7 +177,7 @@ type KServeSpec struct {
 // the link's interfaces, the RDMA device resources, and the NCCL environment
 // that points the collective library at the link's devices.
 type FastLink struct {
-	// Name identifies the group in answers (list_nodes, check_fit).
+	// Name identifies the group in answers (list_serving_nodes, check_model_fit).
 	Name string `json:"name"`
 	// Nodes are the group's nodes by name; two or more.
 	Nodes []string `json:"nodes"`
@@ -626,8 +626,9 @@ func (s *DocumentSpec) validateKServe() error {
 	if t.APIServer == "" {
 		return fmt.Errorf("spec.kserve.target.apiServer: required for cluster %q (only %s needs none)", t.Cluster, TargetLocal)
 	}
-	if err := checkURL(t.APIServer); err != nil {
-		return fmt.Errorf("spec.kserve.target.apiServer: %w", err)
+	u, err := url.Parse(t.APIServer)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return errors.New("spec.kserve.target.apiServer: must be an HTTPS URL without credentials, query or fragment")
 	}
 	if t.CABundle == "" {
 		return fmt.Errorf("spec.kserve.target.caBundle: required for cluster %q", t.Cluster)
@@ -648,7 +649,7 @@ func (d *Document) Render() ([]byte, error) {
 	return yaml.Marshal(d)
 }
 
-// ConfigMap renders the document as the ConfigMap add_backend writes.
+// ConfigMap renders the document as the ConfigMap add_serving_backend writes.
 func (d *Document) ConfigMap(namespace string) (*corev1.ConfigMap, error) {
 	raw, err := d.Render()
 	if err != nil {

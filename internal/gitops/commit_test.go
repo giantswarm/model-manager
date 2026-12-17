@@ -868,7 +868,7 @@ func servingRequest(target dynamic.Interface) Request {
 		Namespace: "model-serving", Write: []*unstructured.Unstructured{isvc},
 		Cluster: &Cluster{Name: "wc", KubeConfig: &wcKubeConfig, Dynamic: func(context.Context) (dynamic.Interface, error) { return target, nil }, Discovery: gitopstest.DiscoveryFor},
 		Also:    []Part{{Namespace: "kagent", Write: []*unstructured.Unstructured{modelConfig("qwen3")}}},
-		Verb:    "serve", Subject: "qwen3", Tool: "load_model", Summary: "Serves qwen3",
+		Verb:    "serve", Subject: "qwen3", Tool: "serve_model", Summary: "Serves qwen3",
 	}
 }
 

@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
 	brandmcpgo "github.com/giantswarm/mcp-toolkit/brand/mcpgo"
@@ -21,38 +23,39 @@ import (
 // MCP tool names. Through muster they appear as x_<server>_<tool>, e.g.
 // x_model-manager_list_models.
 const (
-	ToolGetInfo          = "get_info"
-	ToolGetBackend       = "get_backend"
-	ToolListBackends     = "list_backends"
-	ToolListModels       = "list_models"
-	ToolGetModel         = "get_model"
-	ToolListLoadedModels = "list_loaded_models"
-	ToolPullModel        = "pull_model"
-	ToolLoadModel        = "load_model"
-	ToolUnloadModel      = "unload_model"
-	ToolDeleteModel      = "delete_model"
-	ToolWireModel        = "wire_model"
-	ToolUnwireModel      = "unwire_model"
-	ToolListJobs         = "list_jobs"
-	ToolGetJob           = "get_job"
-	ToolCancelJob        = "cancel_job"
-	ToolStopDownload     = "stop_download"
+	ToolGetInfo               = "get_info"
+	ToolGetServingBackend     = "get_serving_backend"
+	ToolListServingBackends   = "list_serving_backends"
+	ToolListDownloadedModels  = "list_downloaded_models"
+	ToolGetDownloadedModel    = "get_downloaded_model"
+	ToolListServedModels      = "list_served_models"
+	ToolDownloadModel         = "download_model"
+	ToolServeModel            = "serve_model"
+	ToolStopServingModel      = "stop_serving_model"
+	ToolDeleteDownloadedModel = "delete_downloaded_model"
+	ToolWireModel             = "wire_model"
+	ToolUnwireModel           = "unwire_model"
+	ToolListJobs              = "list_jobs"
+	ToolGetJob                = "get_job"
+	ToolCancelJob             = "cancel_job"
+	ToolStopModelDownload     = "stop_model_download"
 	// kserve capabilities; unsupported on other backends.
-	ToolListPresets  = "list_presets"
-	ToolSearchModels = "search_models"
-	ToolCheckFit     = "check_fit"
-	ToolListNodes    = "list_nodes"
+	ToolListServingPresets = "list_serving_presets"
+	ToolSearchModelCatalog = "search_model_catalog"
+	ToolCheckModelFit      = "check_model_fit"
+	ToolListServingNodes   = "list_serving_nodes"
 )
 
 // ToolNames lists every tool the MCP server registers.
 func ToolNames() []string {
-	return []string{
-		ToolGetInfo, ToolGetBackend, ToolListBackends, ToolListModels, ToolGetModel, ToolListLoadedModels,
-		ToolPullModel, ToolLoadModel, ToolUnloadModel, ToolDeleteModel,
-		ToolWireModel, ToolUnwireModel, ToolListJobs, ToolGetJob, ToolCancelJob, ToolStopDownload,
-		ToolListPresets, ToolSearchModels, ToolCheckFit, ToolListNodes,
-		ToolAddBackend, ToolRemoveBackend,
+	names := []string{
+		ToolGetInfo, ToolGetServingBackend, ToolListServingBackends, ToolListDownloadedModels, ToolGetDownloadedModel, ToolListServedModels,
+		ToolDownloadModel, ToolServeModel, ToolStopServingModel, ToolDeleteDownloadedModel,
+		ToolWireModel, ToolUnwireModel, ToolListJobs, ToolGetJob, ToolCancelJob, ToolStopModelDownload,
+		ToolListServingPresets, ToolSearchModelCatalog, ToolCheckModelFit, ToolListServingNodes,
+		ToolAddServingBackend, ToolRemoveServingBackend,
 	}
+	return append(names, slices.Sorted(maps.Keys(deprecatedTools))...)
 }
 
 // readOnly annotates a tool that changes nothing; mcp-go defaults every tool
@@ -66,11 +69,9 @@ func readOnly() mcp.ToolOption {
 	}
 }
 
-const inventoryEffects = "KServe inventory may write Jobs and indexes."
+const inventoryEffects = "Cache inventory may create scan Pods that mount the model cache read-only."
 
-// inventoryOperation marks reads whose KServe inventory creates scan Jobs and
-// replaces model-manager's own index ConfigMaps: writes, but additive to the
-// caller's environment and safe to repeat.
+// inventoryOperation marks operations that may start a read-only cache scan Pod.
 func inventoryOperation() mcp.ToolOption {
 	return func(tool *mcp.Tool) {
 		mcp.WithReadOnlyHintAnnotation(false)(tool)
@@ -91,7 +92,7 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 		mcpserver.WithOutputSchemaValidation(),
 		brandmcpgo.WithGiantSwarmIcon(),
 		mcpserver.WithToolCapabilities(false),
-		mcpserver.WithInstructions("Manage the models one or several serving backends (ollama, kserve, lemonade, lmstudio) hold: list downloaded and loaded models, pull with progress, load/unload, delete, and wire models into kagent ModelConfigs so agents can use them. Backends are registered at runtime with add_backend (remove_backend drops one); an installation may run none yet: list_backends and get_info then answer an empty list with backendsReason saying that no backend is registered and how to register one. Call list_backends first to learn which backends this installation runs and which capabilities each supports; every model carries its backend, and every tool takes an optional backend argument — required when the same model reference exists on several backends (the tool then answers conflict). On kserve also use list_presets, search_models, check_fit and list_nodes before pulling or loading."),
+		mcpserver.WithInstructions("Call list_serving_backends to discover the configured backends and their capabilities. Download models, track download and serving jobs with get_job, and serve downloaded models or available serving presets. ModelConfigs make models available to agents. Use list_serving_presets, search_model_catalog, check_model_fit and list_serving_nodes when the backend supports them. Supply backend when a model reference is ambiguous. add_serving_backend registers or replaces a runtime backend; remove_serving_backend removes its registration."),
 	)...)
 	o.registerBackendTools(s)
 
@@ -101,77 +102,77 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 		mcp.WithOpenWorldHintAnnotation(false),
 	), o.getInfo)
 
-	addTool(s, mcp.NewTool(ToolGetBackend,
-		describe(ToolGetBackend),
+	addTool(s, mcp.NewTool(ToolGetServingBackend,
+		describe(ToolGetServingBackend),
 		readOnly(),
 	), o.getBackend)
 
-	addTool(s, mcp.NewTool(ToolListBackends,
-		describe(ToolListBackends),
+	addTool(s, mcp.NewTool(ToolListServingBackends,
+		describe(ToolListServingBackends),
 		readOnly(),
 	), o.listBackends)
 
-	addTool(s, mcp.NewTool(ToolListModels,
-		describe(ToolListModels),
+	addTool(s, mcp.NewTool(ToolListDownloadedModels,
+		describe(ToolListDownloadedModels),
 		inventoryOperation(),
-	), o.listModels)
+	), o.listDownloadedModels)
 
-	addTool(s, mcp.NewTool(ToolGetModel,
-		describe(ToolGetModel),
+	addTool(s, mcp.NewTool(ToolGetDownloadedModel,
+		describe(ToolGetDownloadedModel),
 		inventoryOperation(),
-	), o.getModel)
+	), o.getDownloadedModel)
 
-	addTool(s, mcp.NewTool(ToolListLoadedModels,
-		describe(ToolListLoadedModels),
-		inventoryOperation(),
+	addTool(s, mcp.NewTool(ToolListServedModels,
+		describe(ToolListServedModels),
+		readOnly(),
 	), o.listLoadedModels)
 
-	addTool(s, mcp.NewTool(ToolPullModel,
-		describe(ToolPullModel),
+	addTool(s, mcp.NewTool(ToolDownloadModel,
+		describe(ToolDownloadModel),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(false),
 		mcp.WithIdempotentHintAnnotation(false),
 	), o.pullModel)
 
-	addTool(s, mcp.NewTool(ToolLoadModel,
-		describe(ToolLoadModel),
+	addTool(s, mcp.NewTool(ToolServeModel,
+		describe(ToolServeModel),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(false),
 		mcp.WithIdempotentHintAnnotation(true),
 	), o.loadModel)
 
-	addTool(s, mcp.NewTool(ToolListPresets,
-		describe(ToolListPresets),
+	addTool(s, mcp.NewTool(ToolListServingPresets,
+		describe(ToolListServingPresets),
 		readOnly(),
 	), o.listPresets)
 
-	addTool(s, mcp.NewTool(ToolSearchModels,
-		describe(ToolSearchModels),
+	addTool(s, mcp.NewTool(ToolSearchModelCatalog,
+		describe(ToolSearchModelCatalog),
 		readOnly(),
 	), o.searchModels)
 
-	addTool(s, mcp.NewTool(ToolCheckFit,
-		describe(ToolCheckFit),
+	addTool(s, mcp.NewTool(ToolCheckModelFit,
+		describe(ToolCheckModelFit),
 		inventoryOperation(),
 	), o.checkFit)
 
-	addTool(s, mcp.NewTool(ToolListNodes,
-		describe(ToolListNodes),
+	addTool(s, mcp.NewTool(ToolListServingNodes,
+		describe(ToolListServingNodes),
 		inventoryOperation(),
 	), o.listNodes)
 
-	addTool(s, mcp.NewTool(ToolUnloadModel,
-		describe(ToolUnloadModel),
+	addTool(s, mcp.NewTool(ToolStopServingModel,
+		describe(ToolStopServingModel),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(true),
 		mcp.WithIdempotentHintAnnotation(true),
 	), o.unloadModel)
 
-	addTool(s, mcp.NewTool(ToolDeleteModel,
-		describe(ToolDeleteModel),
+	addTool(s, mcp.NewTool(ToolDeleteDownloadedModel,
+		describe(ToolDeleteDownloadedModel),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(true),
@@ -212,14 +213,16 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 		mcp.WithIdempotentHintAnnotation(true),
 	), o.cancelJob)
 
-	addTool(s, mcp.NewTool(ToolStopDownload,
-		describe(ToolStopDownload),
+	addTool(s, mcp.NewTool(ToolStopModelDownload,
+		describe(ToolStopModelDownload),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithOpenWorldHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(true),
 		mcp.WithIdempotentHintAnnotation(false),
 	), o.stopDownload)
 
+	o.registerLegacyTools(s)
+	registerDeprecatedTools(s)
 	return s
 }
 
@@ -264,7 +267,7 @@ func errResult(ctx context.Context, err error) *mcp.CallToolResult {
 		return withStructured(mcp.NewToolResultError(detail.Code+": "+grant.Reason), structured)
 	}
 	if status >= http.StatusInternalServerError {
-		slog.ErrorContext(ctx, "tool call failed", "code", detail.Code, "error", err)
+		slog.ErrorContext(ctx, "tool call failed", "code", detail.Code)
 	}
 	message := withoutCode(detail.Message, detail.Code)
 	res := mcp.NewToolResultError(detail.Code + ": " + message)

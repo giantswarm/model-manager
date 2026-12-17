@@ -391,17 +391,17 @@ func TestAModelConfigAppliedFromANonGitSourceIsChangedInThatSource(t *testing.T)
 		assert.Contains(t, text, source+": a live write would be undone on the next reconciliation. Change it in that source", tool)
 		assert.NotContains(t, text, "mode commit", tool)
 	}
-	text, isErr = callTool(t, srv, ToolDeleteModel, map[string]any{"model": "qwen3:0.6b"})
+	text, isErr = callTool(t, srv, ToolDeleteDownloadedModel, map[string]any{"model": "qwen3:0.6b"})
 	require.True(t, isErr, text)
 	assert.Contains(t, text, "gitops_owned: ")
-	assert.Contains(t, text, source+": a live write would be undone on the next reconciliation. Change it in that source; nothing was deleted — repeat with unwire=false to delete the weights alone")
+	assert.Contains(t, text, source+": a live write would be undone on the next reconciliation. Change it in that source; nothing was deleted — repeat with deleteModelConfig=false to delete the weights alone")
 	assert.NotContains(t, text, "mode commit")
 	assert.Empty(t, fake.PullRequests())
 	_, err = client.Resource(modelConfigGVR).Namespace("kagent").Get(t.Context(), "qwen3-0-6b", metav1.GetOptions{})
 	require.NoError(t, err, "nothing is removed live")
 }
 
-// remove_backend's reason for a ModelConfig Flux applies is mode commit's own
+// remove_serving_backend's reason for a ModelConfig Flux applies is mode commit's own
 // answer: "unwire it in mode commit" only where unwire_model in mode commit
 // goes ahead, else the refusal unwire_model in mode commit gives, quoted as
 // its, so the reason never sends the caller to a call that refuses.
@@ -440,7 +440,7 @@ func TestRemoveBackendNamesWhereAModelConfigFluxAppliesIsRemoved(t *testing.T) {
 				}))
 			tc.owner(t, client)
 
-			text, isErr := callTool(t, srv, ToolRemoveBackend, map[string]any{"kind": "ollama", "dryRun": true})
+			text, isErr := callTool(t, srv, ToolRemoveServingBackend, map[string]any{"kind": "ollama", "dryRun": true})
 			require.False(t, isErr, text)
 			var dry struct {
 				ModelConfigs []string                      `json:"modelConfigs"`
@@ -474,7 +474,7 @@ func TestRemoveBackendNamesWhereAModelConfigFluxAppliesIsRemoved(t *testing.T) {
 	}
 }
 
-// Without mode commit, remove_backend's reason for a ModelConfig Flux applies
+// Without mode commit, remove_serving_backend's reason for a ModelConfig Flux applies
 // names no mode, and names where it is removed where that is not a file in
 // git that a Kustomization applies: the release's values of a HelmRelease,
 // a source that is not git.
@@ -496,7 +496,7 @@ func TestRemoveBackendWithoutCommitModeNamesNoMode(t *testing.T) {
 			srv := documentBackendServer(t, client, nil)
 			tc.owner(t, client)
 
-			text, isErr := callTool(t, srv, ToolRemoveBackend, map[string]any{"kind": "ollama", "dryRun": true})
+			text, isErr := callTool(t, srv, ToolRemoveServingBackend, map[string]any{"kind": "ollama", "dryRun": true})
 			require.False(t, isErr, text)
 			var dry struct {
 				BlockedBy []service.BlockingModelConfig `json:"blockedBy"`
@@ -540,7 +540,7 @@ func renderedByHelmRelease(t *testing.T, client *dynamicfake.FakeDynamicClient) 
 // documentBackendServer is the MCP server of a model-manager whose wirer
 // (kagent) reads client, with mode commit through committer (nil: not
 // offered), and the backend ollama registered from its document, which
-// remove_backend reads (a static one is never removed), with qwen3:0.6b wired.
+// remove_serving_backend reads (a static one is never removed), with qwen3:0.6b wired.
 func documentBackendServer(t *testing.T, client dynamic.Interface, committer *gitops.Committer) *mcpserver.MCPServer {
 	t.Helper()
 	fb := newFakeBackend()
@@ -609,7 +609,7 @@ func wcKustomization(t *testing.T, name, secret string, ids ...string) *unstruct
 	return ks
 }
 
-// unload_model in mode commit on a remote target removes the serving
+// stop_serving_model in mode commit on a remote target removes the serving
 // object's file where a Kustomization that applies through the target's
 // kubeconfig Secret (org-<organization>/<cluster>-kubeconfig) lists it.
 // Labels that name a Kustomization applying through another Secret or to
@@ -691,7 +691,7 @@ func TestUnloadModelOnARemoteTargetCommitsWhereTheTargetsKustomizationListsIt(t 
 
 			args := map[string]any{"model": "tiny", "mode": "commit", "dryRun": true}
 			maps.Copy(args, tc.target)
-			text, isErr := callTool(t, srv, ToolUnloadModel, args)
+			text, isErr := callTool(t, srv, ToolStopServingModel, args)
 			assert.Empty(t, fake.PullRequests())
 			if tc.refusal != "" {
 				require.True(t, isErr, text)
@@ -712,7 +712,7 @@ func TestUnloadModelOnARemoteTargetCommitsWhereTheTargetsKustomizationListsIt(t 
 	}
 }
 
-// unload_model in mode commit removes a serving object's file only where the
+// stop_serving_model in mode commit removes a serving object's file only where the
 // Kustomization that lists it builds. Labels that name another Kustomization
 // (forged), or one that does not list the object, open no pull request, not
 // even where they lead and git carries the file: the removal follows the
@@ -737,7 +737,7 @@ func TestUnloadModelCommitsNothingWhereForgedLabelsLead(t *testing.T) {
 			srv, fake, _ := fluxServer(t, fluxKustomization("flux", labGitops.Name, kagentNamespaceID), servingBackend{fakeBackend: newFakeBackend(), serving: serving})
 			args := map[string]any{"model": "tiny", "mode": "commit"}
 			maps.Copy(args, tc.target)
-			text, isErr := callTool(t, srv, ToolUnloadModel, args)
+			text, isErr := callTool(t, srv, ToolStopServingModel, args)
 			if tc.target != nil {
 				require.False(t, isErr, text)
 				var plan struct {

@@ -45,11 +45,11 @@ The same operations are exposed twice from one process:
 
 - **REST/JSON** under `/api/v1` for the portal backend — contract in
   [`api/openapi.yaml`](api/openapi.yaml), also served at `/api/v1/openapi.yaml`.
-- **MCP** (streamable HTTP, `/mcp`) for muster — tools `get_info`, `get_backend`,
-  `list_backends`, `list_models`, `get_model`, `list_loaded_models`, `pull_model`,
-  `load_model`, `unload_model`, `delete_model`, `wire_model`, `unwire_model`,
+- **MCP** (streamable HTTP, `/mcp`) for muster — tools `get_info`, `get_serving_backend`,
+  `list_serving_backends`, `list_downloaded_models`, `get_downloaded_model`, `list_served_models`, `download_model`,
+  `serve_model`, `stop_serving_model`, `delete_downloaded_model`, `wire_model`, `unwire_model`,
   `list_jobs`, `get_job`, `cancel_job`, plus the kserve capabilities
-  `list_presets`, `search_models`, `check_fit`, `list_nodes`, `stop_download` (through muster:
+  `list_serving_presets`, `search_model_catalog`, `check_model_fit`, `list_serving_nodes`, `stop_model_download` (through muster:
   `x_<server>_<tool>`); every tool takes an optional `backend`. Every tool's
   description and input schema as a model reads them: [docs/tools.md](docs/tools.md).
   The REST contract is generated into [api/openapi.yaml](api/openapi.yaml); errors and
@@ -64,22 +64,22 @@ Lemonade-backend ADR in the team's decision log.
 | Operation | REST | MCP tool |
 |---|---|---|
 | This server's build (release version, commit, build time), its tools, the configured backends and the wiring target | `GET /api/v1/info` | `get_info` |
-| Every backend's identity, capabilities + load semantics (the first is the default) | `GET /api/v1/backends` | `list_backends` |
-| Register / remove a backend at runtime (a backend document, [docs/backends.md](docs/backends.md); `dryRun`, `mode: apply`) | `POST /api/v1/backends {"kind","name?",…}`, `DELETE /api/v1/backends/{name}[?dryRun=]` | `add_backend`, `remove_backend` |
-| One backend (the named one, else the default) plus the names of all | `GET /api/v1/backend[?backend=]` | `get_backend` |
-| Downloaded models (with loaded state + ModelConfig), of one or every backend | `GET /api/v1/models[?backend=]`, `GET /api/v1/models/{name}[?backend=]` | `list_models`, `get_model` |
-| Loaded / running models (kserve: each with its `modelConfig`; a served model model-manager manages that has none is wired by the read, `wiring: {wired, reason: "wired on read", modelConfig}`) | `GET /api/v1/loaded[?backend=]` | `list_loaded_models` |
-| Pull / import (returns a job; on `backend`, else the default backend) | `POST /api/v1/models/pull {"model","backend?","wire?","preset?","node?"}` | `pull_model` |
+| Every backend's identity, capabilities + load semantics (the first is the default) | `GET /api/v1/backends` | `list_serving_backends` |
+| Register / remove a backend at runtime (a backend document, [docs/backends.md](docs/backends.md); `dryRun`, `mode: apply`) | `POST /api/v1/backends {"kind","name?",…}`, `DELETE /api/v1/backends/{name}[?dryRun=]` | `add_serving_backend`, `remove_serving_backend` |
+| One backend (the named one, else the default) plus the names of all | `GET /api/v1/backend[?backend=]` | `get_serving_backend` |
+| Downloaded models (with loaded state + ModelConfig), of one or every backend | `GET /api/v1/models[?backend=]`, `GET /api/v1/models/{name}[?backend=]` | `list_downloaded_models`, `get_downloaded_model` |
+| Loaded / running models (kserve: each with its `modelConfig`; a managed model missing its ModelConfig reports `wiring.reason: "model config missing"`) | `GET /api/v1/loaded[?backend=]` | `list_served_models` |
+| Pull / import (returns a job; on `backend`, else the default backend) | `POST /api/v1/models/pull {"model","backend?","wire?","preset?","node?"}` | `download_model` |
 | Job progress | `GET /api/v1/jobs[?backend=]`, `GET /api/v1/jobs/{id}`, `DELETE /api/v1/jobs/{id}` | `list_jobs`, `get_job`, `cancel_job` |
-| Load / unload (the load answers the loaded model as `result`; kserve: it carries `fit`, `running` and `wiring` — the ModelConfig created in the same call, `apiKeyPassthrough` for a model routed on the models Gateway — before the model is ready; the unload deletes the serving object and unwires within the call — only a ModelConfig this model-manager created, any other is reported as `modelConfigLeft` — never waiting for a cache scan, and answers `inventory: {refreshing, reason?}` — the cache rescanned in the background, or why it cannot be) | `POST /api/v1/models/load {"model","backend?","keepAlive?","tracing?"}`, `POST /api/v1/models/unload {"model","backend?"}` | `load_model`, `unload_model` |
-| Delete (unwires by default, after the weights are gone; repeating a delete whose weights are already gone removes the ModelConfig this model-manager created, so a retry finishes a delete that failed half-way) | `DELETE /api/v1/models/{name}[?unwire=false][&backend=][&dryRun=true]`, the reference URL-encoded in one segment (`hf.co%2Forg%2Frepo:Q4_K_M`) | `delete_model` |
-| Stop a running kserve download for every task observing it: deletes the download Job with the caller's own credentials, so their RBAC decides; `cancel_job` only detaches the caller's task ([why](docs/sdk-upgrade.md#stopping-a-shared-download)) | `POST /api/v1/models/stop-download {"model","backend?","preset?","node?","uid?","dryRun?"}` | `stop_download` |
-| Every write takes `dryRun` (REST: in the body, a query parameter on `DELETE`) and answers `dryRun` (and `mode` where it can commit): a dry run changes nothing and answers the plan (under `plan`, except `cancel_job` and `stop_download`, which answer the job and the `download`) — `pull_model` whether the model is there, the kserve fit verdict and the ModelConfig it would wire; `load_model` the loaded state, the keep-alive, the kserve fit verdict and serving object (`manifests`) or `alreadyServing`, the ModelConfig the auto-wire would ensure (`wiring`); `unload_model` the kserve serving objects it would delete and the ModelConfig it would unwire; `delete_model` the loaded state and the ModelConfig it would unwire, or the refusal the delete would answer (kserve: a model still served; a ModelConfig Flux applies from git); `cancel_job` the job; `stop_download` the download Job, the cluster checking the caller's delete. `load_model`, `unload_model`, `wire_model` and `unwire_model` take `mode: commit`, answering `plan`, the pull request (`commit`) and `next` | the same routes | `pull_model`, `load_model`, `unload_model`, `delete_model`, `cancel_job`, `stop_download` |
+| Load / unload (the load answers the loaded model as `result`; kserve: it carries `fit`, `running` and `wiring` — the ModelConfig created in the same call, `apiKeyPassthrough` for a model routed on the models Gateway — before the model is ready; the unload deletes the serving object and unwires within the call — only a ModelConfig this model-manager created, any other is reported as `modelConfigLeft` — never waiting for a cache scan, and answers `inventory: {refreshing, reason?}` — the cache rescanned in the background, or why it cannot be) | `POST /api/v1/models/load {"model","backend?","keepAlive?","tracing?"}`, `POST /api/v1/models/unload {"model","backend?"}` | `serve_model`, `stop_serving_model` |
+| Delete (unwires by default, after the weights are gone; repeating a delete whose weights are already gone removes the ModelConfig this model-manager created, so a retry finishes a delete that failed half-way) | `DELETE /api/v1/models/{name}[?unwire=false][&backend=][&dryRun=true]`, the reference URL-encoded in one segment (`hf.co%2Forg%2Frepo:Q4_K_M`) | `delete_downloaded_model` |
+| Stop a running kserve download for every task observing it: deletes the download Job with the caller's own credentials, so their RBAC decides; `cancel_job` only detaches the caller's task ([why](docs/sdk-upgrade.md#stopping-a-shared-download)) | `POST /api/v1/models/stop-download {"model","backend?","preset?","node?","uid?","dryRun?"}` | `stop_model_download` |
+| Every write takes `dryRun` (REST: in the body, a query parameter on `DELETE`) and answers `dryRun` (and `mode` where it can commit): a dry run changes nothing and answers the plan (under `plan`, except `cancel_job` and `stop_model_download`, which answer the job and the `download`) — `download_model` whether the model is there, the kserve fit verdict and the ModelConfig it would wire; `serve_model` the loaded state, the keep-alive, the kserve fit verdict and serving object (`manifests`) or `alreadyServing`, the ModelConfig the auto-wire would ensure (`wiring`); `stop_serving_model` the kserve serving objects it would delete and the ModelConfig it would unwire; `delete_downloaded_model` the loaded state and the ModelConfig it would unwire, or the refusal the delete would answer (kserve: a model still served; a ModelConfig Flux applies from git); `cancel_job` the job; `stop_model_download` the download Job, the cluster checking the caller's delete. `serve_model`, `stop_serving_model`, `wire_model` and `unwire_model` take `mode: commit`, answering `plan`, the pull request (`commit`) and `next` | the same routes | `download_model`, `serve_model`, `stop_serving_model`, `delete_downloaded_model`, `cancel_job`, `stop_model_download` |
 | Wire / unwire to kagent (`apiKeyPassthrough` or `apiKeySecret`+`apiKeySecretKey` override the backend's API-key shape; both together are refused; `dryRun: true` answers the `manifests` it would write or delete under `plan`, writing nothing) | `POST /api/v1/models/wire {"model","backend?","apiKeyPassthrough?","apiKeySecret?","apiKeySecretKey?"}`, `POST /api/v1/models/unwire {"model","backend?"}` | `wire_model`, `unwire_model` |
-| Serving presets (kserve) | `GET /api/v1/presets[?backend=]` | `list_presets` |
-| Hub search (kserve) | `GET /api/v1/search?q=…&limit=…[&backend=]` | `search_models` |
-| Fit check (kserve) | `POST /api/v1/models/fit-check {"model" or "preset","backend?","node?"}` | `check_fit` |
-| Node budgets + reservations (+ caches on kserve) | `GET /api/v1/nodes[?backend=]` | `list_nodes` |
+| Serving presets (kserve) | `GET /api/v1/presets[?backend=]` | `list_serving_presets` |
+| Hub search (kserve) | `GET /api/v1/search?q=…&limit=…[&backend=]` | `search_model_catalog` |
+| Fit check (kserve) | `POST /api/v1/models/fit-check {"model" or "preset","backend?","node?"}` | `check_model_fit` |
+| Node budgets + reservations (+ caches on kserve) | `GET /api/v1/nodes[?backend=]` | `list_serving_nodes` |
 | Health | `GET /healthz`, `GET /readyz` | — |
 
 Model references may contain `/` and `:` (`smollm2:135m`, `hf.co/org/repo:Q4_K_M`,
@@ -136,12 +136,12 @@ one host its own). A ModelConfig it creates carries the label
 `model-manager.giantswarm.io/instance: <instance>`, written once at creation;
 `app.kubernetes.io/managed-by: model-manager` alone is shared by every
 instance and copied with a manifest, so it never grants a deletion. The unload,
-unwire, delete and `remove_backend` paths delete only a ModelConfig carrying
+unwire, delete and `remove_serving_backend` paths delete only a ModelConfig carrying
 their own instance label, and `unwire_model` also one without any instance
 label (below). Any other is left in place: the unload answers
 `modelConfigLeft: {namespace, name, createdBy?, message}` (its dry run
-`wiring.left`), `remove_backend` leaves another instance's and refuses while one without the label remains (`conflict` naming it: the backend would go and the ModelConfig would point at nothing), and `unwire_model` and
-`delete_model` with `unwire` answer `conflict` (409) with that message, nothing
+`wiring.left`), `remove_serving_backend` leaves another instance's and refuses while one without the label remains (`conflict` naming it: the backend would go and the ModelConfig would point at nothing), and `unwire_model` and
+`delete_downloaded_model` with `unwire` answer `conflict` (409) with that message, nothing
 deleted. A wire onto a ModelConfig another instance created answers `conflict`
 naming it, nothing written; one with `managed-by: model-manager` but no
 instance label (written before the label existed, or by hand) is adopted —
@@ -170,9 +170,9 @@ answer on; the answer's `wiring` names the ModelConfig — and unwired on unload
 never after a pull, since a cached model has no endpoint. A `load` job follows
 the model to readiness and refreshes the ModelConfig from the address KServe
 published; the job lives in the process, so a restart loses only its progress
-entry. A served model model-manager manages that has no ModelConfig is wired
-by the caller's next `list_loaded_models` / `GET /api/v1/loaded`, whose entry
-says so (`wiring.reason: "wired on read"`).
+entry. A managed serving object missing its ModelConfig reports
+`wiring.reason: "model config missing"` in the serving inventory. Run
+`wire_model` or `POST /api/v1/models/wire` to restore it as the caller.
 
 Capability flags: `pull`, `pullProgress`, `delete`, `load`, `unload`,
 `loadedModels`, `wire` (Kubernetes access present), `presets`, `fitCheck`,
@@ -315,20 +315,20 @@ window.
 ## Backends registered at runtime
 
 model-manager starts with **no backend** (chart default `backend: ""`, `backends: []`) and gets its
-backends at runtime: `add_backend` writes a **backend document** — a ConfigMap in model-manager's
+backends at runtime: `add_serving_backend` writes a **backend document** — a ConfigMap in model-manager's
 namespace labelled `agent-platform.giantswarm.io/model-backend=true`, named `model-backend-<name>` (the backend's name, default its kind),
 key `backend.yaml`, `kind: ModelBackend` — as the caller; model-manager watches the label, enforces
 the document's schema when it reads it (an invalid document is reported under `invalid` in
-`list_backends` with the failing field, and not loaded) and registers the backend without a
-restart. `remove_backend` drops the backend's ModelConfigs and the document, or refuses while a ModelConfig of the backend it cannot delete would be left pointing at nothing. One backend per kind, and for kserve one per serving cluster (`kserve`, `kserve-<cluster>`);
-`list_backends` reports every backend with `source: static | person | cluster-manager`, and a
+`list_serving_backends` with the failing field, and not loaded) and registers the backend without a
+restart. `remove_serving_backend` drops the backend's ModelConfigs and the document, or refuses while a ModelConfig of the backend it cannot delete would be left pointing at nothing. One backend per kind, and for kserve one per serving cluster (`kserve`, `kserve-<cluster>`);
+`list_serving_backends` reports every backend with `source: static | person | cluster-manager`, and a
 `kserve` document carries the **target cluster** (`{cluster, organization, apiServer, caBundle,
 servingNamespace}` — never credentials) the backend acts on, reported as `target` on the backend,
 its models, nodes and presets. Static `--backends` values keep working as `source: static`; a
-document naming a static kind is refused. With no backend at all `list_backends` and `get_info`
+document naming a static kind is refused. With no backend at all `list_serving_backends` and `get_info`
 answer an empty list with `backendsReason` (the `no_backend` wording, so a caller tells no backend
 from a read that missed one), and every backend-scoped call answers `no_backend` with the fix —
-except `check_fit` of a serving preset the platform chart publishes
+except `check_model_fit` of a serving preset the platform chart publishes
 where model-manager runs, which answers what the preset declares with `verdict: unverified`, so a
 GPU pool is sized before it, and the backend, exists. The contract — the label, keys, schema,
 tools, RBAC and what cluster-manager writes — is [docs/backends.md](docs/backends.md).
@@ -504,7 +504,7 @@ scheduling by the registered backend document (`docs/backends.md`).
   now known, the scale-from-zero path; still without it, `fits: false`,
   `retryable: true` and a reason naming the document (`the serving layer's
   discovery document <namespace>/<name> is not published yet — the slice is
-  still installing; retry in a moment`), which `load_model` echoes in its
+  still installing; retry in a moment`), which `serve_model` echoes in its
   refusal. `no accelerator node` is the verdict for a document that names
   no pool.
 
@@ -548,7 +548,7 @@ scheduling by the registered backend document (`docs/backends.md`).
   was made against (`claim`, `volume`): nothing is recorded while the serving
   layer has no cache (`cache.enabled: false` in the discovery document, a
   missing or unbound claim — the storage-initializer then fills storage that
-  goes with the pod), `unload_model` drops a record that names a directory in
+  goes with the pod), `stop_serving_model` drops a record that names a directory in
   no cache (bound to another claim or volume, or to none), and the ConfigMap
   goes with its last record. Without a marker or record the
   preset or LLMInferenceService of the same name is assumed, else the directory
@@ -590,13 +590,13 @@ scheduling by the registered backend document (`docs/backends.md`).
   access modes and size. `pull` with that `node` creates it, provisioned on
   the node, and its download Job fills it; a claim bound statically (no
   StorageClass) is refused as `invalid`, naming the claim to create by hand.
-  `list_nodes` lists each node's own cache, `fit-check` and `load` read it
+  `list_serving_nodes` lists each node's own cache, `fit-check` and `load` read it
   per node, and the composed object names the claim on its pods
   (`spec.annotations`: `model-manager.giantswarm.io/cache-claim` for the
   leader or a single-node model, `model-manager.giantswarm.io/worker-cache-claim`
   for a split's workers; the claim itself on its own nodes, without an
   annotation). A split is refused while a node's cache lacks the weights
-  (`the cache of <node> holds none: pull_model <model> with node <node>
+  (`the cache of <node> holds none: download_model <model> with node <node>
   first`), and over more than two nodes when its workers would need
   different claims; copies whose nodes mount different claims are refused
   (one pod template mounts one claim). Without `cache.nodeClaims` a second
@@ -626,7 +626,7 @@ scheduling by the registered backend document (`docs/backends.md`).
   preset's weights and overhead, and on a unified-memory node — GPUs without a
   memory label of their own — at least the share vLLM claims at start,
   `--gpu-memory-utilization` of the node's budget, 0.9 when the preset sets
-  none; `list_presets` reports it as `gpuMemoryUtilization`), so `fit-check`
+  none; `list_serving_presets` reports it as `gpuMemoryUtilization`), so `fit-check`
   and `load` reach one verdict; `pull` judges against the whole budget and refuses what cannot be
   served, then runs a download Job with the KServe storage-initializer image
   into `<claim>/<preset name>` — the directory the preset's LLMInferenceService
@@ -702,7 +702,7 @@ scheduling by the registered backend document (`docs/backends.md`).
   less what running models reserve there. A preset whose own claim does not fit is composed at
   the utilization its weights and overhead need there (`gpuMemoryUtilization`, in hundredths):
   a preset at 0.90 sized for a 24 GB GPU (21.8 GiB) runs at 0.18 on a 121.7 GiB GB10. Only
-  when that does not fit either is `fits` false, `load_model` refuses, and `reason` names the
+  when that does not fit either is `fits` false, `serve_model` refuses, and `reason` names the
   claim and the utilization. The claim must also hold the weights (a split's share) and overhead:
   a preset whose claim is short of them is refused, never sized up, and `reason` names the
   utilization that holds them (`fitGpuMemoryUtilization` when the node leaves it). Weights the
@@ -741,11 +741,11 @@ scheduling by the registered backend document (`docs/backends.md`).
   composes from, which ships with the platform's `kserve-runtime-configs`
   component, not with the CRDs — or the driver can read neither (the error
   names the permission: `get`/`list` on `llminferenceserviceconfigs`
-  cluster-wide, which the chart's ClusterRole grants). `get_backend` /
+  cluster-wide, which the chart's ClusterRole grants). `get_serving_backend` /
   `GET /api/v1/backends` carry the same reason in `message` before anyone
   tries. While a backend's serving slice is still installing — the control
-  plane not ready and no preset published yet — `list_presets` and a
-  `get_model` or `load_model` of a model it does not know yet answer the same
+  plane not ready and no preset published yet — `list_serving_presets` and a
+  `get_downloaded_model` or `serve_model` of a model it does not know yet answer the same
   `unavailable`, `backend <name> is not ready` with what it waits on, instead
   of an empty list or `not_found`; once ready they answer as before. While the
   llmisvc admission webhook has no ready endpoint (the minute or two after the
@@ -793,9 +793,8 @@ scheduling by the registered backend document (`docs/backends.md`).
   the object's `spec.model.name`, which the well-known template passes to
   vLLM) — the same rule the portal's serve flow applies; the
   `load` answer's `wiring` names it, the `load` job refreshes it from the
-  address KServe publishes once the model is ready, and a served model
-  model-manager manages that has none is wired by the caller's next
-  `list_loaded_models` (`wiring.reason: "wired on read"`). The address is the
+  address KServe publishes once the model is ready, and `wire_model` restores a missing
+  ModelConfig explicitly. The address is the
   one KServe published or, until then, the one the object is expected on: the
   discovery document's models Gateway (`spec.gateway.endpoint` +
   `/<namespace>/<name>`), the in-cluster workload Service otherwise. The API key follows the address: a model **routed on the models
@@ -817,7 +816,7 @@ scheduling by the registered backend document (`docs/backends.md`).
   `gitops`, held to the Kustomization's inventory as the unload holds it: a
   leftover its Kustomization no longer lists is written live, unloaded and
   given copies here; one it lists is changed in git (`mode: commit`).
-- **State** — the loaded models (`GET /api/v1/loaded`, `list_loaded_models`)
+- **State** — the loaded models (`GET /api/v1/loaded`, `list_served_models`)
   are every InferenceService and LLMInferenceService of the serving namespace
   whatever their readiness: `status` `Ready`, `Pending` (the workload pod
   waits for a node, the weights or an image — `reason` `Unschedulable` with
@@ -828,7 +827,7 @@ scheduling by the registered backend document (`docs/backends.md`).
   its answer says `status: Terminating` and that the list shows the object
   until it is gone. A `load`'s answer names the object it created
   (`running.resource`, `running.kind`), carries the fit verdict it was
-  judged by (`fit`, the `check_fit` shape) and the initial `running.steps`;
+  judged by (`fit`, the `check_model_fit` shape) and the initial `running.steps`;
   a refusal (`412 does_not_fit`) carries the fit's `reason`, the
   declared-weights clause included.
 - **Phases** — `phase` refines `status` with where a serve is, and `steps`
@@ -848,7 +847,7 @@ scheduling by the registered backend document (`docs/backends.md`).
   | `pullingImage` | the kubelet pulls the runtime image | the container `Waiting` (`ContainerCreating`), `Pulling`/`Pulled` events (the message carries the duration); ≈ 4 min |
   | `loading` | vLLM loads the weights until the startup probe passes | the container `Running`, not `Ready`; `Unhealthy` events say what the probe saw; ≈ 1 min. A runtime that died and is restarted by the kubelet keeps the step under way with `reason: CrashLoop` and a message naming the crash count, the exit code and the last error line of the crashed container's log (`kubectl logs --previous`, read as the caller): `runtime crashed 2× (exit 1): PermissionError: [Errno 13] Permission denied: '/mnt/models/.cache/vllm'`; a runtime that died on a CUDA out-of-memory after `mlock()` refused it (`could not lock … Cannot allocate memory` in the same log) gets the node's locked-memory limit named instead of an out-of-memory, with the fix: a `containerd.service` drop-in `LimitMEMLOCK=infinity`, `systemctl daemon-reload`, restart containerd; a caller who may not read `pods/log` gets the message with the reason the line is missing |
   | `routing` | the pod is ready, KServe resolves the route; once the object is Ready, until the model answered its first request (`reason: AwaitingFirstAnswer`, the message says why no answer came; asked again after a minute) | `Ready=False` `HTTPRoutesNotReady`, then `Ready=True` |
-  | `ready` | the model answered one request on its workload Service: a chat completion of one token (a pooling model: one embedding), sent once per Ready transition, never beside one still in flight (a list waits 15 s for it, the request runs on for up to 2 min) | `since` = the `Ready` condition's `lastTransitionTime`, `finishedAt` = the answer, `message: answered POST /v1/chat/completions`. A runtime that passed its readiness and answers that request with an error fails the step with `reason: FirstRequestFailed` and the runtime's status and first error line (`…answered 500 Internal Server Error: openai_harmony.HarmonyError: …`): the phase is `failed`, `status` `NotReady`, and `load_model` returns the error instead of waiting. The failure stands while the object drops out of Ready (a runtime that hangs on the request fails its readiness too), until a later Ready transition's request is answered. A server whose route list names nothing to ask is not asked; the step says why |
+  | `ready` | the model answered one request on its workload Service: a chat completion of one token (a pooling model: one embedding), sent once per Ready transition, never beside one still in flight (a list waits 15 s for it, the request runs on for up to 2 min) | `since` = the `Ready` condition's `lastTransitionTime`, `finishedAt` = the answer, `message: answered POST /v1/chat/completions`. A runtime that passed its readiness and answers that request with an error fails the step with `reason: FirstRequestFailed` and the runtime's status and first error line (`…answered 500 Internal Server Error: openai_harmony.HarmonyError: …`): the phase is `failed`, `status` `NotReady`, and `serve_model` returns the error instead of waiting. The failure stands while the object drops out of Ready (a runtime that hangs on the request fails its readiness too), until a later Ready transition's request is answered. A server whose route list names nothing to ask is not asked; the step says why |
   | `failed` | a step failed — the step says why | a capacity refusal standing when the GPU pool's scale-up budget is spent — `--kserve-scale-up-timeout` / `KSERVE_SCALE_UP_TIMEOUT` / chart value `kserve.scaleUpTimeout`, default `10m`, counted from the pod's creation: the `scheduling` step fails with `CapacityUnavailable`, its message plus `; no node came within the scale-up budget of 10m0s`, and the model's `reason`/`message` carry it (a nominated claim still launching without a refusal never fails the step); `ImagePullBackOff`/`ErrImagePull`; `CrashLoopBackOff` (the kubelet backed off from restarting a runtime that keeps dying: the `loading` step fails with the crash message and the back-off, and the model's `reason`/`message` carry it); an initializer that exited non-zero, restarted or ran longer than 30 min (`DownloadStalled`); `modelStatus.lastFailureInfo` |
   | `terminating` | the object is being deleted | `deletionTimestamp`; the steps stay as they were |
 
@@ -856,7 +855,7 @@ scheduling by the registered backend document (`docs/backends.md`).
   creation; a Ready object whose pod the driver cannot see has every step
   done. While the pod has no node, Karpenter's account of the one it waits
   for — the claim launching, its refusal, the instance registering — is the
-  model's `reason`/`message` in `list_loaded_models` instead of the
+  model's `reason`/`message` in `list_served_models` instead of the
   scheduler's `Unschedulable`; a caller who may not read
   `nodeclaims.karpenter.sh` or the `default` namespace's events gets the
   step's message with the reason the read failed, never silently. Backends
@@ -865,7 +864,7 @@ scheduling by the registered backend document (`docs/backends.md`).
   (3 s) list per pod — plus, for a pod without a node, the nominated
   NodeClaim and Karpenter's Warning events — concurrently, so three served
   models stay inside a caller's ~10 s deadline.
-- **Cache verdict** — `check_fit`'s `cached` is a boolean and `cacheSource`
+- **Cache verdict** — `check_model_fit`'s `cached` is a boolean and `cacheSource`
   says how it was decided: `scan` (a cache scan answered in this call),
   `index` (no scan could run — a GPU pool at zero, the caller's deadline —
   and the cache index remembers a directory an LLMInferenceService filled for
@@ -882,7 +881,7 @@ Jobs (`GET /api/v1/jobs`) live in process memory: the chart runs one replica
 and clients poll one server. Authenticated task access requires the same
 validated issuer, subject, OAuth client and current actor, plus current access
 to the backing Kubernetes resource. Cancelling a KServe task detaches its
-observer; shared Kubernetes work continues. `stop_download` stops a shared
+observer; shared Kubernetes work continues. `stop_model_download` stops a shared
 download for every task observing it, as the caller.
 
 A restart loses private handles. The next pull creates a fresh private handle
@@ -989,18 +988,18 @@ are off, and a job that outlives its caller's token (a download longer than
 the token lives) fails on the apiserver's 401 — attributed to the caller,
 retried by the caller. A restart of the process loses the in-memory jobs and
 nothing else: a served model's ModelConfig is written by the load call itself
-and, when missing, by the caller's next `list_loaded_models`, and a running
-download Job is joined by the next `pull_model`. Health endpoints (`/healthz`,
+and, when missing, by the caller's next `list_served_models`, and a running
+download Job is joined by the next `download_model`. Health endpoints (`/healthz`,
 `/readyz`, `/backendz`) and the OAuth metadata stay public.
 
 ### Commit mode: the pull request as the person
 
-`wire_model` and `unwire_model` take `mode: commit`, and so do `load_model`
-and `unload_model` on kserve: the serving object and its ModelConfig — whose
+`wire_model` and `unwire_model` take `mode: commit`, and so do `serve_model`
+and `stop_serving_model` on kserve: the serving object and its ModelConfig — whose
 address follows from the object's name — land in one pull request (files
 `<name>-llminferenceservice.yaml` and `<name>.yaml`), and no load job runs;
 the ModelConfig turns ready when the model does, after Flux applies the
-merge. `pull_model` and `delete_model` never commit (a download and the
+merge. `download_model` and `delete_downloaded_model` never commit (a download and the
 weights are no GitOps objects): `mode: commit` answers `unsupported`, as it
 does for a load or unload on ollama, lemonade or lmstudio. Instead of writing the
 ModelConfig live, model-manager opens a pull request as the signed-in person
@@ -1145,7 +1144,7 @@ model-manager holding its own grant through URL elicitation and ID-JAG
 
 `github.enabled` without `github.tokenExchange` fails the chart. No other
 GitHub credential exists in the pod. A server without the exchange answers
-`unsupported` for `mode: commit`, and `get_backend`/`list_backends` report
+`unsupported` for `mode: commit`, and `get_serving_backend`/`list_serving_backends` report
 `capabilities.commit`. The App has to be installed, with contents and
 pull-request write, on every repository a commit may target. On a kserve
 backend with a remote target that is two repositories: the one owning the

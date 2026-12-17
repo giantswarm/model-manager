@@ -240,6 +240,7 @@ func TestServerIsReadOncePerReadyTransition(t *testing.T) {
 	first := time.Now().Add(-time.Hour)
 	f.readyLLMISVC(ctx, "tiny", first)
 
+	require.NoError(t, f.b.ReconcileServing(ctx))
 	loadedOne(t, f.b)
 	loadedOne(t, f.b)
 	_, err := f.b.ListModels(ctx)
@@ -248,6 +249,7 @@ func TestServerIsReadOncePerReadyTransition(t *testing.T) {
 
 	f.setReady(ctx, "tiny", first.Add(30*time.Minute))
 	server.version = "0.24.1"
+	require.NoError(t, f.b.ReconcileServing(ctx))
 	lm := loadedOne(t, f.b)
 	assert.Equal(t, 6, server.reads, "a new Ready transition reads the server and asks it again")
 	assert.Equal(t, "0.24.1", lm.Runtime.Version)

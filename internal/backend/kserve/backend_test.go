@@ -481,7 +481,7 @@ func TestPullRunsAJobWithProgress(t *testing.T) {
 }
 
 // A download that stalls ends as a failed pull whose error is the script's
-// stall line — what pullProgress and list_models show — not an endless
+// stall line — what pullProgress and list_downloaded_models show — not an endless
 // "downloading" (giantswarm/model-manager#106).
 func TestPullFailsAStalledDownloadWithTheReason(t *testing.T) {
 	f := newFixture(t)
@@ -540,10 +540,11 @@ func TestDeleteRemovesCacheDirectory(t *testing.T) {
 	f.setEntries(testCacheNode, cacheEntry{Dir: "tiny", Bytes: 453864, Files: 2, HasModel: true})
 	f.completePods(ctx)
 
-	// Served -> conflict. Listing the LLMInferenceService recorded its directory.
+	// The serving reconciliation records the directory for deletion after unload.
 	require.NoError(t, f.b.Load(ctx, backend.LoadRequest{Name: tinyRepo}))
 	err := f.b.Delete(ctx, tinyRepo)
 	assert.ErrorIs(t, err, backend.ErrConflict)
+	require.NoError(t, f.b.ReconcileServing(ctx))
 	cm, err := f.cs.CoreV1().ConfigMaps(testServingNS).Get(ctx, DefaultCacheIndexConfigMap, metav1.GetOptions{})
 	require.NoError(t, err)
 	assert.Contains(t, cm.Data, "tiny", "the LLMInferenceService's directory is in the cache index")
@@ -631,7 +632,7 @@ func TestListNodes(t *testing.T) {
 	require.NoError(t, err)
 	assert.EqualValues(t, 0, res.Result.ReservedBytes)
 	assert.True(t, res.Result.Fits)
-	// check_fit reads the reservation the load reads, and judges the same
+	// check_model_fit reads the reservation the load reads, and judges the same
 	// (giantswarm/model-manager#149).
 	fit, err := f.b.FitCheck(ctx, backend.FitRequest{Model: bigRepo, Node: testCacheNode})
 	require.NoError(t, err)
@@ -931,6 +932,9 @@ func TestCacheIndexRemembersTheServingObject(t *testing.T) {
 	assert.Equal(t, "tiny", clone.Preset, "the single preset serving the repository")
 	assert.Equal(t, "abc", clone.Digest)
 	assert.True(t, *clone.Downloaded)
+	_, err = cms.Get(ctx, DefaultCacheIndexConfigMap, metav1.GetOptions{})
+	require.True(t, apierrors.IsNotFound(err), "inventory does not write the cache index")
+	require.NoError(t, f.b.ReconcileServing(ctx))
 	cm, err := cms.Get(ctx, DefaultCacheIndexConfigMap, metav1.GetOptions{})
 	require.NoError(t, err)
 	assert.Equal(t, ManagedByValue, cm.Labels[ManagedByLabel])
@@ -971,6 +975,7 @@ func TestCacheIndexRemembersTheServingObject(t *testing.T) {
 	assert.Empty(t, models["clone"].Preset, "two presets serve the repository and the LLMInferenceService named none")
 	assert.Equal(t, "tiny-alt", models["labelled"].Preset)
 	assert.Equal(t, "pvc-model", models["pvc-model"].Name, "the LLMInferenceService of the same name still names it")
+	require.NoError(t, f.b.ReconcileServing(ctx))
 	cm, err = cms.Get(ctx, DefaultCacheIndexConfigMap, metav1.GetOptions{})
 	require.NoError(t, err)
 	assert.Contains(t, cm.Data["labelled"], `"preset":"tiny-alt"`)
@@ -987,6 +992,7 @@ func TestCacheIndexRemembersTheServingObject(t *testing.T) {
 	_, err = llmisvcs.Create(ctx, llmisvcObject("clone", "hf://"+bigRepo, nil), metav1.CreateOptions{})
 	require.NoError(t, err)
 	assert.Equal(t, bigRepo, list()["clone"].Name)
+	require.NoError(t, f.b.ReconcileServing(ctx))
 	cm, err = cms.Get(ctx, DefaultCacheIndexConfigMap, metav1.GetOptions{})
 	require.NoError(t, err)
 	assert.Contains(t, cm.Data["clone"], `"model":"`+bigRepo+`"`)
@@ -1039,7 +1045,7 @@ func TestCacheIndexToleratesAMissingPermission(t *testing.T) {
 
 // giantswarm/model-manager#130: no cache, no index. With the serving layer's
 // cache off — or its claim without a volume — the storage-initializer fills
-// storage that goes with the pod: load_model records nothing, unload_model
+// storage that goes with the pod: serve_model records nothing, stop_serving_model
 // drops what an older release (or another cache) recorded for the model and
 // leaves other directories' entries alone, and the ConfigMap goes with its
 // last entry.

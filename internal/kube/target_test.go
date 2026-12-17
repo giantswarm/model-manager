@@ -115,6 +115,30 @@ func TestTargetRefusalNamesThePrecondition(t *testing.T) {
 	})
 }
 
+func TestTargetRequiresHTTPSAndKeepsCallerCredentialsOnItsOrigin(t *testing.T) {
+	_, err := NewForTarget("http://api.example.test", []byte("fixture"))
+	require.ErrorContains(t, err, "HTTPS")
+
+	redirected := make(chan struct{}, 1)
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		redirected <- struct{}{}
+	}))
+	t.Cleanup(other.Close)
+	target := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL, http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(target.Close)
+	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: target.Certificate().Raw})
+	factory, err := NewForTarget(target.URL, ca)
+	require.NoError(t, err)
+	ctx := idtoken.ContextWith(t.Context(), "fixture-token")
+	caller, err := factory.For(ctx)
+	require.NoError(t, err)
+	_, err = caller.Clientset.CoreV1().ConfigMaps("ns").Get(ctx, "model", metav1.GetOptions{})
+	require.ErrorContains(t, err, "configured HTTPS origin")
+	require.Empty(t, redirected)
+}
+
 func TestAuthFailureWithoutClaims(t *testing.T) {
 	msg := authFailure("https://api.wc.example:6443", http.StatusUnauthorized, "", "opaque", time.Now())
 	assert.Equal(t, "Unauthorized — https://api.wc.example:6443 does not accept the caller's token: the target cluster's apiserver must trust the installation's Dex as an OIDC issuer (structuredAuthentication jwt issuer the installation's Dex, audience the client ID the caller's token is issued for)", msg)

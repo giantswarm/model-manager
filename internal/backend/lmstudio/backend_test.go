@@ -465,7 +465,7 @@ func TestLoadRejectsAnAnswerWithoutAnInstance(t *testing.T) {
 	assert.Empty(t, loaded, "nothing was loaded")
 }
 
-// Loading twice must not pin a second copy of a multi-GB model: load_model is
+// Loading twice must not pin a second copy of a multi-GB model: serve_model is
 // annotated idempotent for MCP clients, which retry.
 func TestLoadIsIdempotent(t *testing.T) {
 	f, b := newTestBackend(t)

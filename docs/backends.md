@@ -3,7 +3,7 @@
 model-manager ships with every installation and starts with **no backend**. A backend — Ollama, LM
 Studio, Lemonade or KServe — is registered at runtime by writing a **backend document**: a
 ConfigMap in model-manager's namespace that model-manager finds by label and validates when it
-reads it. This page is the contract: what the `add_backend` tool writes, what cluster-manager
+reads it. This page is the contract: what the `add_serving_backend` tool writes, what cluster-manager
 writes when it creates a GPU node pool, and what the Dev Portal's *Add model backend* page renders.
 
 ## The document
@@ -64,7 +64,7 @@ with its own GPU pools. cluster-manager registers one kserve backend per serving
 (ConfigMap `model-backend-kserve-<cluster>`, `metadata.name: kserve-<cluster>`) for a workload
 cluster. Each is a backend of its own with its own target, discovery, `gpuPool` / `gpuPools`,
 inventory and presets; the tools address one by name through their `backend` argument
-(`check_fit`, `load_model`, `pull_model`, `unload_model`, ...), and a model several of them hold
+(`check_model_fit`, `serve_model`, `download_model`, `stop_serving_model`, ...), and a model several of them hold
 is ambiguous until the call names one. Models, jobs, nodes and the ModelConfigs model-manager
 wires carry the backend's name. Deleting one document drops that backend alone.
 
@@ -93,10 +93,10 @@ wires carry the backend's name. Deleting one document drops that backend alone.
 | `spec.kserve.gpuPool.nodeSelector` | no | The pool's label(s) (`giantswarm.io/machine-pool: <cluster>-<pool>`), the node selector of the composed predictors and of every scan pod and download Job that is not pinned to a node |
 | `spec.kserve.router.scheduler` | no | `true` composes the llm-d endpoint picker (`router.scheduler`) beside the route on every `LLMInferenceService` the backend composes; default `false`, the route alone — KServe routes the models Gateway to the workload Service (see below). A preset's `spec.router.scheduler` overrides it for that preset |
 | `spec.kserve.gpuPool.instances[]` | no | The sizes the pool launches, in the shape cluster-manager's `create_node_pool` answer lists under `sizes`; the fit check judges a model against them while the pool has no node (see below). Every entry: `instanceType` (required, `g6.xlarge`), `size` (`xlarge`; defaults to the part of `instanceType` after the family), `vcpu`, `memoryGiB`, `gpus`, `gpuMemoryGiB` (the memory of one GPU) — positive integers — `usableVcpu`, `usableMemoryGiB` (positive numbers: what a node of the size leaves a predictor after the kubelet's reservations and the fleet's daemonsets; a `g6.xlarge` 3 / 11.9 of 4 / 16) and optionally `computeCapability` (the GPU's CUDA compute capability as `major.minor`, `"8.6"`; the fit check judges the GPU generation a model's weights need against it, and without it against the instance family's) |
-| `spec.kserve.gpuPools.<pool>.instances[]` | no | The cluster's GPU pools by name — the value of their nodes' `giantswarm.io/machine-pool` label — each with its sizes in the `instances[]` shape above, which cluster-manager writes while the cluster has two or more pools and so no `gpuPool` selector pins every predictor. The fit check places a model on the chosen node's pool, or, when no node hosts it, on the pool with no node yet whose smallest hosting size is the smallest; `load_model` pins the predictor to that pool (`giantswarm.io/machine-pool=<pool>` with the pools' taint) and `list_loaded_models` names it as `pool` |
+| `spec.kserve.gpuPools.<pool>.instances[]` | no | The cluster's GPU pools by name — the value of their nodes' `giantswarm.io/machine-pool` label — each with its sizes in the `instances[]` shape above, which cluster-manager writes while the cluster has two or more pools and so no `gpuPool` selector pins every predictor. The fit check places a model on the chosen node's pool, or, when no node hosts it, on the pool with no node yet whose smallest hosting size is the smallest; `serve_model` pins the predictor to that pool (`giantswarm.io/machine-pool=<pool>` with the pools' taint) and `list_served_models` names it as `pool` |
 
 Unknown fields are refused. A document that fails the schema is **reported and not loaded**: it
-appears under `invalid` in `list_backends` with the ConfigMap name and the failing field
+appears under `invalid` in `list_serving_backends` with the ConfigMap name and the failing field
 (`spec.endpoint: required for ollama`), and the process keeps running with the backends it has.
 A loaded document that breaks — it fails the schema, or its backend fails to build — drops its
 backend in the same step that reports it: what serves is always what the ConfigMap holds, never
@@ -111,11 +111,11 @@ target uses model-manager's in-cluster address and CA. For a remote target:
 - **Refused when read** when `--downstream-oauth` is off (every call there would be anonymous) and
   with `--kserve-inventory-mode=daemonset` (it dials the cache agents' pod IPs, which the
   installation cannot reach; the `pod` mode reads its scan pod through the target apiserver). A new
-  document is reported under `invalid` and not loaded, and `add_backend` answers `registered: false`
+  document is reported under `invalid` and not loaded, and `add_serving_backend` answers `registered: false`
   with the `error`. A registered kserve document edited into a refusal — pointed at a remote target
   while `--downstream-oauth` is off, or given the `daemonset` inventory — is a document whose
   backend fails to build: its backend is dropped in the same step that reports it, so
-  `list_backends` shows the document under `invalid` and no kserve backend, never the last good
+  `list_serving_backends` shows the document under `invalid` and no kserve backend, never the last good
   target beside the report.
 - **A refusal names its precondition.** A 401 from the target says the target apiserver must trust
   the installation's Dex as an OIDC issuer, naming the issuer and audience of the caller's token — or
@@ -170,7 +170,7 @@ reports the input as `gpuPool`. Unset on both sides, nothing changes.
 #### The pool's instance shapes and the fit check
 
 A pool the autoscaler runs at scale-to-zero has no node until a predictor is Pending — so
-`check_fit` has no node to judge against. Without more, it answers `fits: true`,
+`check_model_fit` has no node to judge against. Without more, it answers `fits: true`,
 `budgetSource: pool-scale-from-zero` and a reason that says the fit is unverified. A pool whose
 nodes are all still **starting**, or a cluster whose only matching nodes are, — created within the last 15 minutes and kept from serving only by
 not being ready and by start-up taints (`<driver>/agent-not-ready` such as
@@ -200,7 +200,7 @@ discovery ConfigMap, the document's replacing discovery's — the check judges t
   names the size (`g6.xlarge`), `budgetBytes` is the memory of the requested GPUs on it, and the
   reason says the size's leftovers;
 - when **no size hosts it**: `fits: false`, the reason names the pool's sizes, what the predictor
-  asks and what the largest size leaves it — and `load_model` / `pull_model` refuse with that
+  asks and what the largest size leaves it — and `serve_model` / `download_model` refuse with that
   reason before any object is created, instead of a predictor that can only sit Pending;
 - a preset's **declared weights** (`requirements.weightsGiB`, what the pool was sized from) are
   answered as `declaredWeightsBytes` beside the Hub-sized `weightsBytes`; when the Hub holds more
@@ -220,7 +220,7 @@ stand for five seconds, not the minute the document's settings stand, and a fit 
 candidate node while its settings lack the document re-reads it once before answering: with a pool
 named, the scale-from-zero verdict above; still without it, `fits: false`, `retryable: true` and
 `reason: the serving layer's discovery document <namespace>/<name> is not published yet — the slice
-is still installing; retry in a moment`, which `load_model` / `pull_model` echo in their refusal.
+is still installing; retry in a moment`, which `serve_model` / `download_model` echo in their refusal.
 A document that names no pool while the pool's instance shapes are known — cluster-manager registers
 them with a new pool, and the slice names the pool in the document when its connectivity child renders
 it again, moments later — is treated the same way: its settings stand for five seconds, a fit that
@@ -259,14 +259,14 @@ keeps its shape until it is unloaded and loaded again.
 
 ### Tracing
 
-A served model exports no traces unless its load asks for them: `load_model` (`POST
+A served model exports no traces unless its load asks for them: `serve_model` (`POST
 /api/v1/models/load`) takes `tracing: true`, which composes `spec.tracing: {}` on the
 `LLMInferenceService`. KServe's controller appends its tracing `LLMInferenceServiceConfig`
 (`kserve-config-llm-tracing`) to an object whose spec carries `tracing`, whatever the spec says, so
 the exporter, the platform's OTLP endpoint, the sampler and the pod labels the OTLP gateway routes
 by are the platform's, never a value of the caller's: the model's spans land in the platform's trace
 store under the caller's trace. Off by default — detailed vLLM traces cost throughput. The served
-model reports the switch as `running.tracing` (`list_loaded_models`: `tracing`). It is composed at
+model reports the switch as `running.tracing` (`list_served_models`: `tracing`). It is composed at
 load like the rest of the shape: a preset already served with the other setting is refused with
 `conflict` (`already serves with tracing off, not on; stop it first`), since switching it restarts
 the model.
@@ -277,7 +277,7 @@ Which APIs a served model answers is read from its running server, never declare
 an `LLMInferenceService` turns Ready the backend asks its workload Service
 (`<name>-kserve-workload-svc:8000`) for `GET /version` and `GET /openapi.json`, and reports
 `runtime {name: vllm, version}` and `interfaces [{type, path}]` on the loaded model
-(`list_loaded_models`, `GET /api/v1/loaded`, and `running` of `list_models`). Since vLLM 0.16 the
+(`list_served_models`, `GET /api/v1/loaded`, and `running` of `list_downloaded_models`). Since vLLM 0.16 the
 OpenAI-compatible server registers a family of routes only when the model's task includes it, so
 the route list is the interface list: a generate model answers `Completions`
 (`/v1/chat/completions`, the legacy `/v1/completions` with it), `Responses`, `Messages` and
@@ -285,13 +285,12 @@ the route list is the interface list: a generate model answers `Completions`
 The names are agentgateway's format vocabulary, the one an `AgentgatewayModel`'s `custom.formats`
 takes. A preset states no interfaces.
 
-The same read asks the model its first request, because a runtime can pass its readiness
-(`GET /health`) and fail every request: a chat completion of one token under the served name for
-a generate model, one embedding for a pooling model. The serve is `ready` only once that request
-was answered; an error answer fails the `ready` step with the runtime's status and first error
-line, and no answer keeps it `routing` and asks again after a minute. It is sent once per Ready
-transition, to the workload Service the interface reads use, so model-manager's reach to the
-model's port (the serving namespace's network policy) is what the reads already need.
+The serving reconciler or the readiness job probes the model with a one-token chat completion
+or an embedding, depending on the advertised interfaces. Inventory reads never send that
+request. Until the probe has run, the workload status reflects KServe's readiness condition.
+A pending probe keeps the serving timeline in `routing`. A successful probe completes the
+timeline, and a failed probe reports the runtime status and first error line. The probe uses
+the same workload Service as the interface reads.
 
 A server that publishes no route list (a runtime started with `--disable-fastapi-docs`, which the
 agent-platform chart refuses in a preset), one whose list names `/v1/chat/completions` and
@@ -379,16 +378,25 @@ the field does not reach the provider —, while a virtual model rewrites `model
 So the public name is a virtual model over an Internal concrete one matched on the id, which
 `GET /v1/models` does not list. The formats are the ones the server registered, so the gateway
 converts only what the model does not speak. Both objects stay while their serving object exists
-(a model restarting keeps them), are removed by `unload_model` in the same call and when the
-serving object is deleted elsewhere, and are rewritten when their spec changes; they are compared
-with the served models on every list and at least every five minutes. Two served objects of one
+(a model restarting keeps them). `stop_serving_model` removes both routes, and the
+background reconciler retries cleanup and publishes routes for serving objects created
+through GitOps. With downstream OAuth enabled, the reconciler uses its ServiceAccount
+to list LLMInferenceServices in the local serving namespace and manage AgentgatewayModels
+in the gateway namespace. The model-manager chart grants the serving read for a static
+KServe backend with RBAC enabled. For runtime-registered local KServe backends, bind
+`list` on `llminferenceservices.serving.kserve.io` to that ServiceAccount in each approved
+serving namespace. ModelConfig writes continue to use caller credentials.
+After the gateway accepts the routes, use `wire_model` or retry `serve_model` with
+auto-wiring enabled to recover a missing ModelConfig. Two served objects of one
 Hugging Face id would share the concrete match, so the router picks the first by name for both.
 
-`list_loaded_models` then reports `publicName` and, as `endpoint`, the endpoint's URL — its public
+`list_served_models` reports `publicName` once both AgentgatewayModels have current
+`Accepted` and `ResolvedRefs` conditions for the configured Gateway parents. Its
+`endpoint` is the endpoint's URL — its public
 one (the document's `externalEndpoint`, the chart's `llmRouting.external`) when the installation
 publishes it, else the listener's; a served
-model that is not on it carries `publicNameReason` (not Ready yet, no interfaces, not created from
-a preset, the object could not be written). The model's ModelConfig rides the endpoint: `openAI.
+model that is not on it carries `publicNameReason` (for example, waiting for readiness, missing interfaces,
+or missing published routes). The model's ModelConfig rides the endpoint: `openAI.
 baseUrl` the listener plus `/v1`, `model` the public name, the placeholder key (the in-cluster
 listener checks none), so an agent's turns on a local model are metered by the same data plane as
 its provider turns. A hand-written `LLMInferenceService` has no preset and stays off the endpoint.
@@ -396,7 +404,7 @@ Without the document nothing is written and the ModelConfig keeps the model's ow
 
 ### The ModelConfig's API key
 
-A served model is wired into kagent as a `ModelConfig` on the OpenAI provider — by `load_model`
+A served model is wired into kagent as a `ModelConfig` on the OpenAI provider — by `serve_model`
 itself, before the model is ready — and the provider insists on an API key. Which key follows the
 model's address: the one KServe published, or, until it does, the one the object is expected on —
 its route on the models Gateway when the discovery document names the Gateway
@@ -421,7 +429,7 @@ default `OPENAI_API_KEY`) references a Secret of the caller's holding a static k
 that checks one — never created, never deleted by model-manager. The two together are refused
 (`400 invalid`), as the `ModelConfig` CRD refuses them. A re-wire that changes the shape refreshes
 the ModelConfig in place and removes a placeholder Secret the new shape no longer reads.
-`unwire_model` and `unload_model` remove what was wired, whichever shape.
+`unwire_model` and `stop_serving_model` remove what was wired, whichever shape.
 
 ## Tools
 
@@ -430,19 +438,34 @@ ServiceAccount otherwise) and take `dryRun` and `mode`. `mode: apply` writes the
 and is the only accepted value; `mode: commit` — a pull request through the broker grant — is not
 available yet and is refused with that message.
 
-**`add_backend`** — `kind` (required), `name` (default the kind; `kserve-<cluster>` for a further
-kserve backend), `source` (default `person`), `endpoint`, `agentEndpoint`,
-`credentialsSecret`, `credentialsKey`, and for kserve `cluster`, `organization`, `apiServer`,
-`caBundle`, `servingNamespace`, `discoveryNamespace`, `discoveryName`, `gpuPoolTaint`
-(`key[=value][:effect]`, kubectl's taint notation) and `gpuPoolNodeSelector`
-(`key=value[,key=value]`). With `dryRun: true` it
-answers the rendered document and the ConfigMap's namespace, name and labels without writing.
+**`add_serving_backend`** takes `kind` and an optional `name` (the kind by default, or
+`kserve-<cluster>` for another KServe backend). Ollama, LM Studio and Lemonade use
+`host.endpoint` and optional `host.agentEndpoint`. KServe uses `kserve.servingNamespace`
+and optional target settings under `kserve`: `cluster`, `clusterOrganization`, `apiServer`
+and `caBundle`. `clusterOrganization` identifies the Giant Swarm organization of the
+target cluster. Configure discovery with `kserve.discovery`, GPU placement with
+`kserve.gpuPool`, and a Hugging Face Secret reference with `kserve.huggingFaceTokenSecretRef`.
+This tool records `source: person` in the document. The `add_backend` alias and REST
+`POST /api/v1/backends` accept the flat inputs documented in
+[the REST contract](../api/openapi.yaml).
+
+The MCPServer chart sets both registration tools to `Ask`. Keep that setting when
+deploying to a Muster that supports connector approval. For the built-in
+agent approval floor, deploy a Muster release containing
+[muster #2160](https://github.com/giantswarm/muster/pull/2160) before enabling the
+alias. Confirm the connector appears in `governance.governedServers` and remove
+`add_serving_backend` from any custom safe list. A connector rule can be
+overridden by a granted agent exception. The floor takes precedence over that
+exception on governed connectors.
+
+With `dryRun: true`, the tool returns the rendered document and the ConfigMap's
+namespace, name and labels without writing.
 Applied, it creates or replaces the name's ConfigMap (`created: true|false`), waits for the watch
-to deliver it (`registered: true`) and returns the backend as `list_backends` reports it. A name
+to deliver it (`registered: true`) and returns the backend as `list_serving_backends` reports it. A name
 configured statically by the chart values is refused (`conflict`); a document failing the schema is
 refused with the field (`invalid_request`).
 
-**`remove_backend`** (destructive) — `name`, the backend's name as `list_backends` shows it (`kind`
+**`remove_serving_backend`** (destructive) — `name`, the backend's name as `list_serving_backends` shows it (`kind`
 is accepted for a backend named after its kind). With `dryRun: true` it lists the ConfigMap
 and the ModelConfigs that would go (`modelConfigs`). Applied, it removes model-manager's ModelConfigs of that
 backend as the caller (`unwired: [...]`), deletes the ConfigMap (`removed: true`) and waits for the
@@ -456,7 +479,7 @@ mode commit refuses it). The refusal names each one by model, ModelConfig and re
 instance created belongs to that instance's backend and is left in place. A static backend cannot be removed here; an absent
 document is `not_found`.
 
-**`list_backends`** lists static and registered backends alike, each with `source: static |
+**`list_serving_backends`** lists static and registered backends alike, each with `source: static |
 person | cluster-manager`, plus `invalid` when documents failed the schema. An empty list carries
 `backendsReason`, the `no_backend` wording below, so a caller tells an installation without a
 backend from a read that missed one — a ModelConfig labelled with a backend that is not listed is
@@ -465,24 +488,24 @@ left over from one that went. `get_info` answers the same beside its `backends`.
 ## Zero backends and static backends
 
 With neither `backend` nor `backends` set (the chart default) the process starts with no backend:
-`list_backends` and `get_info` answer an empty list with `backendsReason` (the wording below), and
-every backend-scoped tool (`check_fit`, `load_model`,
-`list_models`, …) answers `no_backend` (HTTP 412) naming the instance that answered (its
+`list_serving_backends` and `get_info` answer an empty list with `backendsReason` (the wording below), and
+every backend-scoped tool (`check_model_fit`, `serve_model`,
+`list_downloaded_models`, …) answers `no_backend` (HTTP 412) naming the instance that answered (its
 `--instance` and version), the namespace it watches for backend documents with how many are there
-(0 valid, plus the invalid ones `list_backends` lists) and both ways to register one:
+(0 valid, plus the invalid ones `list_serving_backends` lists) and both ways to register one:
 
 ```
 no_backend: no backend registered on model-manager <instance> <version>: 0 valid backend documents
 in namespace <namespace> (ConfigMaps labelled agent-platform.giantswarm.io/model-backend=true);
-register one with add_backend kind=kserve servingNamespace=<namespace> (cluster-manager registers
+register one with add_serving_backend kind=kserve kserve.servingNamespace=<namespace> (cluster-manager registers
 model-backend-kserve-<cluster> with the first GPU node pool it creates on a cluster, one per serving
-cluster) or add_backend kind=ollama|lmstudio|lemonade endpoint=<url>, or configure --backends
+cluster) or add_serving_backend kind=ollama|lmstudio|lemonade host.endpoint=<url>, or configure --backends
 ```
 
 With runtime registration off (`--namespace` empty) the answer says so and names `--backends` as
 the only way.
 
-**`check_fit` of a preset without a backend** answers what the preset declares instead, so a person
+**`check_model_fit` of a preset without a backend** answers what the preset declares instead, so a person
 learns what it needs — and sizes the GPU pool — before the pool, and with it the backend, exists.
 The presets are read from the **catalog** the agent-platform connectivity chart publishes where
 model-manager runs (the ServingPreset ConfigMaps of the preset namespace: chart value
@@ -532,6 +555,6 @@ When cluster-manager creates a GPU node pool or enables model serving on `<clust
 CAPI Cluster, `target.apiServer` and `target.caBundle` from the `<cluster>-kubeconfig` Secret's
 *cluster* section (never its user section), `target.servingNamespace` and `discovery.{namespace,
 name}` from where its release renders the discovery ConfigMap. It removes the document when the
-last pool goes or serving is disabled. Applying the ConfigMap directly and calling `add_backend`
+last pool goes or serving is disabled. Applying the ConfigMap directly and calling `add_serving_backend`
 are equivalent — the document is the API; a `ModelBackend` CRD would be the later hardening step
 and would keep this shape.
