@@ -160,7 +160,11 @@ func view(item *unstructured.Unstructured) ModelConfig {
 func IsSubscription(item *unstructured.Unstructured) bool {
 	provider, _, _ := unstructured.NestedString(item.Object, "spec", "provider")
 	credentialType, _, _ := unstructured.NestedString(item.Object, "spec", "openAI", "credentialType")
-	return strings.EqualFold(provider, "OpenAI") && credentialType == "chatgptOAuth" // #nosec G101 -- a credential type name, not a credential
+	apiFormat, _, _ := unstructured.NestedString(item.Object, "spec", "openAI", "apiFormat")
+	baseURL, _, _ := unstructured.NestedString(item.Object, "spec", "openAI", "baseUrl")
+	secret, _, _ := unstructured.NestedString(item.Object, "spec", "apiKeySecret")
+	return strings.EqualFold(provider, "OpenAI") && credentialType == "chatgptOAuth" && // #nosec G101 -- a credential type name
+		apiFormat == "responses" && baseURL == "" && secret == ""
 }
 
 // condition is the status and, for a set one, the message of the condition

@@ -45,9 +45,30 @@ func TestGetModelSeparatesAcceptanceFromServing(t *testing.T) {
 	require.True(t, *got.Accepted)
 	require.True(t, got.Ready)
 	require.Equal(t, "NotReady", got.ServingStatus)
+	require.Equal(t, "configured", got.KeyState)
 	encoded, err := json.Marshal(got)
 	require.NoError(t, err)
 	require.NotContains(t, string(encoded), "model-secret")
+}
+
+func TestSubscriptionRequiresItsCredentialShape(t *testing.T) {
+	for _, tt := range []struct {
+		name, format, endpoint, secret string
+		want                           bool
+	}{
+		{name: "subscription", format: "responses", want: true},
+		{name: "wrong API format", format: "completions"},
+		{name: "custom endpoint", format: "responses", endpoint: "https://models.example.invalid/v1"},
+		{name: "static key", format: "responses", secret: "model-secret"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			model := modelConfig(acmeNS, "test-model", map[string]any{
+				"provider": "OpenAI", "apiKeySecret": tt.secret,
+				"openAI": map[string]any{"credentialType": "chatgptOAuth", "apiFormat": tt.format, "baseUrl": tt.endpoint}, // #nosec G101 -- a credential type name
+			}, nil)
+			require.Equal(t, tt.want, IsSubscription(model))
+		})
+	}
 }
 
 func TestGetModelPreservesCallerDenial(t *testing.T) {

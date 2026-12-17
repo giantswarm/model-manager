@@ -14,17 +14,21 @@ import (
 )
 
 type AgentModel struct {
-	Name         string                  `json:"name"`
-	Namespace    string                  `json:"namespace"`
-	DisplayName  string                  `json:"displayName,omitempty"`
-	Provider     string                  `json:"provider,omitempty"`
-	Model        string                  `json:"model,omitempty"`
-	Subscription bool                    `json:"subscription,omitempty"`
-	Default      bool                    `json:"default,omitempty"`
-	Accepted     *bool                   `json:"accepted"`
-	Ready        bool                    `json:"ready"`
-	Message      string                  `json:"message"`
-	Permissions  *ModelConfigPermissions `json:"permissions,omitempty"`
+	Name          string                  `json:"name"`
+	Namespace     string                  `json:"namespace"`
+	DisplayName   string                  `json:"displayName,omitempty"`
+	Provider      string                  `json:"provider,omitempty"`
+	Model         string                  `json:"model,omitempty"`
+	Subscription  bool                    `json:"subscription,omitempty"`
+	Default       bool                    `json:"default,omitempty"`
+	KeyState      string                  `json:"keyState"`
+	MaxTokens     int64                   `json:"maxTokens,omitempty"`
+	PromptCaching *bool                   `json:"promptCaching,omitempty"`
+	CacheTTL      string                  `json:"cacheTTL,omitempty"`
+	Accepted      *bool                   `json:"accepted"`
+	Ready         bool                    `json:"ready"`
+	Message       string                  `json:"message"`
+	Permissions   *ModelConfigPermissions `json:"permissions,omitempty"`
 }
 
 type ModelDetail struct {
@@ -77,6 +81,19 @@ func agentModel(config ModelConfig) AgentModel {
 		Name: config.Name, Namespace: config.Namespace, DisplayName: config.DisplayName,
 		Provider: config.Provider, Model: config.Model, Subscription: config.Subscription,
 		Default: config.Default, Accepted: config.Accepted, Permissions: config.Permissions,
+		MaxTokens: config.MaxTokens, PromptCaching: config.PromptCaching, CacheTTL: config.CacheTTL,
+	}
+	switch {
+	case config.Subscription:
+		model.KeyState = "not_required"
+	case config.CredentialSecret == "":
+		model.KeyState = "unknown"
+	case config.ResolvedRefs == nil:
+		model.KeyState = "configured"
+	case *config.ResolvedRefs:
+		model.KeyState = "resolved"
+	default:
+		model.KeyState = "unresolved"
 	}
 	switch {
 	case config.Accepted == nil:

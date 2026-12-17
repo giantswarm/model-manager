@@ -115,10 +115,17 @@ components:
           type:
             - boolean
             - "null"
+        cacheTTL:
+          type: string
         default:
           type: boolean
         displayName:
           type: string
+        keyState:
+          type: string
+        maxTokens:
+          format: int64
+          type: integer
         message:
           type: string
         model:
@@ -129,6 +136,8 @@ components:
           type: string
         permissions:
           $ref: "#/components/schemas/ModelConfigPermissions"
+        promptCaching:
+          type: boolean
         provider:
           type: string
         ready:
@@ -138,6 +147,7 @@ components:
       required:
         - name
         - namespace
+        - keyState
         - accepted
         - ready
         - message
@@ -1225,10 +1235,17 @@ components:
           type:
             - boolean
             - "null"
+        cacheTTL:
+          type: string
         default:
           type: boolean
         displayName:
           type: string
+        keyState:
+          type: string
+        maxTokens:
+          format: int64
+          type: integer
         message:
           type: string
         model:
@@ -1239,6 +1256,8 @@ components:
           type: string
         permissions:
           $ref: "#/components/schemas/ModelConfigPermissions"
+        promptCaching:
+          type: boolean
         provider:
           type: string
         ready:
@@ -1251,6 +1270,7 @@ components:
         - servingStatus
         - name
         - namespace
+        - keyState
         - accepted
         - ready
         - message
