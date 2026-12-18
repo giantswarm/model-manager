@@ -42,6 +42,10 @@ var toolDocs = map[string]toolDoc{
 		summary: "List the models agents can call in the installation or an organization.",
 		details: "Set public to list the organization's public models. The caller's Kubernetes permissions decide access.",
 	},
+	ToolDeleteModel: {
+		summary: "Delete the ModelConfig of a model agents can call.",
+		details: "Apply deletes a model as the caller. Commit proposes the removal in the owning Git repository. This leaves credential Secrets and model weights in place.",
+	},
 	ToolListServedModels: {
 		summary: "List models in the serving lifecycle, including models starting, serving, failed or stopping.",
 		details: "If wiring.reason is \"model config missing\", call wire_model to restore the ModelConfig. " +

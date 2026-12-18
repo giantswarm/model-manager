@@ -20,6 +20,7 @@ import (
 	"github.com/giantswarm/mcp-toolkit/k8s/organization"
 
 	"github.com/giantswarm/model-manager/internal/backend"
+	"github.com/giantswarm/model-manager/internal/gitops"
 )
 
 // Owner names a place: the installation (no organization), an organization's
@@ -54,7 +55,8 @@ type Config struct {
 
 // Service resolves places and acts on their ModelConfigs.
 type Service struct {
-	cfg Config
+	cfg       Config
+	committer *gitops.Committer
 }
 
 // New builds the Service.
@@ -63,6 +65,11 @@ func New(cfg Config) (*Service, error) {
 		return nil, errors.New("organizations: own clients, caller clients, the kagent API version and the installation namespace are required")
 	}
 	return &Service{cfg: cfg}, nil
+}
+
+// WithCommitter enables ModelConfig changes through their owning Git source.
+func (s *Service) WithCommitter(committer *gitops.Committer) {
+	s.committer = committer
 }
 
 // resolver resolves organizations with the ModelConfig resource in use as

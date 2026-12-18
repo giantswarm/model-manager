@@ -12,7 +12,6 @@ var deprecatedTools = map[string]string{
 	"search_models":      ToolSearchModelCatalog,
 	"pull_model":         ToolDownloadModel,
 	"stop_download":      ToolStopModelDownload,
-	"delete_model":       ToolDeleteDownloadedModel,
 	"load_model":         ToolServeModel,
 	"unload_model":       ToolStopServingModel,
 	"list_loaded_models": ToolListServedModels,

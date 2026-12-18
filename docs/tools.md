@@ -452,41 +452,43 @@ lmstudio answers unsupported (LM Studio removes models only with `lms rm` on the
 ## `delete_model`
 
 ```text
-Deprecated: call delete_downloaded_model instead; model-manager 3.0 removes this name.
+Delete the ModelConfig of a model agents can call.
+
+Apply deletes a model as the caller. Commit proposes the removal in the owning Git repository. This leaves credential Secrets and model weights in place.
 ```
 
 ```json
 {
   "additionalProperties": false,
   "properties": {
-    "backend": {
-      "description": "Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend",
-      "type": "string"
-    },
     "dryRun": {
-      "description": "Write nothing; return the plan: whether the model is loaded and the ModelConfig the delete would unwire, or the backend's refusal",
+      "description": "Check the deletion without writing",
       "type": "boolean"
     },
     "mode": {
-      "description": "apply only: mode commit answers unsupported, naming what to do instead",
+      "default": "apply",
+      "description": "Delete live or propose the removal in Git",
       "enum": [
         "apply",
         "commit"
       ],
       "type": "string"
     },
-    "model": {
-      "description": "Model reference",
+    "name": {
+      "description": "Name of the model agents call",
       "type": "string"
     },
-    "unwire": {
-      "default": true,
-      "description": "Also remove the ModelConfig (default true)",
+    "organization": {
+      "description": "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's",
+      "type": "string"
+    },
+    "public": {
+      "description": "With organization: its public namespace, the models it shares with every person on the installation",
       "type": "boolean"
     }
   },
   "required": [
-    "model"
+    "name"
   ],
   "type": "object"
 }

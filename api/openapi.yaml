@@ -1230,6 +1230,28 @@ components:
         - ready
         - managed
       type: object
+    ModelDeletion:
+      additionalProperties: false
+      properties:
+        commit:
+          $ref: "#/components/schemas/Result"
+        deleted:
+          type: boolean
+        dryRun:
+          type: boolean
+        mode:
+          type: string
+        name:
+          type: string
+        namespace:
+          type: string
+      required:
+        - name
+        - namespace
+        - deleted
+        - dryRun
+        - mode
+      type: object
     ModelDetail:
       additionalProperties: false
       properties:
@@ -2586,6 +2608,60 @@ paths:
       summary: List the models agents can call in the installation or an organization.
       x-mcp-tool: list_models
   /api/v1/model-configs/{name}:
+    delete:
+      description: Apply deletes a model as the caller. Commit proposes the removal in the owning Git repository. This leaves credential Secrets and model weights in place.
+      operationId: delete_model
+      parameters:
+        - description: "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's"
+          explode: false
+          in: query
+          name: organization
+          schema:
+            description: "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's"
+            type: string
+        - description: "With organization: its public namespace, the models it shares with every person on the installation"
+          explode: false
+          in: query
+          name: public
+          schema:
+            description: "With organization: its public namespace, the models it shares with every person on the installation"
+            type: boolean
+        - description: Name of the model agents call
+          in: path
+          name: name
+          required: true
+          schema:
+            description: Name of the model agents call
+            type: string
+        - description: Delete live or propose the removal in Git
+          explode: false
+          in: query
+          name: mode
+          schema:
+            default: apply
+            description: Delete live or propose the removal in Git
+            enum:
+              - apply
+              - commit
+            type: string
+        - description: Check the deletion without writing
+          explode: false
+          in: query
+          name: dryRun
+          schema:
+            description: Check the deletion without writing
+            type: boolean
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelDeletion"
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+      summary: Delete the ModelConfig of a model agents can call.
+      x-mcp-tool: delete_model
     get:
       description: Configuration acceptance is independent of the serving workload. Serving status is Unknown if the target cannot be identified or read.
       operationId: get_model
@@ -2801,7 +2877,7 @@ paths:
   /api/v1/models/{name}:
     delete:
       description: "lmstudio answers unsupported (LM Studio removes models only with `lms rm` on the host): check list_serving_backends' delete capability, and use unwire_model there to drop only the ModelConfig."
-      operationId: delete_model
+      operationId: delete_downloaded_model
       parameters:
         - description: Model reference
           in: path
@@ -2810,20 +2886,20 @@ paths:
           schema:
             description: Model reference
             type: string
-        - description: Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend
+        - description: Backend holding the model; without it the model is resolved across backends, as list_serving_backends names it; optional with one backend
           explode: false
           in: query
           name: backend
           schema:
-            description: Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend
+            description: Backend holding the model; without it the model is resolved across backends, as list_serving_backends names it; optional with one backend
             type: string
-        - description: Also remove the ModelConfig (default true)
+        - description: Also delete the kagent ModelConfig (default true)
           explode: false
           in: query
-          name: unwire
+          name: deleteModelConfig
           schema:
             default: true
-            description: Also remove the ModelConfig (default true)
+            description: Also delete the kagent ModelConfig (default true)
             type: boolean
         - description: "Write nothing; return the plan: whether the model is loaded and the ModelConfig the delete would unwire, or the backend's refusal"
           explode: false
@@ -2852,7 +2928,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
       summary: Delete a downloaded model and, by default, its ModelConfig.
-      x-mcp-tool: delete_model
+      x-mcp-tool: delete_downloaded_model
     get:
       description: Cache inventory may create scan Pods that mount the model cache read-only.
       operationId: get_downloaded_model

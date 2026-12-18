@@ -7,6 +7,14 @@ A section is headed with the version that ships it (`## 1.26.0 - <title>`).
 A pull request that adds notes heads them `## Next - <title>`; the release
 renames each `Next` to its version.
 
+## Next - deleting model configuration and downloaded weights
+
+`delete_model` removes the addressed ModelConfig, without deleting downloaded
+weights or credential Secrets. Use `delete_downloaded_model` for cached
+weights. The REST routes are `DELETE /api/v1/model-configs/{name}` and
+`DELETE /api/v1/models/{name}` respectively. The weights route takes the
+`deleteModelConfig` query parameter in place of `unwire`.
+
 ## 2.0.0 - one schema and one refusal on both transports
 
 Tools state the input and output schemas huma generates for the REST

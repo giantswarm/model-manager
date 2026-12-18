@@ -628,7 +628,7 @@ func TestDeleteWithUnwireFalseKeepsTheModelConfig(t *testing.T) {
 	status, body := f.do(t, http.MethodPost, Prefix+"/models/wire", map[string]any{"model": "qwen3:0.6b"})
 	require.Equal(t, http.StatusOK, status, body)
 
-	status, body = f.do(t, http.MethodDelete, Prefix+"/models/qwen3:0.6b?unwire=false", nil)
+	status, body = f.do(t, http.MethodDelete, Prefix+"/models/qwen3:0.6b?deleteModelConfig=false", nil)
 	require.Equal(t, http.StatusOK, status, body)
 	require.Equal(t, true, body["deleted"])
 	require.Equal(t, false, body["unwired"])
@@ -659,7 +659,7 @@ func TestDeleteRepeatedAfterTheWeightsWentUnwires(t *testing.T) {
 
 	status, _ = f.do(t, http.MethodDelete, Prefix+"/models/qwen3:0.6b", nil)
 	assert.Equal(t, http.StatusNotFound, status)
-	status, _ = f.do(t, http.MethodDelete, Prefix+"/models/qwen3:0.6b?unwire=false", nil)
+	status, _ = f.do(t, http.MethodDelete, Prefix+"/models/qwen3:0.6b?deleteModelConfig=false", nil)
 	assert.Equal(t, http.StatusNotFound, status)
 }
 
