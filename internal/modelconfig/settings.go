@@ -1,9 +1,12 @@
-package organizations
+package modelconfig
 
 import (
+	"fmt"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
+	"github.com/giantswarm/model-manager/internal/backend"
 )
 
 // settingsBlock says where kagent's ModelConfig keeps a provider's settings:
@@ -13,6 +16,41 @@ type settingsBlock struct {
 	Key       string
 	Caching   bool
 	MaxTokens bool
+}
+
+func writeModelSettings(object *unstructured.Unstructured, changes ModelChanges) error {
+	provider, _, _ := unstructured.NestedString(object.Object, "spec", "provider")
+	block := settingsBlocks[strings.ToLower(provider)]
+	if changes.MaxTokens != nil {
+		switch {
+		case !block.MaxTokens || *changes.MaxTokens < 0:
+			return fmt.Errorf("%w: maxTokens requires a supported provider and a non-negative value", backend.ErrInvalid)
+		case *changes.MaxTokens == 0:
+			unstructured.RemoveNestedField(object.Object, "spec", block.Key, "maxTokens")
+		default:
+			if err := unstructured.SetNestedField(object.Object, *changes.MaxTokens, "spec", block.Key, "maxTokens"); err != nil {
+				return err
+			}
+		}
+	}
+	if changes.PromptCaching != nil || changes.CacheTTL != nil {
+		if !block.Caching {
+			return fmt.Errorf("%w: the provider does not support prompt caching settings", backend.ErrInvalid)
+		}
+	}
+	if changes.PromptCaching != nil {
+		if err := unstructured.SetNestedField(object.Object, *changes.PromptCaching, "spec", block.Key, "promptCaching"); err != nil {
+			return err
+		}
+	}
+	if changes.CacheTTL != nil {
+		if *changes.CacheTTL == "" {
+			unstructured.RemoveNestedField(object.Object, "spec", block.Key, "cacheTTL")
+		} else {
+			return unstructured.SetNestedField(object.Object, *changes.CacheTTL, "spec", block.Key, "cacheTTL")
+		}
+	}
+	return nil
 }
 
 var settingsBlocks = map[string]settingsBlock{

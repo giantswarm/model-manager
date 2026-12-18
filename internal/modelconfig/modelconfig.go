@@ -1,4 +1,4 @@
-package organizations
+package modelconfig
 
 import (
 	"context"
@@ -148,19 +148,26 @@ func view(item *unstructured.Unstructured) ModelConfig {
 	conds, _, _ := unstructured.NestedSlice(item.Object, "status", "conditions")
 	mc.Accepted, mc.Message = condition(conds, conditionAccepted)
 	mc.ResolvedRefs, _ = condition(conds, conditionResolvedRefs)
-	annotations := item.GetAnnotations()
-	labels := item.GetLabels()
-	mc.ManagedBy = labels[ManagedByLabel]
-	if annotations["meta.helm.sh/release-name"] != "" && annotations["meta.helm.sh/release-namespace"] != "" {
-		mc.ManagedBy = "Helm"
-	} else if labels["kustomize.toolkit.fluxcd.io/name"] != "" && labels["kustomize.toolkit.fluxcd.io/namespace"] != "" {
-		mc.ManagedBy = "Flux"
-	}
-	mc.DisplayName = annotations[DisplayNameAnnotation]
+	mc.ManagedBy = modelManagedBy(item)
+	mc.DisplayName = item.GetAnnotations()[DisplayNameAnnotation]
 	mc.Subscription = IsSubscription(item)
 	settings(item, &mc)
 	return mc
 }
+
+func modelManagedBy(item *unstructured.Unstructured) string {
+	annotations := item.GetAnnotations()
+	if annotations["meta.helm.sh/release-name"] != "" && annotations["meta.helm.sh/release-namespace"] != "" {
+		return "Helm"
+	}
+	labels := item.GetLabels()
+	if labels["kustomize.toolkit.fluxcd.io/name"] != "" && labels["kustomize.toolkit.fluxcd.io/namespace"] != "" {
+		return "Flux"
+	}
+	return labels[ManagedByLabel]
+}
+
+const chatGPTSubscription = "chatgptOAuth"
 
 // IsSubscription reports whether a ModelConfig runs on a person's ChatGPT
 // subscription, from its shape alone.
@@ -170,7 +177,7 @@ func IsSubscription(item *unstructured.Unstructured) bool {
 	apiFormat, _, _ := unstructured.NestedString(item.Object, "spec", "openAI", "apiFormat")
 	baseURL, _, _ := unstructured.NestedString(item.Object, "spec", "openAI", "baseUrl")
 	secret, _, _ := unstructured.NestedString(item.Object, "spec", "apiKeySecret")
-	return strings.EqualFold(provider, "OpenAI") && credentialType == "chatgptOAuth" && // #nosec G101 -- a credential type name
+	return strings.EqualFold(provider, "OpenAI") && credentialType == chatGPTSubscription &&
 		apiFormat == "responses" && baseURL == "" && secret == ""
 }
 

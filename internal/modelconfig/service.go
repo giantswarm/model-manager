@@ -1,11 +1,11 @@
-// Package organizations reads and writes the kagent ModelConfigs of a place:
+// Package modelconfig reads and writes the kagent ModelConfigs of a place:
 // the installation's own namespace, or an Agent Platform organization's
 // namespace or public namespace. A place is named by an owner, never by a
 // namespace: no organization is the installation's models, organization is
 // that organization's, and with public its public namespace. Every read and
 // write is the caller's own; model-manager's identity only reads the
 // Organization and its namespace to resolve the place.
-package organizations
+package modelconfig
 
 import (
 	"context"
@@ -19,7 +19,10 @@ import (
 	toolkitk8s "github.com/giantswarm/mcp-toolkit/k8s"
 	"github.com/giantswarm/mcp-toolkit/k8s/organization"
 
+	"github.com/giantswarm/credential-api/client"
+
 	"github.com/giantswarm/model-manager/internal/backend"
+	"github.com/giantswarm/model-manager/internal/gitops"
 )
 
 // Owner names a place: the installation (no organization), an organization's
@@ -39,6 +42,7 @@ func (o Owner) Validate() error {
 
 // Config is what the Service needs.
 type Config struct {
+	CredentialAPI *client.Client
 	// Own are model-manager's own clients: they read the Organization and
 	// its namespace, and nothing else.
 	Own *toolkitk8s.Clients
@@ -54,15 +58,21 @@ type Config struct {
 
 // Service resolves places and acts on their ModelConfigs.
 type Service struct {
-	cfg Config
+	cfg       Config
+	committer *gitops.Committer
 }
 
 // New builds the Service.
 func New(cfg Config) (*Service, error) {
 	if cfg.Own == nil || cfg.Callers == nil || cfg.APIVersion == nil || cfg.InstallationNamespace == "" {
-		return nil, errors.New("organizations: own clients, caller clients, the kagent API version and the installation namespace are required")
+		return nil, errors.New("modelconfig: own clients, caller clients, the kagent API version and the installation namespace are required")
 	}
 	return &Service{cfg: cfg}, nil
+}
+
+// WithCommitter enables ModelConfig changes through their owning Git source.
+func (s *Service) WithCommitter(committer *gitops.Committer) {
+	s.committer = committer
 }
 
 // resolver resolves organizations with the ModelConfig resource in use as

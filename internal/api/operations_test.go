@@ -211,7 +211,7 @@ func TestWriteOperationsAnswerAlikeOnBothTransports(t *testing.T) {
 		{name: "unload", tool: ToolStopServingModel, args: map[string]any{"model": model}, method: http.MethodPost, path: "/models/unload", status: http.StatusOK},
 		{name: "unload dry run", tool: ToolStopServingModel, args: map[string]any{"model": model, "dryRun": true}, method: http.MethodPost, path: "/models/unload", status: http.StatusOK},
 		{name: "delete", tool: ToolDeleteDownloadedModel, args: map[string]any{"model": model}, method: http.MethodDelete, path: encoded, status: http.StatusOK},
-		{name: "delete keeping the ModelConfig", tool: ToolDeleteDownloadedModel, args: map[string]any{"model": model, "deleteModelConfig": false}, method: http.MethodDelete, path: encoded + "?unwire=false", status: http.StatusOK},
+		{name: "delete keeping the ModelConfig", tool: ToolDeleteDownloadedModel, args: map[string]any{"model": model, "deleteModelConfig": false}, method: http.MethodDelete, path: encoded + "?deleteModelConfig=false", status: http.StatusOK},
 		{name: "delete dry run", tool: ToolDeleteDownloadedModel, args: map[string]any{"model": model, "dryRun": true}, method: http.MethodDelete, path: encoded + "?dryRun=true", status: http.StatusOK},
 		{name: "delete commit", tool: ToolDeleteDownloadedModel, args: map[string]any{"model": model, "mode": "commit"}, method: http.MethodDelete, path: encoded + "?mode=commit", status: http.StatusNotImplemented, code: "unsupported"},
 		{name: "delete missing", tool: ToolDeleteDownloadedModel, args: map[string]any{"model": "missing:1b"}, method: http.MethodDelete, path: "/models/missing:1b", status: http.StatusNotFound, code: "not_found"},
