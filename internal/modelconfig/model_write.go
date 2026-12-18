@@ -9,6 +9,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/util/validation"
+	"k8s.io/utils/ptr"
 
 	"github.com/giantswarm/model-manager/internal/backend"
 	"github.com/giantswarm/model-manager/internal/gitops"
@@ -30,17 +31,26 @@ type ModelChanges struct {
 }
 
 type CreateModel struct {
-	Name         string `json:"name" doc:"ModelConfig name"`
-	Provider     string `json:"provider" doc:"Kagent ModelConfig provider, such as Anthropic or OpenAI"`
-	Subscription bool   `json:"subscription,omitempty" doc:"Use the session owner's ChatGPT subscription with OpenAI"`
-	ProjectID    string `json:"projectID,omitempty" doc:"Google project ID for Vertex AI"`
-	Location     string `json:"location,omitempty" doc:"Google location for Vertex AI"`
+	NewKeyRequestID string `json:"newKeyRequestId,omitempty" maxLength:"128" doc:"Request a secure form to enter a new key. Repeat the same model request with this ID after saving the key"`
+	Name            string `json:"name" doc:"ModelConfig name"`
+	Provider        string `json:"provider" doc:"Kagent ModelConfig provider, such as Anthropic or OpenAI"`
+	Subscription    bool   `json:"subscription,omitempty" doc:"Use the session owner's ChatGPT subscription with OpenAI"`
+	ProjectID       string `json:"projectID,omitempty" doc:"Google project ID for Vertex AI"`
+	Location        string `json:"location,omitempty" doc:"Google location for Vertex AI"`
 	ModelChanges
 }
 
 type ModelWriteOptions struct {
 	Mode   string `json:"mode,omitempty" enum:"apply,commit" default:"apply" doc:"Apply directly or propose the change in Git"`
 	DryRun bool   `json:"dryRun,omitempty" doc:"Check the change without writing"`
+}
+
+type ModelCreationResult struct {
+	Model    *AgentModel    `json:"model,omitempty"`
+	KeyInput *ModelKeyInput `json:"keyInput,omitempty"`
+	Mode     string         `json:"mode"`
+	DryRun   bool           `json:"dryRun"`
+	Commit   *gitops.Result `json:"commit,omitempty"`
 }
 
 type ModelWriteResult struct {
@@ -66,7 +76,7 @@ func modelWriteMode(mode string) (string, error) {
 	}
 }
 
-func (s *Service) CreateModel(ctx context.Context, place *Place, request CreateModel, options ModelWriteOptions) (*ModelWriteResult, error) {
+func (s *Service) CreateModel(ctx context.Context, place *Place, request CreateModel, options ModelWriteOptions) (*ModelCreationResult, error) {
 	mode, err := modelWriteMode(options.Mode)
 	if err != nil {
 		return nil, err
@@ -74,6 +84,16 @@ func (s *Service) CreateModel(ctx context.Context, place *Place, request CreateM
 	if len(validation.IsDNS1123Subdomain(request.Name)) != 0 || strings.TrimSpace(request.Provider) == "" || request.Model == nil || strings.TrimSpace(*request.Model) == "" {
 		return nil, fmt.Errorf("%w: a valid name, provider and model identifier are required", backend.ErrInvalid)
 	}
+	if request.NewKeyRequestID != "" {
+		if request.Subscription || request.Credential != nil {
+			return nil, fmt.Errorf("%w: new key entry requires a model without a subscription or existing credential reference", backend.ErrInvalid)
+		}
+		return s.createModelWithNewKey(ctx, place, request, options, mode)
+	}
+	return s.createModel(ctx, place, request, options, mode, nil)
+}
+
+func (s *Service) createModel(ctx context.Context, place *Place, request CreateModel, options ModelWriteOptions, mode string, encryptedKey *gitops.EncryptedModelKey) (*ModelCreationResult, error) {
 	if request.Subscription {
 		if request.Provider != "OpenAI" || request.Credential != nil {
 			return nil, fmt.Errorf("%w: a subscription model uses OpenAI without a credential reference", backend.ErrInvalid)
@@ -108,9 +128,9 @@ func (s *Service) CreateModel(ctx context.Context, place *Place, request CreateM
 	if err != nil {
 		return nil, kubeError(err, "create ModelConfig "+place.Namespace+"/"+request.Name)
 	}
-	result := &ModelWriteResult{Mode: mode, DryRun: options.DryRun, Model: agentModel(view(admitted))}
+	result := &ModelCreationResult{Mode: mode, DryRun: options.DryRun, Model: ptr.To(agentModel(view(admitted)))}
 	if mode == modelModeCommit {
-		result.Commit, err = s.commitModelWrite(ctx, options.DryRun, object, nil, nil)
+		result.Commit, err = s.commitModelWrite(ctx, options.DryRun, object, nil, nil, encryptedKey)
 		if err != nil {
 			return nil, err
 		}
@@ -149,7 +169,7 @@ func (s *Service) UpdateModel(ctx context.Context, place *Place, name string, ch
 			}
 			result.Model = agentModel(view(source))
 			return nil
-		})
+		}, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -175,7 +195,7 @@ func (s *Service) UpdateModel(ctx context.Context, place *Place, name string, ch
 	return result, nil
 }
 
-func (s *Service) commitModelWrite(ctx context.Context, dryRun bool, desired, existing *unstructured.Unstructured, transform func(*unstructured.Unstructured) error) (*gitops.Result, error) {
+func (s *Service) commitModelWrite(ctx context.Context, dryRun bool, desired, existing *unstructured.Unstructured, transform func(*unstructured.Unstructured) error, encryptedKey *gitops.EncryptedModelKey) (*gitops.Result, error) {
 	if s.committer == nil {
 		return nil, fmt.Errorf("%w: GitOps commit mode is not configured", backend.ErrUnsupported)
 	}
@@ -187,7 +207,7 @@ func (s *Service) commitModelWrite(ctx context.Context, dryRun bool, desired, ex
 		Namespace: desired.GetNamespace(), Write: []*unstructured.Unstructured{desired}, Existing: existing,
 		Verb: verb, Subject: desired.GetName(), Tool: verb + "_model", DryRun: dryRun,
 		Summary:    fmt.Sprintf("Changes ModelConfig %s/%s", desired.GetNamespace(), desired.GetName()),
-		ModelWrite: &gitops.ModelWrite{Transform: transform},
+		ModelWrite: &gitops.ModelWrite{Transform: transform, EncryptedKey: encryptedKey},
 	})
 }
 

@@ -226,7 +226,7 @@ type CreateAgentModelInput struct {
 	modelconfig.ModelWriteOptions
 }
 
-func (o *operations) createAgentModel(ctx context.Context, in CreateAgentModelInput) (*modelconfig.ModelWriteResult, error) {
+func (o *operations) createAgentModel(ctx context.Context, in CreateAgentModelInput) (*modelconfig.ModelCreationResult, error) {
 	place, err := o.modelPlace(ctx, in.Owner)
 	if err != nil {
 		return nil, err

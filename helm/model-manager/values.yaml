@@ -128,6 +128,13 @@ kagent:
 oauth:  # @schema hidden: true
   enabled: false
 
+# Credential API for entering a new model key. Set apiURL to enable the client.
+credentials:
+  # Base URL of credential-api, usually its in-cluster Service.
+  apiURL: ""
+  # Audience of the projected ServiceAccount token.
+  audience: credential-api
+
 github:
   # -- Offer commit mode (`mode: commit` on `wire_model` and `unwire_model`:
   # the pull request opened as the person in the repository that owns the

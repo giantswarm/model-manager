@@ -48,7 +48,7 @@ var toolDocs = map[string]toolDoc{
 	},
 	ToolCreateModel: {
 		summary: "Create a ModelConfig that agents can call.",
-		details: "Select an existing credential reference or a ChatGPT subscription. Apply writes as the caller. Commit proposes the configuration in Git.",
+		details: "Select an existing credential reference or a ChatGPT subscription. newKeyRequestId opens a credential-api form for a new key. Repeat the same request after saving the key. Apply writes as the caller. Commit proposes the configuration and any new encrypted Secret together in Git.",
 	},
 	ToolSetDefaultModel: {
 		summary: "Select the default model for the installation or an organization.",

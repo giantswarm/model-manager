@@ -411,6 +411,10 @@ components:
         name:
           description: ModelConfig name
           type: string
+        newKeyRequestId:
+          description: Request a secure form to enter a new key. Repeat the same model request with this ID after saving the key
+          maxLength: 128
+          type: string
         organization:
           description: "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's"
           type: string
@@ -1307,6 +1311,23 @@ components:
         - ready
         - managed
       type: object
+    ModelCreationResult:
+      additionalProperties: false
+      properties:
+        commit:
+          $ref: "#/components/schemas/Result"
+        dryRun:
+          type: boolean
+        keyInput:
+          $ref: "#/components/schemas/ModelKeyInput"
+        mode:
+          type: string
+        model:
+          $ref: "#/components/schemas/AgentModel"
+      required:
+        - mode
+        - dryRun
+      type: object
     ModelDeletion:
       additionalProperties: false
       properties:
@@ -1377,6 +1398,18 @@ components:
         - accepted
         - ready
         - message
+      type: object
+    ModelKeyInput:
+      additionalProperties: false
+      properties:
+        operationId:
+          type: string
+        url:
+          description: Open this page to enter the key, then repeat the same model request
+          type: string
+      required:
+        - operationId
+        - url
       type: object
     ModelSecretRef:
       additionalProperties: false
@@ -2784,7 +2817,7 @@ paths:
       summary: List the models agents can call in the installation or an organization.
       x-mcp-tool: list_models
     post:
-      description: Select an existing credential reference or a ChatGPT subscription. Apply writes as the caller. Commit proposes the configuration in Git.
+      description: Select an existing credential reference or a ChatGPT subscription. newKeyRequestId opens a credential-api form for a new key. Repeat the same request after saving the key. Apply writes as the caller. Commit proposes the configuration and any new encrypted Secret together in Git.
       operationId: create_model
       requestBody:
         content:
@@ -2797,7 +2830,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ModelWriteResult"
+                $ref: "#/components/schemas/ModelCreationResult"
           description: OK
         "401":
           $ref: "#/components/responses/Unauthorized"

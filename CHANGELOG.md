@@ -7,6 +7,8 @@ The changes of each release are in its notes on GitHub Releases:
 
 ### Added
 
+- `create_model` can open a secure key entry form through credential-api in apply and commit modes.
+
 - `set_default_model` and its REST endpoint select an existing ModelConfig as the default in its namespace.
 
 - `create_model` and `update_model` and their REST endpoints create and edit agent model configurations in apply or GitOps commit mode. They accept existing key Secret references and support ChatGPT subscription model configurations.
