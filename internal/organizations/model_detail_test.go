@@ -83,3 +83,32 @@ func TestGetModelPreservesCallerDenial(t *testing.T) {
 	_, err = s.GetModel(t.Context(), place, "private-model", nil)
 	require.ErrorIs(t, err, backend.ErrForbidden)
 }
+
+func TestAgentModelsReportHelmAndFluxOwnership(t *testing.T) {
+	fluxLabels := map[string]string{
+		"kustomize.toolkit.fluxcd.io/name":      "models",
+		"kustomize.toolkit.fluxcd.io/namespace": "flux-system",
+	}
+	model := modelConfig(acmeNS, "helm-model", map[string]any{"provider": "OpenAI", "model": "model-id"}, map[string]string{
+		"meta.helm.sh/release-name":      "installed-models",
+		"meta.helm.sh/release-namespace": "platform",
+	})
+	model.SetLabels(fluxLabels)
+	fluxModel := modelConfig(acmeNS, "flux-model", map[string]any{"provider": "OpenAI", "model": "model-id"}, nil)
+	fluxModel.SetLabels(fluxLabels)
+	s := service(t, everything, acmeOrganization(), model, fluxModel)
+	place, err := s.Place(t.Context(), Owner{Organization: acme})
+	require.NoError(t, err)
+
+	list, err := s.ListAgentModels(t.Context(), place)
+	require.NoError(t, err)
+	require.Len(t, list.Models, 2)
+	require.Equal(t, "flux-model", list.Models[0].Name)
+	require.Equal(t, "Flux", list.Models[0].ManagedBy)
+	require.Equal(t, "helm-model", list.Models[1].Name)
+	require.Equal(t, "Helm", list.Models[1].ManagedBy)
+
+	detail, err := s.GetModel(t.Context(), place, model.GetName(), nil)
+	require.NoError(t, err)
+	require.Equal(t, "Helm", detail.ManagedBy)
+}

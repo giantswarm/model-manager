@@ -148,8 +148,15 @@ func view(item *unstructured.Unstructured) ModelConfig {
 	conds, _, _ := unstructured.NestedSlice(item.Object, "status", "conditions")
 	mc.Accepted, mc.Message = condition(conds, conditionAccepted)
 	mc.ResolvedRefs, _ = condition(conds, conditionResolvedRefs)
-	mc.ManagedBy = item.GetLabels()[ManagedByLabel]
-	mc.DisplayName = item.GetAnnotations()[DisplayNameAnnotation]
+	annotations := item.GetAnnotations()
+	labels := item.GetLabels()
+	mc.ManagedBy = labels[ManagedByLabel]
+	if annotations["meta.helm.sh/release-name"] != "" && annotations["meta.helm.sh/release-namespace"] != "" {
+		mc.ManagedBy = "Helm"
+	} else if labels["kustomize.toolkit.fluxcd.io/name"] != "" && labels["kustomize.toolkit.fluxcd.io/namespace"] != "" {
+		mc.ManagedBy = "Flux"
+	}
+	mc.DisplayName = annotations[DisplayNameAnnotation]
 	mc.Subscription = IsSubscription(item)
 	settings(item, &mc)
 	return mc

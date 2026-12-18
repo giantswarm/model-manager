@@ -123,6 +123,8 @@ components:
           type: string
         keyState:
           type: string
+        managedBy:
+          type: string
         maxTokens:
           format: int64
           type: integer
@@ -1242,6 +1244,8 @@ components:
         displayName:
           type: string
         keyState:
+          type: string
+        managedBy:
           type: string
         maxTokens:
           format: int64
