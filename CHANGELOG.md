@@ -7,6 +7,8 @@ The changes of each release are in its notes on GitHub Releases:
 
 ### Added
 
+- `replace_model_key` and its REST endpoint enter a new key and update the selected model to use it in apply or commit mode.
+
 - `create_model` can open a secure key entry form through credential-api in apply and commit modes.
 
 - `set_default_model` and its REST endpoint select an existing ModelConfig as the default in its namespace.

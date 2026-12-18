@@ -1411,6 +1411,23 @@ components:
         - operationId
         - url
       type: object
+    ModelKeyReplacementResult:
+      additionalProperties: false
+      properties:
+        commit:
+          $ref: "#/components/schemas/Result"
+        dryRun:
+          type: boolean
+        keyInput:
+          $ref: "#/components/schemas/ModelKeyInput"
+        mode:
+          type: string
+        model:
+          $ref: "#/components/schemas/AgentModel"
+      required:
+        - mode
+        - dryRun
+      type: object
     ModelSecretRef:
       additionalProperties: false
       properties:
@@ -1939,6 +1956,36 @@ components:
         - configMap
         - removed
         - deregistered
+      type: object
+    ReplaceAgentModelKeyInput:
+      additionalProperties: false
+      properties:
+        dryRun:
+          description: Check the change without writing
+          type: boolean
+        mode:
+          default: apply
+          description: Apply directly or propose the change in Git
+          enum:
+            - apply
+            - commit
+          type: string
+        name:
+          description: Name of the existing ModelConfig whose key to replace
+          type: string
+        newKeyRequestId:
+          description: Request ID for the key entry form. Repeat the same ID after saving the key
+          maxLength: 128
+          type: string
+        organization:
+          description: "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's"
+          type: string
+        public:
+          description: "With organization: its public namespace, the models it shares with every person on the installation"
+          type: boolean
+      required:
+        - name
+        - newKeyRequestId
       type: object
     Result:
       additionalProperties: false
@@ -2857,6 +2904,27 @@ paths:
           $ref: "#/components/responses/Unauthorized"
       summary: Select the default model for the installation or an organization.
       x-mcp-tool: set_default_model
+  /api/v1/model-configs/replace-key:
+    post:
+      description: Enter the new key on credential-api, then repeat the same request. The model uses a new Secret. Other models that reference the previous Secret keep using it. Commit proposes the encrypted Secret and updated ModelConfig together.
+      operationId: replace_model_key
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReplaceAgentModelKeyInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelKeyReplacementResult"
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+      summary: Replace the key used by one model.
+      x-mcp-tool: replace_model_key
   /api/v1/model-configs/update:
     post:
       description: Omitted properties keep their current values. Commit changes the manifest in Git. Models owned by Helm are edited through Helm values.

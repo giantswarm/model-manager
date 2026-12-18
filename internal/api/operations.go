@@ -405,3 +405,18 @@ func (o *operations) setDefaultAgentModel(ctx context.Context, input SetDefaultA
 	}
 	return o.modelConfigs.SetDefaultModel(ctx, place, input.Name, input.ModelWriteOptions)
 }
+
+type ReplaceAgentModelKeyInput struct {
+	Owner
+	Name            string `json:"name" doc:"Name of the existing ModelConfig whose key to replace"`
+	NewKeyRequestID string `json:"newKeyRequestId" maxLength:"128" doc:"Request ID for the key entry form. Repeat the same ID after saving the key"`
+	modelconfig.ModelWriteOptions
+}
+
+func (o *operations) replaceAgentModelKey(ctx context.Context, input ReplaceAgentModelKeyInput) (*modelconfig.ModelKeyReplacementResult, error) {
+	place, err := o.modelPlace(ctx, input.Owner)
+	if err != nil {
+		return nil, err
+	}
+	return o.modelConfigs.ReplaceModelKey(ctx, place, input.Name, input.NewKeyRequestID, input.ModelWriteOptions)
+}
