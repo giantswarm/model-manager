@@ -19,6 +19,8 @@ import (
 	toolkitk8s "github.com/giantswarm/mcp-toolkit/k8s"
 	"github.com/giantswarm/mcp-toolkit/k8s/organization"
 
+	"github.com/giantswarm/credential-api/client"
+
 	"github.com/giantswarm/model-manager/internal/backend"
 	"github.com/giantswarm/model-manager/internal/gitops"
 )
@@ -40,6 +42,7 @@ func (o Owner) Validate() error {
 
 // Config is what the Service needs.
 type Config struct {
+	CredentialAPI *client.Client
 	// Own are model-manager's own clients: they read the Organization and
 	// its namespace, and nothing else.
 	Own *toolkitk8s.Clients

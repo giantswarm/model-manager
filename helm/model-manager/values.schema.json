@@ -5579,6 +5579,18 @@
         "clusterID": {
             "type": "string"
         },
+        "credentials": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "apiURL": {
+                    "type": "string"
+                },
+                "audience": {
+                    "type": "string"
+                }
+            }
+        },
         "externalDNSIP": {
             "type": "string"
         },

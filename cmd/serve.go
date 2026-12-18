@@ -27,6 +27,8 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/openapi"
 
+	credentialclient "github.com/giantswarm/credential-api/client"
+
 	"github.com/giantswarm/model-manager/internal/api"
 	"github.com/giantswarm/model-manager/internal/backend"
 	"github.com/giantswarm/model-manager/internal/backend/kserve"
@@ -97,6 +99,8 @@ type serveOptions struct {
 	ssoAllowPrivateIPJWKSHosts    string
 	allowPublicClientRegistration bool
 	downstreamOAuth               bool
+	credentialAPIURL              string
+	credentialAPITokenFile        string
 	githubAPIURL                  string
 	githubExchangeEndpoint        string
 	githubExchangeClient          string
@@ -237,6 +241,8 @@ environment variable named next to it; flags win over the environment.`,
 	f.StringVar(&o.ssoAllowPrivateIPJWKSHosts, "sso-allow-private-ip-jwks-hosts", envOr("SSO_ALLOW_PRIVATE_IP_JWKS_HOSTS", ""), "Deprecated: set OAUTH_ALLOW_PRIVATE_IP_JWKS_HOSTS (SSO_ALLOW_PRIVATE_IP_JWKS_HOSTS)")
 	f.BoolVar(&o.allowPublicClientRegistration, "allow-public-client-registration", envBool("MODEL_MANAGER_OAUTH_ALLOW_PUBLIC_REGISTRATION", false), "Deprecated: set OAUTH_ALLOW_PUBLIC_CLIENT_REGISTRATION (MODEL_MANAGER_OAUTH_ALLOW_PUBLIC_REGISTRATION)")
 	f.BoolVar(&o.downstreamOAuth, "downstream-oauth", envBool("MODEL_MANAGER_DOWNSTREAM_OAUTH", false), "Use the caller's provider ID token for request-scoped Kubernetes operations. Local gateway reconciliation uses the ServiceAccount. Requires --enable-oauth and an API server that trusts the provider (MODEL_MANAGER_DOWNSTREAM_OAUTH)")
+	f.StringVar(&o.credentialAPIURL, "credential-api-url", envOr("MODEL_MANAGER_CREDENTIAL_API_URL", ""), "Base URL of credential-api")
+	f.StringVar(&o.credentialAPITokenFile, "credential-api-token-file", envOr("MODEL_MANAGER_CREDENTIAL_API_TOKEN_FILE", ""), "Projected ServiceAccount token file for credential-api")
 	f.StringVar(&o.githubExchangeEndpoint, "github-token-exchange-endpoint", envOr("MODEL_MANAGER_GITHUB_TOKEN_EXCHANGE_ENDPOINT", ""), "RFC 8693 endpoint (muster's broker) that releases the person's GitHub App user access token for commit mode, in place of the App-pinned registration (MODEL_MANAGER_GITHUB_TOKEN_EXCHANGE_ENDPOINT)")
 	f.StringVar(&o.githubExchangeClient, "github-token-exchange-client-id", envOr("MODEL_MANAGER_GITHUB_TOKEN_EXCHANGE_CLIENT_ID", ""), "Confidential token exchange client ID; wins over --github-token-exchange-client-id-file (MODEL_MANAGER_GITHUB_TOKEN_EXCHANGE_CLIENT_ID)")
 	f.StringVar(&o.githubExchangeClientFile, "github-token-exchange-client-id-file", envOr("MODEL_MANAGER_GITHUB_TOKEN_EXCHANGE_CLIENT_ID_FILE", ""), "Mounted confidential client ID file, read at startup when --github-token-exchange-client-id is empty (MODEL_MANAGER_GITHUB_TOKEN_EXCHANGE_CLIENT_ID_FILE)")
@@ -298,6 +304,17 @@ func runServe(ctx context.Context, o *serveOptions) error {
 
 	if !o.wiringDisabled && strings.TrimSpace(o.instance) == "" {
 		return fmt.Errorf("--instance is empty: agent wiring records the instance that creates a ModelConfig, so it deletes only its own; name this model-manager or set --disable-wiring")
+	}
+
+	var credentialAPI *credentialclient.Client
+	if o.credentialAPIURL != "" || o.credentialAPITokenFile != "" {
+		if o.credentialAPIURL == "" || o.credentialAPITokenFile == "" || !o.downstreamOAuth || o.wiringDisabled {
+			return fmt.Errorf("credential-api requires its URL, projected token file, downstream OAuth and agent wiring")
+		}
+		credentialAPI, err = credentialclient.New(o.credentialAPIURL, credentialclient.TokenFile(o.credentialAPITokenFile), nil)
+		if err != nil {
+			return fmt.Errorf("configure credential-api: %w", err)
+		}
 	}
 
 	var oauthSettings oauthconfig.Settings
@@ -418,6 +435,7 @@ func runServe(ctx context.Context, o *serveOptions) error {
 		wirer = k
 		wiringInfo = &service.WiringInfo{Namespace: k.Namespace(), APIVersion: k.APIVersion(), Instance: k.Instance()}
 		modelConfigs, err = modelconfig.New(modelconfig.Config{
+			CredentialAPI:         credentialAPI,
 			Own:                   clients.Clients,
 			Callers:               clients.For,
 			InstallationNamespace: k.Namespace(),

@@ -17,6 +17,7 @@ import (
 
 	"github.com/giantswarm/model-manager/internal/buildinfo"
 	"github.com/giantswarm/model-manager/internal/gitops"
+	"github.com/giantswarm/model-manager/internal/modelconfig"
 	"github.com/giantswarm/model-manager/internal/service"
 )
 
@@ -274,6 +275,12 @@ func addTool[I, O any](s *mcpserver.MCPServer, tool mcp.Tool, run func(context.C
 		if err != nil {
 			return errResult(ctx, err), nil
 		}
+		if result, ok := any(out).(*modelconfig.ModelCreationResult); ok && result.KeyInput != nil && supportsURLInput(ctx) {
+			return nil, mcp.URLElicitationRequiredError{Elicitations: []mcp.ElicitationParams{{
+				Mode: mcp.ElicitationModeURL, ElicitationID: result.KeyInput.OperationID, URL: result.KeyInput.URL,
+				Message: "Enter the model key on credential-api, then repeat the same model request.",
+			}}}
+		}
 		return mcp.NewToolResultStructuredOnly(out), nil
 	})
 }
@@ -326,4 +333,15 @@ func withStructured(res *mcp.CallToolResult, structured map[string]any) *mcp.Cal
 	}
 	res.StructuredContent = structured
 	return res
+}
+
+func supportsURLInput(ctx context.Context) bool {
+	var capabilities *mcp.ClientCapabilities
+	if info := mcpserver.RequestProtocolInfoFromContext(ctx); info != nil && info.Modern {
+		capabilities = info.ClientCapabilities
+	} else if session, ok := mcpserver.ClientSessionFromContext(ctx).(mcpserver.SessionWithClientInfo); ok {
+		declared := session.GetClientCapabilities()
+		capabilities = &declared
+	}
+	return capabilities != nil && capabilities.Elicitation != nil && capabilities.Elicitation.URL != nil
 }
