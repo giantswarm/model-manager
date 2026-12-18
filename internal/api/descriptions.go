@@ -50,6 +50,10 @@ var toolDocs = map[string]toolDoc{
 		summary: "Create a ModelConfig that agents can call.",
 		details: "Select an existing credential reference or a ChatGPT subscription. Apply writes as the caller. Commit proposes the configuration in Git.",
 	},
+	ToolSetDefaultModel: {
+		summary: "Select the default model for the installation or an organization.",
+		details: "Selects an existing ModelConfig and clears any other default marks in that namespace. Commit proposes the changes together in one GitOps source. Change Helm-owned defaults in Helm values.",
+	},
 	ToolUpdateModel: {
 		summary: "Change a model's identifier, display name, settings or existing credential reference.",
 		details: "Omitted properties keep their current values. Commit changes the manifest in Git. Models owned by Helm are edited through Helm values.",

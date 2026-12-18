@@ -37,6 +37,7 @@ Generated from the registered tools (`make tools-doc`); through muster every too
 | `search_model_catalog` | read-only |
 | `search_models` | read-only |
 | `serve_model` | write |
+| `set_default_model` | write, destructive |
 | `stop_download` | write, destructive |
 | `stop_model_download` | write, destructive |
 | `stop_serving_model` | write, destructive |
@@ -1349,6 +1350,51 @@ kserve: refused with unavailable, nothing created, without the llm-d control pla
       "type": "boolean"
     }
   },
+  "type": "object"
+}
+```
+
+## `set_default_model`
+
+```text
+Select the default model for the installation or an organization.
+
+Selects an existing ModelConfig and clears any other default marks in that namespace. Commit proposes the changes together in one GitOps source. Change Helm-owned defaults in Helm values.
+```
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "dryRun": {
+      "description": "Check the change without writing",
+      "type": "boolean"
+    },
+    "mode": {
+      "default": "apply",
+      "description": "Apply directly or propose the change in Git",
+      "enum": [
+        "apply",
+        "commit"
+      ],
+      "type": "string"
+    },
+    "name": {
+      "description": "Name of the existing ModelConfig to select",
+      "type": "string"
+    },
+    "organization": {
+      "description": "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's",
+      "type": "string"
+    },
+    "public": {
+      "description": "With organization: its public namespace, the models it shares with every person on the installation",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "name"
+  ],
   "type": "object"
 }
 ```

@@ -200,13 +200,14 @@ type Request struct {
 	DryRun                       bool
 	// RequireMatchingRemoval checks that each removed file defines exactly the object being removed.
 	RequireMatchingRemoval bool
-	// ModelWrite checks the source file of a single ModelConfig create or update.
+	// ModelWrite checks the source files of ModelConfigs in one GitOps location.
 	ModelWrite *ModelWrite
 }
 
 // ModelWrite keeps an edit in Git based on the manifest at the planned revision.
 // A nil Transform denotes a create, which requires a free path.
 type ModelWrite struct {
+	Others    []*unstructured.Unstructured
 	Transform func(*unstructured.Unstructured) error
 }
 
@@ -263,6 +264,17 @@ func (c *Committer) locations(ctx context.Context, req Request) ([]location, err
 			return nil, err
 		}
 		locs[i] = loc
+		if i == 0 && req.ModelWrite != nil {
+			for _, object := range req.ModelWrite.Others {
+				other, err := c.locate(ctx, Part{Namespace: part.Namespace, Existing: object, Cluster: part.Cluster}, Target{})
+				if err != nil {
+					return nil, err
+				}
+				if other.Location != loc.Location || other.kustomization != loc.kustomization {
+					return nil, fmt.Errorf("%w: the default models must be changed in one GitOps source", backend.ErrGitOpsOwned)
+				}
+			}
+		}
 	}
 	return locs, nil
 }
