@@ -1,0 +1,164 @@
+package modelconfig
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/giantswarm/credential-api/client"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/util/validation"
+	"k8s.io/utils/ptr"
+
+	"github.com/giantswarm/model-manager/internal/backend"
+	"github.com/giantswarm/model-manager/internal/gitops"
+)
+
+type ModelKeyReplacementResult struct {
+	Model    *AgentModel    `json:"model,omitempty"`
+	KeyInput *ModelKeyInput `json:"keyInput,omitempty"`
+	Mode     string         `json:"mode"`
+	DryRun   bool           `json:"dryRun"`
+	Commit   *gitops.Result `json:"commit,omitempty"`
+}
+
+func (s *Service) ReplaceModelKey(ctx context.Context, place *Place, name, requestID string, options ModelWriteOptions) (*ModelKeyReplacementResult, error) {
+	mode, err := modelWriteMode(options.Mode)
+	if err != nil {
+		return nil, err
+	}
+	if len(validation.IsDNS1123Subdomain(name)) != 0 || len(requestID) > 128 || strings.TrimSpace(requestID) == "" {
+		return nil, fmt.Errorf("%w: give a valid model name and a nonempty newKeyRequestId of at most 128 bytes", backend.ErrInvalid)
+	}
+	if s.cfg.CredentialAPI == nil {
+		return nil, fmt.Errorf("%w: model key replacement requires credential-api", backend.ErrUnsupported)
+	}
+	person, clientID, err := credentialPerson(ctx)
+	if err != nil {
+		return nil, err
+	}
+	resource := place.caller.Dynamic.Resource(s.gvr()).Namespace(place.Namespace)
+	existing, err := resource.Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return nil, kubeError(err, "get ModelConfig "+place.Namespace+"/"+name)
+	}
+	if err := requireEditableModel(existing); err != nil {
+		return nil, err
+	}
+	current := view(existing)
+	if current.Subscription || current.CredentialSecret == "" {
+		return nil, fmt.Errorf("%w: this model has no API key reference to replace", backend.ErrInvalid)
+	}
+
+	var target gitops.ModelKeyTarget
+	if mode == modelModeCommit {
+		if s.committer == nil {
+			return nil, fmt.Errorf("%w: GitOps commit mode is not configured", backend.ErrUnsupported)
+		}
+		target, err = s.committer.ModelKeyTarget(ctx, place.Namespace, modelKeyGenerateName+"aaaaa", existing)
+		if err != nil {
+			return nil, err
+		}
+		slices.Sort(target.Recipients)
+	} else {
+		owner, err := gitops.Applying(ctx, place.caller.Dynamic, existing)
+		if err != nil {
+			return nil, err
+		}
+		if err := gitops.RefuseSourced("ModelConfig", place.Namespace, name, owner); err != nil {
+			return nil, err
+		}
+	}
+
+	key, field := modelKeyField(current.Provider)
+	reference := ModelSecretRef{Name: modelKeyGenerateName + "pending", Key: key}
+	result := &ModelKeyReplacementResult{Mode: mode, DryRun: options.DryRun}
+	write := func(reference ModelSecretRef, dryRun bool, encrypted *gitops.EncryptedModelKey) error {
+		change := func(object *unstructured.Unstructured) error {
+			config := view(object)
+			if config.Provider != current.Provider || config.CredentialSecret != current.CredentialSecret || config.CredentialKey != current.CredentialKey {
+				return fmt.Errorf("%w: the model's credential reference changed", backend.ErrConflict)
+			}
+			return setModelSecret(object, place.Owner, reference)
+		}
+		desired := existing.DeepCopy()
+		if err := change(desired); err != nil {
+			return err
+		}
+		if mode == modelModeCommit {
+			commit, err := s.committer.Commit(ctx, gitops.Request{
+				Namespace: place.Namespace, Existing: existing, Write: []*unstructured.Unstructured{desired},
+				Verb: "replace-key", Subject: name, Tool: "replace_model_key", DryRun: dryRun,
+				Summary:    fmt.Sprintf("Replaces the key for ModelConfig %s/%s", place.Namespace, name),
+				ModelWrite: &gitops.ModelWrite{Transform: change, EncryptedKey: encrypted},
+			})
+			if err != nil {
+				return err
+			}
+			if commit.Unavailable != "" && !options.DryRun {
+				return fmt.Errorf("%w: %s", gitops.ErrRepositoryUnavailable, commit.Unavailable)
+			}
+			result.Commit = commit
+		} else {
+			update := metav1.UpdateOptions{FieldValidation: metav1.FieldValidationStrict}
+			if dryRun {
+				update.DryRun = []string{metav1.DryRunAll}
+			}
+			admitted, err := resource.Update(ctx, desired, update)
+			if err != nil {
+				return kubeError(err, "update ModelConfig "+place.Namespace+"/"+name)
+			}
+			desired = admitted
+		}
+		result.Model = ptr.To(agentModel(view(desired)))
+		return nil
+	}
+	if err := write(reference, true, nil); err != nil {
+		return nil, err
+	}
+	if options.DryRun {
+		return result, nil
+	}
+
+	intent, err := json.Marshal(struct {
+		Identity []string
+		Target   gitops.ModelKeyTarget
+	}{[]string{"replace_model_key", person.Issuer, person.Subject, clientID, place.Namespace, name, string(existing.GetUID()), current.Provider, mode, requestID}, target})
+	if err != nil {
+		return nil, fmt.Errorf("%w: invalid credential request", backend.ErrInvalid)
+	}
+	digest := sha256.Sum256(intent)
+	status, input, err := s.openModelKey(ctx, client.Request{
+		RequestID: hex.EncodeToString(digest[:24]), Person: person, Namespace: place.Namespace,
+		GenerateName: modelKeyGenerateName, Mode: mode, Verb: client.VerbCreate, Recipients: target.Recipients,
+		Consumers:   []client.Consumer{{Kind: "ModelConfig", Name: name}},
+		Fields:      client.Fields{Type: "object", Required: []string{key}, Properties: map[string]client.Field{key: field}},
+		Description: "Replace the key for model " + name,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if input != nil {
+		return &ModelKeyReplacementResult{Mode: mode, KeyInput: input}, nil
+	}
+	if current.CredentialSecret == status.Name && current.CredentialKey == key {
+		return &ModelKeyReplacementResult{Mode: mode, Model: ptr.To(agentModel(current))}, nil
+	}
+	reference.Name = status.Name
+	var encrypted *gitops.EncryptedModelKey
+	if mode == modelModeCommit {
+		encrypted, err = s.encryptedModelKey(ctx, place, reference, target, status)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if err := write(reference, false, encrypted); err != nil {
+		return nil, err
+	}
+	return result, nil
+}

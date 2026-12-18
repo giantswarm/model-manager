@@ -30,6 +30,9 @@ tests:
       - equal:
           path: spec.approval.tools.set_default_model
           value: Ask
+      - equal:
+          path: spec.approval.tools.replace_model_key
+          value: Ask
 
   - it: renders an installation's per-tool override next to the defaults
     set:

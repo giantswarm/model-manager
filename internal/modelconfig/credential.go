@@ -48,7 +48,7 @@ func (s *Service) createModelWithNewKey(ctx context.Context, place *Place, reque
 		if s.committer == nil {
 			return nil, fmt.Errorf("%w: GitOps commit mode is not configured", backend.ErrUnsupported)
 		}
-		target, err = s.committer.ModelKeyTarget(ctx, place.Namespace, modelKeyGenerateName+"aaaaa")
+		target, err = s.committer.ModelKeyTarget(ctx, place.Namespace, modelKeyGenerateName+"aaaaa", nil)
 		if err != nil {
 			return nil, err
 		}
@@ -68,12 +68,7 @@ func (s *Service) createModelWithNewKey(ctx context.Context, place *Place, reque
 	}
 	digest := sha256.Sum256(bound)
 
-	key := "apiKey"
-	field := client.Field{Type: "string", Title: "Model API key", WriteOnly: true, MinLength: 1}
-	if request.Provider == "AnthropicVertexAI" || request.Provider == "GeminiVertexAI" {
-		key = "GOOGLE_APPLICATION_CREDENTIALS"
-		field = client.GoogleServiceAccountKey()
-	}
+	key, field := modelKeyField(request.Provider)
 
 	request.NewKeyRequestID = ""
 	request.Credential = &ModelSecretRef{Name: modelKeyGenerateName + "pending", Key: key}
@@ -88,7 +83,7 @@ func (s *Service) createModelWithNewKey(ctx context.Context, place *Place, reque
 		return nil, fmt.Errorf("%w: %s", gitops.ErrRepositoryUnavailable, preview.Commit.Unavailable)
 	}
 
-	status, err := s.cfg.CredentialAPI.Open(ctx, client.Request{
+	status, input, err := s.openModelKey(ctx, client.Request{
 		RequestID: hex.EncodeToString(digest[:24]), Person: person, Namespace: place.Namespace,
 		GenerateName: modelKeyGenerateName, Mode: mode, Verb: client.VerbCreate, Recipients: target.Recipients,
 		Consumers:   []client.Consumer{{Kind: "ModelConfig", Name: request.Name}},
@@ -96,41 +91,20 @@ func (s *Service) createModelWithNewKey(ctx context.Context, place *Place, reque
 		Description: "Enter a key for model " + request.Name,
 	})
 	if err != nil {
-		var refusal *client.Error
-		if errors.As(err, &refusal) {
-			switch refusal.Status {
-			case http.StatusForbidden:
-				return nil, fmt.Errorf("%w: credential-api refused opening the key entry form", backend.ErrForbidden)
-			case http.StatusConflict:
-				return nil, fmt.Errorf("%w: credential-api could not reopen this request", backend.ErrConflict)
-			}
+		return nil, err
+	}
+	if input != nil {
+		return &ModelCreationResult{Mode: mode, KeyInput: input}, nil
+	}
+	request.Credential.Name = status.Name
+	if mode == modelModeCommit {
+		encrypted, err := s.encryptedModelKey(ctx, place, *request.Credential, target, status)
+		if err != nil {
+			return nil, err
 		}
-		return nil, fmt.Errorf("%w: could not open credential-api's key entry form", backend.ErrUnavailable)
+		return s.createModel(ctx, place, request, options, mode, encrypted)
 	}
-	if denied := status.Condition(client.ConditionDenied); denied != nil && denied.Status == client.ConditionTrue {
-		return nil, fmt.Errorf("%w: key entry was cancelled. Use a new request ID to start over", backend.ErrConflict)
-	}
-	if complete := status.Condition(client.ConditionComplete); complete != nil {
-		switch complete.Status {
-		case client.ConditionTrue:
-			if status.Mode != mode || !strings.HasPrefix(status.Name, modelKeyGenerateName) ||
-				len(status.Name) != len(modelKeyGenerateName)+5 || len(validation.IsDNS1123Subdomain(status.Name)) != 0 {
-				return nil, fmt.Errorf("%w: credential-api returned an unexpected Secret", backend.ErrConflict)
-			}
-			request.Credential.Name = status.Name
-			if mode == modelModeCommit {
-				return s.commitNewModelKey(ctx, place, request, options, target, status)
-			}
-			return s.CreateModel(ctx, place, request, options)
-		case client.ConditionUnknown:
-			return nil, fmt.Errorf("%w: credential-api could not confirm the key was saved", backend.ErrConflict)
-		}
-	}
-	form, err := url.Parse(status.URL)
-	if err != nil || status.ID == "" || form.Scheme != "https" || form.Host == "" || form.User != nil {
-		return nil, fmt.Errorf("%w: credential-api did not return an HTTPS key entry page", backend.ErrUnavailable)
-	}
-	return &ModelCreationResult{Mode: mode, KeyInput: &ModelKeyInput{OperationID: status.ID, URL: form.String()}}, nil
+	return s.CreateModel(ctx, place, request, options)
 }
 
 func credentialPerson(ctx context.Context) (client.Person, string, error) {
@@ -153,17 +127,17 @@ func credentialPerson(ctx context.Context) (client.Person, string, error) {
 	return client.Person{Issuer: issuer, Subject: subject}, user.ClientID, nil
 }
 
-func (s *Service) commitNewModelKey(ctx context.Context, place *Place, request CreateModel, options ModelWriteOptions, target gitops.ModelKeyTarget, opened client.Status) (*ModelCreationResult, error) {
+func (s *Service) encryptedModelKey(ctx context.Context, place *Place, reference ModelSecretRef, target gitops.ModelKeyTarget, opened client.Status) (*gitops.EncryptedModelKey, error) {
 	if opened.ID == "" {
 		return nil, fmt.Errorf("%w: credential-api did not identify the key operation", backend.ErrConflict)
 	}
 	secret := &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": "v1", "kind": "Secret",
-		"metadata": map[string]any{"name": request.Credential.Name, "namespace": place.Namespace},
+		"metadata": map[string]any{"name": reference.Name, "namespace": place.Namespace},
 	}}
 	resource := place.caller.Dynamic.Resource(schema.GroupVersionResource{Version: "v1", Resource: "secrets"}).Namespace(place.Namespace)
 	if _, err := resource.Create(ctx, secret, metav1.CreateOptions{DryRun: []string{metav1.DryRunAll}}); err != nil {
-		return nil, kubeError(err, "check new credential Secret "+place.Namespace+"/"+request.Credential.Name)
+		return nil, kubeError(err, "check new credential Secret "+place.Namespace+"/"+reference.Name)
 	}
 	file, err := s.cfg.CredentialAPI.Status(ctx, opened.ID)
 	if err != nil {
@@ -173,8 +147,50 @@ func (s *Service) commitNewModelKey(ctx context.Context, place *Place, request C
 	if file.ID != opened.ID || file.Name != opened.Name || file.Mode != client.ModeCommit || saved == nil || saved.Status != client.ConditionTrue || file.File == "" {
 		return nil, fmt.Errorf("%w: credential-api did not return the encrypted model key", backend.ErrConflict)
 	}
-	key := &gitops.EncryptedModelKey{
-		Target: target, Name: request.Credential.Name, Key: request.Credential.Key, File: []byte(file.File),
+	return &gitops.EncryptedModelKey{
+		Target: target, Name: reference.Name, Key: reference.Key, File: []byte(file.File),
+	}, nil
+}
+
+func (s *Service) openModelKey(ctx context.Context, request client.Request) (client.Status, *ModelKeyInput, error) {
+	status, err := s.cfg.CredentialAPI.Open(ctx, request)
+	if err != nil {
+		var refusal *client.Error
+		if errors.As(err, &refusal) {
+			switch refusal.Status {
+			case http.StatusForbidden:
+				return status, nil, fmt.Errorf("%w: credential-api refused opening the key entry form", backend.ErrForbidden)
+			case http.StatusConflict:
+				return status, nil, fmt.Errorf("%w: credential-api could not reopen this request", backend.ErrConflict)
+			}
+		}
+		return status, nil, fmt.Errorf("%w: could not open credential-api's key entry form", backend.ErrUnavailable)
 	}
-	return s.createModel(ctx, place, request, options, modelModeCommit, key)
+	if denied := status.Condition(client.ConditionDenied); denied != nil && denied.Status == client.ConditionTrue {
+		return status, nil, fmt.Errorf("%w: key entry was cancelled. Use a new request ID to start over", backend.ErrConflict)
+	}
+	if complete := status.Condition(client.ConditionComplete); complete != nil {
+		switch complete.Status {
+		case client.ConditionTrue:
+			if status.Mode != request.Mode || !strings.HasPrefix(status.Name, modelKeyGenerateName) ||
+				len(status.Name) != len(modelKeyGenerateName)+5 || len(validation.IsDNS1123Subdomain(status.Name)) != 0 {
+				return status, nil, fmt.Errorf("%w: credential-api returned an unexpected Secret", backend.ErrConflict)
+			}
+			return status, nil, nil
+		case client.ConditionUnknown:
+			return status, nil, fmt.Errorf("%w: credential-api could not confirm the key was saved", backend.ErrConflict)
+		}
+	}
+	form, err := url.Parse(status.URL)
+	if err != nil || status.ID == "" || form.Scheme != "https" || form.Host == "" || form.User != nil {
+		return status, nil, fmt.Errorf("%w: credential-api did not return an HTTPS key entry page", backend.ErrUnavailable)
+	}
+	return status, &ModelKeyInput{OperationID: status.ID, URL: form.String()}, nil
+}
+
+func modelKeyField(provider string) (string, client.Field) {
+	if provider == "AnthropicVertexAI" || provider == "GeminiVertexAI" {
+		return "GOOGLE_APPLICATION_CREDENTIALS", client.GoogleServiceAccountKey()
+	}
+	return "apiKey", client.Field{Type: "string", Title: "Model API key", WriteOnly: true, MinLength: 1}
 }

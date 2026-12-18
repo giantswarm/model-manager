@@ -34,6 +34,7 @@ const (
 	ToolCreateModel           = "create_model"
 	ToolUpdateModel           = "update_model"
 	ToolSetDefaultModel       = "set_default_model"
+	ToolReplaceModelKey       = "replace_model_key"
 	ToolDeleteModel           = "delete_model"
 	ToolListServedModels      = "list_served_models"
 	ToolDownloadModel         = "download_model"
@@ -56,7 +57,7 @@ const (
 // ToolNames lists every tool the MCP server registers.
 func ToolNames() []string {
 	names := []string{
-		ToolGetInfo, ToolGetServingBackend, ToolListServingBackends, ToolListDownloadedModels, ToolListModels, ToolGetDownloadedModel, ToolGetModel, ToolCreateModel, ToolUpdateModel, ToolSetDefaultModel, ToolDeleteModel, ToolListServedModels,
+		ToolGetInfo, ToolGetServingBackend, ToolListServingBackends, ToolListDownloadedModels, ToolListModels, ToolGetDownloadedModel, ToolGetModel, ToolCreateModel, ToolUpdateModel, ToolSetDefaultModel, ToolReplaceModelKey, ToolDeleteModel, ToolListServedModels,
 		ToolDownloadModel, ToolServeModel, ToolStopServingModel, ToolDeleteDownloadedModel,
 		ToolWireModel, ToolUnwireModel, ToolListJobs, ToolGetJob, ToolCancelJob, ToolStopModelDownload,
 		ToolListServingPresets, ToolSearchModelCatalog, ToolCheckModelFit, ToolListServingNodes,
@@ -146,6 +147,11 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 		mcp.WithDestructiveHintAnnotation(true),
 		mcp.WithOpenWorldHintAnnotation(true),
 	), o.setDefaultAgentModel)
+	addTool(s, mcp.NewTool(ToolReplaceModelKey, describe(ToolReplaceModelKey),
+		mcp.WithReadOnlyHintAnnotation(false),
+		mcp.WithDestructiveHintAnnotation(true),
+		mcp.WithOpenWorldHintAnnotation(true),
+	), o.replaceAgentModelKey)
 	addTool(s, mcp.NewTool(ToolDeleteModel, describe(ToolDeleteModel),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithDestructiveHintAnnotation(true),
@@ -275,9 +281,16 @@ func addTool[I, O any](s *mcpserver.MCPServer, tool mcp.Tool, run func(context.C
 		if err != nil {
 			return errResult(ctx, err), nil
 		}
-		if result, ok := any(out).(*modelconfig.ModelCreationResult); ok && result.KeyInput != nil && supportsURLInput(ctx) {
+		var inputPage *modelconfig.ModelKeyInput
+		switch result := any(out).(type) {
+		case *modelconfig.ModelCreationResult:
+			inputPage = result.KeyInput
+		case *modelconfig.ModelKeyReplacementResult:
+			inputPage = result.KeyInput
+		}
+		if inputPage != nil && supportsURLInput(ctx) {
 			return nil, mcp.URLElicitationRequiredError{Elicitations: []mcp.ElicitationParams{{
-				Mode: mcp.ElicitationModeURL, ElicitationID: result.KeyInput.OperationID, URL: result.KeyInput.URL,
+				Mode: mcp.ElicitationModeURL, ElicitationID: inputPage.OperationID, URL: inputPage.URL,
 				Message: "Enter the model key on credential-api, then repeat the same model request.",
 			}}}
 		}

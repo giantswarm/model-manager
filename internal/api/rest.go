@@ -81,6 +81,7 @@ func (h *REST) mount(mux *http.ServeMux) huma.API {
 	post(h, api, ToolCreateModel, "/model-configs", h.ops.createAgentModel)
 	post(h, api, ToolUpdateModel, "/model-configs/update", h.ops.updateAgentModel)
 	post(h, api, ToolSetDefaultModel, "/model-configs/default", h.ops.setDefaultAgentModel)
+	post(h, api, ToolReplaceModelKey, "/model-configs/replace-key", h.ops.replaceAgentModelKey)
 	get(h, api, ToolGetDownloadedModel, "/models/{name}", h.ops.getDownloadedModel)
 	get(h, api, ToolGetModel, "/model-configs/{name}", h.ops.getAgentModel)
 	del(h, api, ToolDeleteModel, "/model-configs/{name}", h.ops.deleteAgentModel)
