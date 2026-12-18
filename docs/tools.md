@@ -412,7 +412,7 @@ Sizes hub weights (OCI presets from the image), adds serving overhead and vLLM's
 ```text
 Create a ModelConfig that agents can call.
 
-Select an existing credential reference or a ChatGPT subscription. In apply mode, newKeyRequestId opens a credential-api form for a new key. Repeat the same request after saving the key. Apply writes as the caller. Commit proposes the configuration in Git.
+Select an existing credential reference or a ChatGPT subscription. newKeyRequestId opens a credential-api form for a new key. Repeat the same request after saving the key. Apply writes as the caller. Commit proposes the configuration and any new encrypted Secret together in Git.
 ```
 
 ```json
@@ -478,7 +478,7 @@ Select an existing credential reference or a ChatGPT subscription. In apply mode
       "type": "string"
     },
     "newKeyRequestId": {
-      "description": "Request a secure form to enter a new key in apply mode. Repeat the same model request with this ID after saving the key",
+      "description": "Request a secure form to enter a new key. Repeat the same model request with this ID after saving the key",
       "maxLength": 128,
       "type": "string"
     },

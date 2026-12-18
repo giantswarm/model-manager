@@ -9,14 +9,19 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/giantswarm/credential-api/client"
 	"github.com/giantswarm/mcp-oauth/handler"
 	"github.com/golang-jwt/jwt/v5"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/validation"
 
 	"github.com/giantswarm/model-manager/internal/backend"
+	"github.com/giantswarm/model-manager/internal/gitops"
 	"github.com/giantswarm/model-manager/internal/idtoken"
 )
 
@@ -28,8 +33,8 @@ type ModelKeyInput struct {
 const modelKeyGenerateName = "tenant-credential-model-"
 
 func (s *Service) createModelWithNewKey(ctx context.Context, place *Place, request CreateModel, options ModelWriteOptions, mode string) (*ModelCreationResult, error) {
-	if mode != modelModeApply || s.cfg.CredentialAPI == nil {
-		return nil, fmt.Errorf("%w: new key entry requires credential-api and apply mode", backend.ErrUnsupported)
+	if s.cfg.CredentialAPI == nil {
+		return nil, fmt.Errorf("%w: new key entry requires credential-api", backend.ErrUnsupported)
 	}
 	if len(request.NewKeyRequestID) > 128 || strings.TrimSpace(request.NewKeyRequestID) == "" {
 		return nil, fmt.Errorf("%w: give a nonempty newKeyRequestId of at most 128 bytes", backend.ErrInvalid)
@@ -38,7 +43,22 @@ func (s *Service) createModelWithNewKey(ctx context.Context, place *Place, reque
 	if err != nil {
 		return nil, err
 	}
-	intent, err := json.Marshal(request)
+	var target gitops.ModelKeyTarget
+	if mode == modelModeCommit {
+		if s.committer == nil {
+			return nil, fmt.Errorf("%w: GitOps commit mode is not configured", backend.ErrUnsupported)
+		}
+		target, err = s.committer.ModelKeyTarget(ctx, place.Namespace, modelKeyGenerateName+"aaaaa")
+		if err != nil {
+			return nil, err
+		}
+		slices.Sort(target.Recipients)
+	}
+	intent, err := json.Marshal(struct {
+		Model  CreateModel
+		Mode   string
+		Target gitops.ModelKeyTarget
+	}{request, mode, target})
 	if err != nil {
 		return nil, fmt.Errorf("%w: invalid model request", backend.ErrInvalid)
 	}
@@ -57,17 +77,20 @@ func (s *Service) createModelWithNewKey(ctx context.Context, place *Place, reque
 
 	request.NewKeyRequestID = ""
 	request.Credential = &ModelSecretRef{Name: modelKeyGenerateName + "pending", Key: key}
-	preview, err := s.CreateModel(ctx, place, request, ModelWriteOptions{DryRun: true})
+	preview, err := s.createModel(ctx, place, request, ModelWriteOptions{DryRun: true}, mode, nil)
 	if err != nil {
 		return nil, err
 	}
 	if options.DryRun {
 		return preview, nil
 	}
+	if preview.Commit != nil && preview.Commit.Unavailable != "" {
+		return nil, fmt.Errorf("%w: %s", gitops.ErrRepositoryUnavailable, preview.Commit.Unavailable)
+	}
 
 	status, err := s.cfg.CredentialAPI.Open(ctx, client.Request{
 		RequestID: hex.EncodeToString(digest[:24]), Person: person, Namespace: place.Namespace,
-		GenerateName: modelKeyGenerateName, Mode: client.ModeApply, Verb: client.VerbCreate,
+		GenerateName: modelKeyGenerateName, Mode: mode, Verb: client.VerbCreate, Recipients: target.Recipients,
 		Consumers:   []client.Consumer{{Kind: "ModelConfig", Name: request.Name}},
 		Fields:      client.Fields{Type: "object", Required: []string{key}, Properties: map[string]client.Field{key: field}},
 		Description: "Enter a key for model " + request.Name,
@@ -90,11 +113,14 @@ func (s *Service) createModelWithNewKey(ctx context.Context, place *Place, reque
 	if complete := status.Condition(client.ConditionComplete); complete != nil {
 		switch complete.Status {
 		case client.ConditionTrue:
-			if status.Mode != client.ModeApply || !strings.HasPrefix(status.Name, modelKeyGenerateName) ||
+			if status.Mode != mode || !strings.HasPrefix(status.Name, modelKeyGenerateName) ||
 				len(status.Name) != len(modelKeyGenerateName)+5 || len(validation.IsDNS1123Subdomain(status.Name)) != 0 {
 				return nil, fmt.Errorf("%w: credential-api returned an unexpected Secret", backend.ErrConflict)
 			}
 			request.Credential.Name = status.Name
+			if mode == modelModeCommit {
+				return s.commitNewModelKey(ctx, place, request, options, target, status)
+			}
 			return s.CreateModel(ctx, place, request, options)
 		case client.ConditionUnknown:
 			return nil, fmt.Errorf("%w: credential-api could not confirm the key was saved", backend.ErrConflict)
@@ -125,4 +151,30 @@ func credentialPerson(ctx context.Context) (client.Person, string, error) {
 		return client.Person{}, "", fmt.Errorf("%w: invalid provider identity for key entry", backend.ErrForbidden)
 	}
 	return client.Person{Issuer: issuer, Subject: subject}, user.ClientID, nil
+}
+
+func (s *Service) commitNewModelKey(ctx context.Context, place *Place, request CreateModel, options ModelWriteOptions, target gitops.ModelKeyTarget, opened client.Status) (*ModelCreationResult, error) {
+	if opened.ID == "" {
+		return nil, fmt.Errorf("%w: credential-api did not identify the key operation", backend.ErrConflict)
+	}
+	secret := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "v1", "kind": "Secret",
+		"metadata": map[string]any{"name": request.Credential.Name, "namespace": place.Namespace},
+	}}
+	resource := place.caller.Dynamic.Resource(schema.GroupVersionResource{Version: "v1", Resource: "secrets"}).Namespace(place.Namespace)
+	if _, err := resource.Create(ctx, secret, metav1.CreateOptions{DryRun: []string{metav1.DryRunAll}}); err != nil {
+		return nil, kubeError(err, "check new credential Secret "+place.Namespace+"/"+request.Credential.Name)
+	}
+	file, err := s.cfg.CredentialAPI.Status(ctx, opened.ID)
+	if err != nil {
+		return nil, fmt.Errorf("%w: could not retrieve the encrypted model key from credential-api", backend.ErrUnavailable)
+	}
+	saved := file.Condition(client.ConditionComplete)
+	if file.ID != opened.ID || file.Name != opened.Name || file.Mode != client.ModeCommit || saved == nil || saved.Status != client.ConditionTrue || file.File == "" {
+		return nil, fmt.Errorf("%w: credential-api did not return the encrypted model key", backend.ErrConflict)
+	}
+	key := &gitops.EncryptedModelKey{
+		Target: target, Name: request.Credential.Name, Key: request.Credential.Key, File: []byte(file.File),
+	}
+	return s.createModel(ctx, place, request, options, modelModeCommit, key)
 }

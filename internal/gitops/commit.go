@@ -207,8 +207,9 @@ type Request struct {
 // ModelWrite keeps an edit in Git based on the manifest at the planned revision.
 // A nil Transform denotes a create, which requires a free path.
 type ModelWrite struct {
-	Others    []*unstructured.Unstructured
-	Transform func(*unstructured.Unstructured) error
+	EncryptedKey *EncryptedModelKey
+	Others       []*unstructured.Unstructured
+	Transform    func(*unstructured.Unstructured) error
 }
 
 // Part is one location's share of a commit: the objects written (all in
@@ -564,7 +565,17 @@ func (c *Committer) plan(ctx context.Context, remote Remote, loc location, part 
 			return planned{}, err
 		}
 	}
-	plan, err := layout.Build(ctx, remote, dir, write, remove, layout.AtRevision(base))
+	options := []layout.Option{layout.AtRevision(base)}
+	if request.ModelWrite != nil && request.ModelWrite.EncryptedKey != nil {
+		key := request.ModelWrite.EncryptedKey
+		path, err := c.planModelKey(ctx, remote, loc, base, part.Namespace, key)
+		if err != nil {
+			return planned{}, err
+		}
+		write[path] = key.File
+		options = append(options, layout.Encrypted(path))
+	}
+	plan, err := layout.Build(ctx, remote, dir, write, remove, options...)
 	var secret *layout.SecretError
 	if errors.As(err, &secret) {
 		return planned{}, fmt.Errorf("%w: %s holds the placeholder API key, and %s: model-manager commits a Secret only encrypted for the repository's age recipients — pass apiKeySecret (an existing Secret) or apiKeyPassthrough, give the path an age creation rule, or use mode apply", backend.ErrInvalid, strings.Join(secret.Paths, ", "), secret.Reason)

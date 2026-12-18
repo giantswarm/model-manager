@@ -412,7 +412,7 @@ components:
           description: ModelConfig name
           type: string
         newKeyRequestId:
-          description: Request a secure form to enter a new key in apply mode. Repeat the same model request with this ID after saving the key
+          description: Request a secure form to enter a new key. Repeat the same model request with this ID after saving the key
           maxLength: 128
           type: string
         organization:
@@ -2817,7 +2817,7 @@ paths:
       summary: List the models agents can call in the installation or an organization.
       x-mcp-tool: list_models
     post:
-      description: Select an existing credential reference or a ChatGPT subscription. In apply mode, newKeyRequestId opens a credential-api form for a new key. Repeat the same request after saving the key. Apply writes as the caller. Commit proposes the configuration in Git.
+      description: Select an existing credential reference or a ChatGPT subscription. newKeyRequestId opens a credential-api form for a new key. Repeat the same request after saving the key. Apply writes as the caller. Commit proposes the configuration and any new encrypted Secret together in Git.
       operationId: create_model
       requestBody:
         content:
