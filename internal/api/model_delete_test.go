@@ -18,7 +18,7 @@ import (
 	"github.com/giantswarm/model-manager/internal/buildinfo"
 	"github.com/giantswarm/model-manager/internal/gitops/gitopstest"
 	"github.com/giantswarm/model-manager/internal/jobs"
-	"github.com/giantswarm/model-manager/internal/organizations"
+	"github.com/giantswarm/model-manager/internal/modelconfig"
 	"github.com/giantswarm/model-manager/internal/service"
 )
 
@@ -31,13 +31,13 @@ func TestDeleteAgentModelRoutesUseModelConfigs(t *testing.T) {
 	}}
 	dynamic := gitopstest.NewFakeDynamicClient(map[schema.GroupVersionResource]string{configs: "ModelConfigList"}, model)
 	clients := &toolkitk8s.Clients{Dynamic: dynamic, Clientset: fake.NewClientset()}
-	orgs, err := organizations.New(organizations.Config{
+	modelConfigs, err := modelconfig.New(modelconfig.Config{
 		Own: clients, Callers: func(context.Context) (*toolkitk8s.Clients, error) { return clients, nil },
 		InstallationNamespace: "kagent", APIVersion: func() string { return apiVersion },
 	})
 	require.NoError(t, err)
 	svc := service.New(nil, jobs.NewManager(jobs.WithAnonymousAccess(true)), nil, nil, service.Config{}, nil)
-	options := WithOrganizations(orgs)
+	options := WithModelConfigs(modelConfigs)
 	mcp := NewMCPServer(svc, buildinfo.Info{}, options)
 	text, failed := callTool(t, mcp, ToolDeleteModel, map[string]any{"name": "example", "dryRun": true})
 	require.False(t, failed, text)
@@ -58,13 +58,13 @@ func TestCreateAndUpdateAgentModelsThroughMCPAndREST(t *testing.T) {
 	configs := schema.GroupVersionResource{Group: "api.kagent.dev", Version: "v1alpha3", Resource: "modelconfigs"}
 	dynamic := gitopstest.NewFakeDynamicClient(map[schema.GroupVersionResource]string{configs: "ModelConfigList"})
 	clients := &toolkitk8s.Clients{Dynamic: dynamic, Clientset: fake.NewClientset()}
-	orgs, err := organizations.New(organizations.Config{
+	modelConfigs, err := modelconfig.New(modelconfig.Config{
 		Own: clients, Callers: func(context.Context) (*toolkitk8s.Clients, error) { return clients, nil },
 		InstallationNamespace: "kagent", APIVersion: func() string { return apiVersion },
 	})
 	require.NoError(t, err)
 	svc := service.New(nil, jobs.NewManager(jobs.WithAnonymousAccess(true)), nil, nil, service.Config{}, nil)
-	options := WithOrganizations(orgs)
+	options := WithModelConfigs(modelConfigs)
 	mcp := NewMCPServer(svc, buildinfo.Info{}, options)
 	body, failed := callTool(t, mcp, ToolCreateModel, map[string]any{
 		"name": "subscription", "provider": "OpenAI", "model": "initial-model", "subscription": true,

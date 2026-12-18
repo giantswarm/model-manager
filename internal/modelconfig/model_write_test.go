@@ -1,4 +1,4 @@
-package organizations
+package modelconfig
 
 import (
 	"encoding/json"
