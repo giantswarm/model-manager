@@ -200,8 +200,8 @@ github.com/giantswarm/mcp-oauth v1.40.2 h1:8l4pbcZphykRfRBiFRx4VCBz11RNYSgkrb19K
 github.com/giantswarm/mcp-oauth v1.40.2/go.mod h1:+exFkurj62U2bX3BEN7gg7L98vLv1ifTXbrcGnCIGxA=
 github.com/giantswarm/mcp-toolkit v0.23.0 h1:XeQGX3tjktoB2Ik2K35I8uadsFdvXDITSEddEhCku5Q=
 github.com/giantswarm/mcp-toolkit v0.23.0/go.mod h1:CBc2lZfEPfpyW9fwJMIlKrPjmsbCM1/UT7d2wQcQuss=
-github.com/giantswarm/mcp-toolkit/k8s v0.3.1 h1:vO672ozqzptfk+aOQ70RFdBZjteHrSGNPMHxL9sKWiQ=
-github.com/giantswarm/mcp-toolkit/k8s v0.3.1/go.mod h1:8XaaX5W0UNedAIVVOQyJPgrfJ59+g03QQW8oYS5fspI=
+github.com/giantswarm/mcp-toolkit/k8s v0.6.0 h1:mHfxpOPs4cSo9IyUECT31Vn7AV1Uy72oqGLzp95homM=
+github.com/giantswarm/mcp-toolkit/k8s v0.6.0/go.mod h1:Jl3ClmCT0W6p0MaR0FxxFDPxMfJYPqVYvlhea5NfKec=
 github.com/giantswarm/mcp-toolkit/openapi v0.1.1 h1:LRo6HicKvywY7KBpwRfBR9hovKXpbP1z270dijHw4UU=
 github.com/giantswarm/mcp-toolkit/openapi v0.1.1/go.mod h1:bws36C4tBje7/y0M3ugNmNlHQQqTHaP93bZLJOVU9uw=
 github.com/giantswarm/mcp-toolkit/telemetry v0.3.0 h1:tZ6RsIYc3VLMYb6SQrihjntsDhCsBCQOfchFohQ0pGU=
