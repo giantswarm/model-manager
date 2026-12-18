@@ -7,6 +7,8 @@ The changes of each release are in its notes on GitHub Releases:
 
 ### Added
 
+- `replace_model_key` and its REST endpoint enter a new key and update the selected model to use it in apply or commit mode.
+
 - `create_model` can open a secure key entry form through credential-api in apply and commit modes.
 
 - `set_default_model` and its REST endpoint select an existing ModelConfig as the default in its namespace.
@@ -15,6 +17,7 @@ The changes of each release are in its notes on GitHub Releases:
 
 ### Changed
 
+- The chart depends on helm-mcp-lib 0.12.3 and its values schema takes the library's blocks (`oauth`, `muster.mcpServer`, `networkPolicy`, `ciliumNetworkPolicy`, `observability.metrics`, `observability.otel`, `mcp`, `httpRoute`) unchanged, so the values layout matches workspace-manager and skill-manager. `muster.mcpServer.auth.forwardToken` is now set explicitly to `true`, the library's default.
 - `list_models` and `get_model` now read the models agents can call. Use `list_downloaded_models` and `get_downloaded_model` for cached weights, and `list_served_models` for active rollouts.
 - REST `/api/v1/model-configs` and `/api/v1/model-configs/{name}` read model configuration. REST `/api/v1/models` and `/api/v1/models/{name}` only return downloaded models.
 

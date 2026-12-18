@@ -9,6 +9,7 @@ import (
 	"github.com/giantswarm/gitops-commit/layout"
 	"github.com/giantswarm/gitops-commit/provenance"
 	"github.com/giantswarm/gitops-commit/sopsenc"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/giantswarm/model-manager/internal/backend"
 )
@@ -25,8 +26,8 @@ type EncryptedModelKey struct {
 	File   []byte
 }
 
-func (c *Committer) ModelKeyTarget(ctx context.Context, namespace, exampleSecret string) (ModelKeyTarget, error) {
-	loc, err := c.locate(ctx, Part{Namespace: namespace}, Target{})
+func (c *Committer) ModelKeyTarget(ctx context.Context, namespace, exampleSecret string, existing *unstructured.Unstructured) (ModelKeyTarget, error) {
+	loc, err := c.locate(ctx, Part{Namespace: namespace, Existing: existing}, Target{})
 	if err != nil {
 		return ModelKeyTarget{}, err
 	}

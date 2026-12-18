@@ -34,6 +34,7 @@ Generated from the registered tools (`make tools-doc`); through muster every too
 | `pull_model` | write |
 | `remove_backend` | write, destructive |
 | `remove_serving_backend` | write, destructive |
+| `replace_model_key` | write, destructive |
 | `search_model_catalog` | read-only |
 | `search_models` | read-only |
 | `serve_model` | write |
@@ -1208,6 +1209,57 @@ Refused with conflict, nothing removed, while a ModelConfig of the backend no mo
       "type": "string"
     }
   },
+  "type": "object"
+}
+```
+
+## `replace_model_key`
+
+```text
+Replace the key used by one model.
+
+Enter the new key on credential-api, then repeat the same request. The model uses a new Secret. Other models that reference the previous Secret keep using it. Commit proposes the encrypted Secret and updated ModelConfig together.
+```
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "dryRun": {
+      "description": "Check the change without writing",
+      "type": "boolean"
+    },
+    "mode": {
+      "default": "apply",
+      "description": "Apply directly or propose the change in Git",
+      "enum": [
+        "apply",
+        "commit"
+      ],
+      "type": "string"
+    },
+    "name": {
+      "description": "Name of the existing ModelConfig whose key to replace",
+      "type": "string"
+    },
+    "newKeyRequestId": {
+      "description": "Request ID for the key entry form. Repeat the same ID after saving the key",
+      "maxLength": 128,
+      "type": "string"
+    },
+    "organization": {
+      "description": "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's",
+      "type": "string"
+    },
+    "public": {
+      "description": "With organization: its public namespace, the models it shares with every person on the installation",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "name",
+    "newKeyRequestId"
+  ],
   "type": "object"
 }
 ```

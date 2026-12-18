@@ -215,6 +215,7 @@ muster:  # @schema hidden: true
         create_model: Ask
         update_model: Ask
         set_default_model: Ask
+        replace_model_key: Ask
         list_loaded_models: Allow
         pull_model: Allow
         load_model: Allow
@@ -248,6 +249,12 @@ muster:  # @schema hidden: true
         stop_model_download: Allow
         add_serving_backend: Ask
         remove_serving_backend: Allow
+    # -- How muster authenticates to this server, helm-mcp-lib's
+    # `muster.mcpServer.auth` block: it forwards the person's ID token as the
+    # bearer. Every key of the lib's schema is accepted (`providerApps`,
+    # `requiredAudiences`, `grantScope`, `tokenExchange`, ...).
+    auth:
+      forwardToken: true
 
 ciliumNetworkPolicy:  # @schema hidden: true
   egress:
