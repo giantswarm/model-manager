@@ -144,7 +144,7 @@ githubOAuth:
     key: clientSecret
 
 github:
-  oauth:  # @schema $ref: https://raw.githubusercontent.com/giantswarm/helm-mcp-lib/3e799ae37a27a1e42c29b10f29496d454cb8c545/helm/helm-mcp-lib/schemas/githubOAuth.schema.json; skipProperties: true
+  oauth:  # @schema $ref: charts/helm-mcp-lib/schemas/githubOAuth.schema.json; skipProperties: true
     client:
       id: ""
       secretKeyRef:
