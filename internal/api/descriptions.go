@@ -50,6 +50,10 @@ var toolDocs = map[string]toolDoc{
 		summary: "Create a ModelConfig that agents can call.",
 		details: "Select an existing credential reference or a ChatGPT subscription. newKeyRequestId opens a credential-api form for a new key. Repeat the same request after saving the key. Apply writes as the caller. Commit proposes the configuration and any new encrypted Secret together in Git.",
 	},
+	ToolReplaceModelKey: {
+		summary: "Replace the key used by one model.",
+		details: "Enter the new key on credential-api, then repeat the same request. The model uses a new Secret. Other models that reference the previous Secret keep using it. Commit proposes the encrypted Secret and updated ModelConfig together.",
+	},
 	ToolSetDefaultModel: {
 		summary: "Select the default model for the installation or an organization.",
 		details: "Selects an existing ModelConfig and clears any other default marks in that namespace. Commit proposes the changes together in one GitOps source. Change Helm-owned defaults in Helm values.",
