@@ -26,6 +26,11 @@ kubernetesProvider:
         version: v1
         resource: secrets
       namespaced: true
+    "v1/ServiceAccount":
+      gvr:
+        version: v1
+        resource: serviceaccounts
+      namespaced: true
 tests:
   - it: renders and retains the generated key Secret on install
     kubernetesProvider:
@@ -35,6 +40,12 @@ tests:
           kind: Namespace
           metadata:
             name: kube-system
+        - &serviceaccount
+          apiVersion: v1
+          kind: ServiceAccount
+          metadata:
+            name: default
+            namespace: agent-platform
     asserts:
       - template: templates/oauth-encryption-key.yaml
         isKind:
@@ -65,6 +76,7 @@ tests:
     kubernetesProvider:
       objects:
         - *cluster
+        - *serviceaccount
         - apiVersion: v1
           kind: Secret
           metadata:
@@ -91,6 +103,7 @@ tests:
     kubernetesProvider:
       objects:
         - *cluster
+        - *serviceaccount
     asserts:
       - template: templates/oauth-encryption-key.yaml
         hasDocuments:
@@ -109,6 +122,7 @@ tests:
     kubernetesProvider:
       objects:
         - *cluster
+        - *serviceaccount
     asserts:
       - template: templates/oauth-encryption-key.yaml
         hasDocuments:
