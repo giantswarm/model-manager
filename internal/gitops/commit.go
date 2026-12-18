@@ -198,6 +198,8 @@ type Request struct {
 	// the title; Summary opens the body; Tool names the tool in it.
 	Verb, Subject, Summary, Tool string
 	DryRun                       bool
+	// RequireMatchingRemoval checks that each removed file defines exactly the object being removed.
+	RequireMatchingRemoval bool
 }
 
 // Part is one location's share of a commit: the objects written (all in
@@ -357,7 +359,7 @@ func (c *Committer) Commit(ctx context.Context, req Request) (*Result, error) {
 		if err != nil {
 			return nil, err
 		}
-		p, err := c.plan(ctx, remote, loc, part, base)
+		p, err := c.plan(ctx, remote, loc, part, base, req.RequireMatchingRemoval)
 		if err != nil {
 			return nil, err
 		}
@@ -520,7 +522,7 @@ func (c *Committer) result(loc location, part Part, branch, login string, refusa
 
 // plan is one part's layout plan at its location, read at base (a commit of
 // the location's branch), after the refusals that read it.
-func (c *Committer) plan(ctx context.Context, remote Remote, loc location, part Part, base string) (planned, error) {
+func (c *Committer) plan(ctx context.Context, remote Remote, loc location, part Part, base string, requireMatchingRemoval bool) (planned, error) {
 	dir := loc.directory()
 	write, err := files(dir, part.Write)
 	if err != nil {
@@ -530,7 +532,7 @@ func (c *Committer) plan(ctx context.Context, remote Remote, loc location, part 
 	for _, obj := range part.Remove {
 		remove = append(remove, fileOf(dir, obj))
 	}
-	if err := c.inDirectory(ctx, remote, loc, part, base); err != nil {
+	if err := c.inDirectory(ctx, remote, loc, part, base, requireMatchingRemoval); err != nil {
 		return planned{}, err
 	}
 	plan, err := layout.Build(ctx, remote, dir, write, remove, layout.AtRevision(base))
@@ -555,12 +557,17 @@ func (c *Committer) plan(ctx context.Context, remote Remote, loc location, part 
 // does not prune (kept) — either way removed live, in mode apply — or
 // applied by Flux from another file, or carrying labels its Kustomization
 // cannot confirm.
-func (c *Committer) inDirectory(ctx context.Context, remote Remote, loc location, part Part, base string) error {
+func (c *Committer) inDirectory(ctx context.Context, remote Remote, loc location, part Part, base string, requireMatchingRemoval bool) error {
 	check := func(obj *unstructured.Unstructured, removal bool) error {
 		p := fileOf(loc.directory(), obj)
 		raw, err := remote.ReadFile(ctx, loc.Repository, base, p)
 		switch {
 		case err == nil && raw != nil:
+			if removal && requireMatchingRemoval {
+				if err := layout.CheckObjectFile(raw, obj); err != nil {
+					return fmt.Errorf("%w: cannot remove %s: %v", backend.ErrConflict, p, err)
+				}
+			}
 			return nil
 		case err != nil && !errors.Is(err, forge.ErrFileNotFound):
 			return c.commitError(err)
@@ -572,7 +579,7 @@ func (c *Committer) inDirectory(ctx context.Context, remote Remote, loc location
 		return nil
 	}
 	for _, obj := range part.Remove {
-		if obj.GetKind() == "Secret" {
+		if obj.GetKind() == "Secret" && !requireMatchingRemoval {
 			continue // the placeholder follows its ModelConfig
 		}
 		if err := check(obj, true); err != nil {

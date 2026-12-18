@@ -461,7 +461,7 @@ func runServe(ctx context.Context, o *serveOptions) error {
 		if err != nil {
 			return err
 		}
-		svc.WithCommitter(gitops.NewCommitter(func(token string) (gitops.Remote, error) {
+		committer := gitops.NewCommitter(func(token string) (gitops.Remote, error) {
 			return gitops.NewGitHub(token, apiURL)
 		}, func(ctx context.Context) (dynamic.Interface, error) {
 			caller, err := clients.For(ctx)
@@ -475,7 +475,11 @@ func runServe(ctx context.Context, o *serveOptions) error {
 				return nil, err
 			}
 			return caller.Discovery, nil
-		}).WithGitHubUser(o.githubExchangeAudience, user))
+		}).WithGitHubUser(o.githubExchangeAudience, user)
+		svc.WithCommitter(committer)
+		if orgs != nil {
+			orgs.WithCommitter(committer)
+		}
 	}
 
 	var (

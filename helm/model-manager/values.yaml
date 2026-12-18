@@ -213,7 +213,7 @@ muster:  # @schema hidden: true
         check_fit: Allow
         list_nodes: Allow
         unload_model: Allow
-        delete_model: Allow
+        delete_model: Ask
         wire_model: Allow
         unwire_model: Allow
         list_jobs: Allow

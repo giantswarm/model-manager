@@ -87,10 +87,10 @@ func TestLegacyAddBackendTakesTheFlatArguments(t *testing.T) {
 	require.ErrorContains(t, err, "credentialsSecret is supported only for KServe backends")
 }
 
-func TestLegacyDeleteDefaultsUnwireToTrue(t *testing.T) {
-	var in legacyDeleteInput
+func TestDeleteDownloadedModelDefaultsDeleteModelConfigToTrue(t *testing.T) {
+	var in DeleteModelInput
 	require.NoError(t, json.Unmarshal([]byte(`{"model":"m"}`), &in))
-	require.True(t, in.Unwire)
-	require.NoError(t, json.Unmarshal([]byte(`{"model":"m","unwire":false}`), &in))
-	require.False(t, in.Unwire)
+	require.True(t, in.DeleteModelConfig)
+	require.NoError(t, json.Unmarshal([]byte(`{"model":"m","deleteModelConfig":false}`), &in))
+	require.False(t, in.DeleteModelConfig)
 }

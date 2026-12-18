@@ -221,6 +221,21 @@ func (o *operations) getAgentModel(ctx context.Context, in GetAgentModelInput) (
 	return o.orgs.GetModel(ctx, place, in.Name, o.svc)
 }
 
+type DeleteAgentModelInput struct {
+	Owner
+	Name   string `json:"name" path:"name" doc:"Name of the model agents call"`
+	Mode   string `json:"mode,omitempty" query:"mode" enum:"apply,commit" default:"apply" doc:"Delete live or propose the removal in Git"`
+	DryRun bool   `json:"dryRun,omitempty" query:"dryRun" doc:"Check the deletion without writing"`
+}
+
+func (o *operations) deleteAgentModel(ctx context.Context, in DeleteAgentModelInput) (*organizations.ModelDeletion, error) {
+	place, err := o.modelPlace(ctx, in.Owner)
+	if err != nil {
+		return nil, err
+	}
+	return o.orgs.DeleteModel(ctx, place, in.Name, in.Mode, in.DryRun)
+}
+
 // ListLoadedModelsInput is list_served_models' input.
 type ListLoadedModelsInput struct {
 	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend to list, as list_serving_backends names it; optional with one backend"`
