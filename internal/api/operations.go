@@ -8,13 +8,11 @@ import (
 	"github.com/giantswarm/mcp-oauth/providers"
 	"github.com/giantswarm/mcp-toolkit/toolpolicy"
 	urlelicitationmcpgo "github.com/giantswarm/mcp-toolkit/urlelicitation/mcpgo"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
 	"github.com/giantswarm/model-manager/internal/backend"
 	"github.com/giantswarm/model-manager/internal/buildinfo"
-	"github.com/giantswarm/model-manager/internal/idtoken"
 	"github.com/giantswarm/model-manager/internal/jobs"
-	"github.com/giantswarm/model-manager/internal/organizations"
+	"github.com/giantswarm/model-manager/internal/modelconfig"
 	"github.com/giantswarm/model-manager/internal/registry"
 	"github.com/giantswarm/model-manager/internal/service"
 )
@@ -29,8 +27,8 @@ type operations struct {
 	githubElicitor *urlelicitationmcpgo.Elicitor[*providers.UserInfo]
 	svc            *service.Service
 	build          buildinfo.Info
-	store          *registry.Store        // nil: no Kubernetes access, registration refuses
-	orgs           *organizations.Service // nil: no agent wiring, no place's ModelConfigs
+	store          *registry.Store      // nil: no Kubernetes access, registration refuses
+	modelConfigs   *modelconfig.Service // nil: no agent wiring, no place's ModelConfigs
 }
 
 // Option tunes NewMCPServer and NewREST.
@@ -42,10 +40,9 @@ func WithBackendStore(store *registry.Store) Option {
 	return func(o *operations) { o.store = store }
 }
 
-// WithOrganizations serves the ModelConfigs of the installation and of
-// organizations; without it a call naming an organization is refused.
-func WithOrganizations(orgs *organizations.Service) Option {
-	return func(o *operations) { o.orgs = orgs }
+// WithModelConfigs enables operations on installation and organization ModelConfigs.
+func WithModelConfigs(modelConfigs *modelconfig.Service) Option {
+	return func(o *operations) { o.modelConfigs = modelConfigs }
 }
 
 // WithToolPolicy supplies resolved tool limits, audit identity and telemetry.
@@ -160,20 +157,14 @@ type ListDownloadedModelsInput struct {
 	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend to list, as list_serving_backends names it; optional with one backend"`
 }
 
-// ListModelsInput is list_models' input.
-type ListModelsInput struct {
-	ListDownloadedModelsInput
-	Owner
-}
-
 // Owner names whose ModelConfigs a call acts on.
 type Owner struct {
 	Organization string `json:"organization,omitempty" query:"organization" doc:"Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's"`
 	Public       bool   `json:"public,omitempty" query:"public" doc:"With organization: its public namespace, the models it shares with every person on the installation"`
 }
 
-func (w Owner) owner() organizations.Owner {
-	return organizations.Owner{Organization: w.Organization, Public: w.Public}
+func (w Owner) owner() modelconfig.Owner {
+	return modelconfig.Owner{Organization: w.Organization, Public: w.Public}
 }
 
 type ListDownloadedModelsOutput struct {
@@ -181,75 +172,30 @@ type ListDownloadedModelsOutput struct {
 	BackendFailures
 }
 
-// ListModelsOutput is the inventory and the ModelConfigs of the requested scope.
-type ListModelsOutput struct {
-	ListDownloadedModelsOutput
-	Namespace          string                          `json:"namespace,omitempty"`
-	ModelConfigs       []organizations.ModelConfig     `json:"modelConfigs,omitempty"`
-	ModelConfigsReason string                          `json:"modelConfigsReason,omitempty"`
-	Permissions        *organizations.PlacePermissions `json:"permissions,omitempty"`
-}
-
 func (o *operations) listDownloadedModels(ctx context.Context, in ListDownloadedModelsInput) (*ListDownloadedModelsOutput, error) {
-	inventory, err := o.listBackendModels(ctx, in)
-	if err != nil {
-		return nil, err
-	}
-	inventory.Models = slices.DeleteFunc(inventory.Models, func(model service.ModelView) bool {
-		return model.Downloaded != nil && !*model.Downloaded
-	})
-	return inventory, nil
-}
-
-func (o *operations) listBackendModels(ctx context.Context, in ListDownloadedModelsInput) (*ListDownloadedModelsOutput, error) {
 	models, errs, err := o.svc.ListModels(ctx, in.Backend)
 	if err != nil {
 		return nil, err
 	}
+	models = slices.DeleteFunc(models, func(model service.ModelView) bool {
+		return model.Downloaded != nil && !*model.Downloaded
+	})
 	return &ListDownloadedModelsOutput{Models: models, BackendFailures: failures(errs)}, nil
 }
 
-func (o *operations) listModels(ctx context.Context, in ListModelsInput) (*ListModelsOutput, error) {
-	out := &ListModelsOutput{ListDownloadedModelsOutput: ListDownloadedModelsOutput{Models: []service.ModelView{}}}
-	if in.Organization != "" || in.Public {
-		// An organization holds no downloaded models: the backends are the
-		// installation's.
-		list, err := o.placeModelConfigs(ctx, in.owner())
-		if err != nil {
-			return nil, err
-		}
-		out.Namespace, out.ModelConfigs, out.Permissions = list.Namespace, list.ModelConfigs, list.Permissions
-		return out, nil
-	}
-	inventory, err := o.listBackendModels(ctx, in.ListDownloadedModelsInput)
+func (o *operations) listAgentModels(ctx context.Context, in Owner) (*modelconfig.AgentModels, error) {
+	place, err := o.modelPlace(ctx, in)
 	if err != nil {
 		return nil, err
 	}
-	out.ListDownloadedModelsOutput = *inventory
-	if o.orgs != nil {
-		list, err := o.placeModelConfigs(ctx, in.owner())
-		if err != nil {
-			if _, callerToken := idtoken.FromContext(ctx); callerToken && apierrors.IsUnauthorized(err) {
-				return nil, err
-			}
-			out.ModelConfigsReason = publicErrorMessage(err)
-			return out, nil
-		}
-		out.Namespace, out.ModelConfigs, out.Permissions = list.Namespace, list.ModelConfigs, list.Permissions
-	}
-	return out, nil
+	return o.modelConfigs.ListAgentModels(ctx, place)
 }
 
-// placeModelConfigs lists the ModelConfigs of the place o names.
-func (o *operations) placeModelConfigs(ctx context.Context, owner organizations.Owner) (*organizations.List, error) {
-	if o.orgs == nil {
+func (o *operations) modelPlace(ctx context.Context, owner Owner) (*modelconfig.Place, error) {
+	if o.modelConfigs == nil {
 		return nil, fmt.Errorf("%w: agent wiring is disabled on this model-manager, so it serves no ModelConfigs", backend.ErrUnsupported)
 	}
-	place, err := o.orgs.Place(ctx, owner)
-	if err != nil {
-		return nil, err
-	}
-	return o.orgs.ListModelConfigs(ctx, place)
+	return o.modelConfigs.Place(ctx, owner.owner())
 }
 
 // GetModelInput is get_downloaded_model's input. On REST the model reference is one
@@ -260,12 +206,65 @@ type GetModelInput struct {
 	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend holding the model; else resolved across backends (conflict when several hold it), as list_serving_backends names it; optional with one backend"`
 }
 
-func (o *operations) getModel(ctx context.Context, in GetModelInput) (*service.ModelView, error) {
-	return o.svc.GetModel(ctx, in.Backend, in.Model)
-}
-
 func (o *operations) getDownloadedModel(ctx context.Context, in GetModelInput) (*service.ModelView, error) {
 	return o.svc.GetDownloadedModel(ctx, in.Backend, in.Model)
+}
+
+type GetAgentModelInput struct {
+	Owner
+	Name string `json:"name" path:"name" doc:"Name of the model agents call"`
+}
+
+func (o *operations) getAgentModel(ctx context.Context, in GetAgentModelInput) (*modelconfig.ModelDetail, error) {
+	place, err := o.modelPlace(ctx, in.Owner)
+	if err != nil {
+		return nil, err
+	}
+	return o.modelConfigs.GetModel(ctx, place, in.Name, o.svc)
+}
+
+type CreateAgentModelInput struct {
+	Owner
+	modelconfig.CreateModel
+	modelconfig.ModelWriteOptions
+}
+
+func (o *operations) createAgentModel(ctx context.Context, in CreateAgentModelInput) (*modelconfig.ModelCreationResult, error) {
+	place, err := o.modelPlace(ctx, in.Owner)
+	if err != nil {
+		return nil, err
+	}
+	return o.modelConfigs.CreateModel(ctx, place, in.CreateModel, in.ModelWriteOptions)
+}
+
+type UpdateAgentModelInput struct {
+	Owner
+	Name string `json:"name" doc:"Name of the model agents call"`
+	modelconfig.ModelChanges
+	modelconfig.ModelWriteOptions
+}
+
+func (o *operations) updateAgentModel(ctx context.Context, in UpdateAgentModelInput) (*modelconfig.ModelWriteResult, error) {
+	place, err := o.modelPlace(ctx, in.Owner)
+	if err != nil {
+		return nil, err
+	}
+	return o.modelConfigs.UpdateModel(ctx, place, in.Name, in.ModelChanges, in.ModelWriteOptions)
+}
+
+type DeleteAgentModelInput struct {
+	Owner
+	Name   string `json:"name" path:"name" doc:"Name of the model agents call"`
+	Mode   string `json:"mode,omitempty" query:"mode" enum:"apply,commit" default:"apply" doc:"Delete live or propose the removal in Git"`
+	DryRun bool   `json:"dryRun,omitempty" query:"dryRun" doc:"Check the deletion without writing"`
+}
+
+func (o *operations) deleteAgentModel(ctx context.Context, in DeleteAgentModelInput) (*modelconfig.ModelDeletion, error) {
+	place, err := o.modelPlace(ctx, in.Owner)
+	if err != nil {
+		return nil, err
+	}
+	return o.modelConfigs.DeleteModel(ctx, place, in.Name, in.Mode, in.DryRun)
 }
 
 // ListLoadedModelsInput is list_served_models' input.
@@ -394,4 +393,33 @@ func (o *operations) getJob(ctx context.Context, in GetJobInput) (*jobs.Job, err
 		return nil, err
 	}
 	return &job, nil
+}
+
+type SetDefaultAgentModelInput struct {
+	Owner
+	Name string `json:"name" doc:"Name of the existing ModelConfig to select"`
+	modelconfig.ModelWriteOptions
+}
+
+func (o *operations) setDefaultAgentModel(ctx context.Context, input SetDefaultAgentModelInput) (*modelconfig.DefaultModelResult, error) {
+	place, err := o.modelPlace(ctx, input.Owner)
+	if err != nil {
+		return nil, err
+	}
+	return o.modelConfigs.SetDefaultModel(ctx, place, input.Name, input.ModelWriteOptions)
+}
+
+type ReplaceAgentModelKeyInput struct {
+	Owner
+	Name            string `json:"name" doc:"Name of the existing ModelConfig whose key to replace"`
+	NewKeyRequestID string `json:"newKeyRequestId" maxLength:"128" doc:"Request ID for the key entry form. Repeat the same ID after saving the key"`
+	modelconfig.ModelWriteOptions
+}
+
+func (o *operations) replaceAgentModelKey(ctx context.Context, input ReplaceAgentModelKeyInput) (*modelconfig.ModelKeyReplacementResult, error) {
+	place, err := o.modelPlace(ctx, input.Owner)
+	if err != nil {
+		return nil, err
+	}
+	return o.modelConfigs.ReplaceModelKey(ctx, place, input.Name, input.NewKeyRequestID, input.ModelWriteOptions)
 }

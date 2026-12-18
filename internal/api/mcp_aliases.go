@@ -12,9 +12,6 @@ var deprecatedTools = map[string]string{
 	"search_models":      ToolSearchModelCatalog,
 	"pull_model":         ToolDownloadModel,
 	"stop_download":      ToolStopModelDownload,
-	"list_models":        ToolListDownloadedModels,
-	"get_model":          ToolGetDownloadedModel,
-	"delete_model":       ToolDeleteDownloadedModel,
 	"load_model":         ToolServeModel,
 	"unload_model":       ToolStopServingModel,
 	"list_loaded_models": ToolListServedModels,
@@ -28,12 +25,6 @@ var deprecatedTools = map[string]string{
 }
 
 func deprecationNotice(replacement string) string {
-	if replacement == ToolListDownloadedModels {
-		return "Deprecated for downloaded inventory: call list_downloaded_models instead. Use list_models for organization ModelConfigs."
-	}
-	if replacement == ToolGetDownloadedModel {
-		return "Deprecated: use get_downloaded_model, list_served_models, or list_serving_presets for the resource you need."
-	}
 	return "Deprecated: call " + replacement + " instead; model-manager 3.0 removes this name."
 }
 

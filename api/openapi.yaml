@@ -108,6 +108,69 @@ components:
         - created
         - registered
       type: object
+    AgentModel:
+      additionalProperties: false
+      properties:
+        accepted:
+          type:
+            - boolean
+            - "null"
+        cacheTTL:
+          type: string
+        default:
+          type: boolean
+        displayName:
+          type: string
+        keyState:
+          type: string
+        managedBy:
+          type: string
+        maxTokens:
+          format: int64
+          type: integer
+        message:
+          type: string
+        model:
+          type: string
+        name:
+          type: string
+        namespace:
+          type: string
+        permissions:
+          $ref: "#/components/schemas/ModelConfigPermissions"
+        promptCaching:
+          type: boolean
+        provider:
+          type: string
+        ready:
+          type: boolean
+        subscription:
+          type: boolean
+      required:
+        - name
+        - namespace
+        - keyState
+        - accepted
+        - ready
+        - message
+      type: object
+    AgentModels:
+      additionalProperties: false
+      properties:
+        models:
+          items:
+            $ref: "#/components/schemas/AgentModel"
+          type:
+            - array
+            - "null"
+        namespace:
+          type: string
+        permissions:
+          $ref: "#/components/schemas/PlacePermissions"
+      required:
+        - namespace
+        - models
+      type: object
     BackendResponse:
       additionalProperties: false
       properties:
@@ -311,6 +374,87 @@ components:
       required:
         - namespace
         - name
+      type: object
+    CreateAgentModelInput:
+      additionalProperties: false
+      properties:
+        cacheTTL:
+          description: Prompt cache lifetime. Empty removes the override
+          type: string
+        credential:
+          $ref: "#/components/schemas/ModelSecretRef"
+          description: Existing Secret reference. Omit to keep the current reference on update
+        displayName:
+          description: Display name. Empty removes it
+          type: string
+        dryRun:
+          description: Check the change without writing
+          type: boolean
+        location:
+          description: Google location for Vertex AI
+          type: string
+        maxTokens:
+          description: Maximum output tokens. Zero uses the provider default
+          format: int64
+          minimum: 0
+          type: integer
+        mode:
+          default: apply
+          description: Apply directly or propose the change in Git
+          enum:
+            - apply
+            - commit
+          type: string
+        model:
+          description: Provider's model identifier
+          type: string
+        name:
+          description: ModelConfig name
+          type: string
+        newKeyRequestId:
+          description: Request a secure form to enter a new key. Repeat the same model request with this ID after saving the key
+          maxLength: 128
+          type: string
+        organization:
+          description: "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's"
+          type: string
+        projectID:
+          description: Google project ID for Vertex AI
+          type: string
+        promptCaching:
+          description: Enable prompt caching on a provider that supports it
+          type: boolean
+        provider:
+          description: Kagent ModelConfig provider, such as Anthropic or OpenAI
+          type: string
+        public:
+          description: "With organization: its public namespace, the models it shares with every person on the installation"
+          type: boolean
+        subscription:
+          description: Use the session owner's ChatGPT subscription with OpenAI
+          type: boolean
+      required:
+        - name
+        - provider
+      type: object
+    DefaultModelResult:
+      additionalProperties: false
+      properties:
+        commit:
+          $ref: "#/components/schemas/Result"
+        dryRun:
+          type: boolean
+        mode:
+          type: string
+        name:
+          type: string
+        namespace:
+          type: string
+      required:
+        - name
+        - namespace
+        - mode
+        - dryRun
       type: object
     DeleteModelOutput:
       additionalProperties: false
@@ -758,6 +902,23 @@ components:
       required:
         - backends
       type: object
+    ListDownloadedModelsOutput:
+      additionalProperties: false
+      properties:
+        errors:
+          additionalProperties:
+            type: string
+          description: Backends that failed to answer, by name; the other backends' results are returned
+          type: object
+        models:
+          items:
+            $ref: "#/components/schemas/ModelView"
+          type:
+            - array
+            - "null"
+      required:
+        - models
+      type: object
     ListJobsOutput:
       additionalProperties: false
       properties:
@@ -786,35 +947,6 @@ components:
             - "null"
       required:
         - loaded
-      type: object
-    ListModelsOutput:
-      additionalProperties: false
-      properties:
-        errors:
-          additionalProperties:
-            type: string
-          description: Backends that failed to answer, by name; the other backends' results are returned
-          type: object
-        modelConfigs:
-          items:
-            $ref: "#/components/schemas/ModelConfig"
-          type:
-            - array
-            - "null"
-        modelConfigsReason:
-          type: string
-        models:
-          items:
-            $ref: "#/components/schemas/ModelView"
-          type:
-            - array
-            - "null"
-        namespace:
-          type: string
-        permissions:
-          $ref: "#/components/schemas/PlacePermissions"
-      required:
-        - models
       type: object
     ListNodesOutput:
       additionalProperties: false
@@ -1127,55 +1259,6 @@ components:
         - onDemand
         - idleEviction
       type: object
-    ModelConfig:
-      additionalProperties: false
-      properties:
-        accepted:
-          type:
-            - boolean
-            - "null"
-        cacheTTL:
-          type: string
-        credentialKey:
-          type: string
-        credentialSecret:
-          type: string
-        default:
-          type: boolean
-        displayName:
-          type: string
-        managedBy:
-          type: string
-        maxTokens:
-          format: int64
-          type: integer
-        message:
-          type: string
-        model:
-          type: string
-        name:
-          type: string
-        namespace:
-          type: string
-        permissions:
-          $ref: "#/components/schemas/ModelConfigPermissions"
-        promptCaching:
-          type: boolean
-        provider:
-          type: string
-        resolvedRefs:
-          type:
-            - boolean
-            - "null"
-        subscription:
-          type: boolean
-      required:
-        - name
-        - namespace
-        - accepted
-        - resolvedRefs
-        - default
-      type: object
     ModelConfigPermissions:
       additionalProperties: false
       properties:
@@ -1227,6 +1310,136 @@ components:
         - namespace
         - ready
         - managed
+      type: object
+    ModelCreationResult:
+      additionalProperties: false
+      properties:
+        commit:
+          $ref: "#/components/schemas/Result"
+        dryRun:
+          type: boolean
+        keyInput:
+          $ref: "#/components/schemas/ModelKeyInput"
+        mode:
+          type: string
+        model:
+          $ref: "#/components/schemas/AgentModel"
+      required:
+        - mode
+        - dryRun
+      type: object
+    ModelDeletion:
+      additionalProperties: false
+      properties:
+        commit:
+          $ref: "#/components/schemas/Result"
+        deleted:
+          type: boolean
+        dryRun:
+          type: boolean
+        mode:
+          type: string
+        name:
+          type: string
+        namespace:
+          type: string
+      required:
+        - name
+        - namespace
+        - deleted
+        - dryRun
+        - mode
+      type: object
+    ModelDetail:
+      additionalProperties: false
+      properties:
+        accepted:
+          type:
+            - boolean
+            - "null"
+        cacheTTL:
+          type: string
+        default:
+          type: boolean
+        displayName:
+          type: string
+        keyState:
+          type: string
+        managedBy:
+          type: string
+        maxTokens:
+          format: int64
+          type: integer
+        message:
+          type: string
+        model:
+          type: string
+        name:
+          type: string
+        namespace:
+          type: string
+        permissions:
+          $ref: "#/components/schemas/ModelConfigPermissions"
+        promptCaching:
+          type: boolean
+        provider:
+          type: string
+        ready:
+          type: boolean
+        servingStatus:
+          type: string
+        subscription:
+          type: boolean
+      required:
+        - servingStatus
+        - name
+        - namespace
+        - keyState
+        - accepted
+        - ready
+        - message
+      type: object
+    ModelKeyInput:
+      additionalProperties: false
+      properties:
+        operationId:
+          type: string
+        url:
+          description: Open this page to enter the key, then repeat the same model request
+          type: string
+      required:
+        - operationId
+        - url
+      type: object
+    ModelKeyReplacementResult:
+      additionalProperties: false
+      properties:
+        commit:
+          $ref: "#/components/schemas/Result"
+        dryRun:
+          type: boolean
+        keyInput:
+          $ref: "#/components/schemas/ModelKeyInput"
+        mode:
+          type: string
+        model:
+          $ref: "#/components/schemas/AgentModel"
+      required:
+        - mode
+        - dryRun
+      type: object
+    ModelSecretRef:
+      additionalProperties: false
+      properties:
+        key:
+          description: Key in the existing Secret
+          type: string
+        name:
+          description: Name of an existing credential Secret in the model's namespace
+          type: string
+      required:
+        - name
+        - key
       type: object
     ModelView:
       additionalProperties: false
@@ -1296,6 +1509,22 @@ components:
         - loaded
         - name
         - sizeBytes
+      type: object
+    ModelWriteResult:
+      additionalProperties: false
+      properties:
+        commit:
+          $ref: "#/components/schemas/Result"
+        dryRun:
+          type: boolean
+        mode:
+          type: string
+        model:
+          $ref: "#/components/schemas/AgentModel"
+      required:
+        - model
+        - mode
+        - dryRun
       type: object
     NodeCache:
       additionalProperties: false
@@ -1728,6 +1957,36 @@ components:
         - removed
         - deregistered
       type: object
+    ReplaceAgentModelKeyInput:
+      additionalProperties: false
+      properties:
+        dryRun:
+          description: Check the change without writing
+          type: boolean
+        mode:
+          default: apply
+          description: Apply directly or propose the change in Git
+          enum:
+            - apply
+            - commit
+          type: string
+        name:
+          description: Name of the existing ModelConfig whose key to replace
+          type: string
+        newKeyRequestId:
+          description: Request ID for the key entry form. Repeat the same ID after saving the key
+          maxLength: 128
+          type: string
+        organization:
+          description: "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's"
+          type: string
+        public:
+          description: "With organization: its public namespace, the models it shares with every person on the installation"
+          type: boolean
+      required:
+        - name
+        - newKeyRequestId
+      type: object
     Result:
       additionalProperties: false
       properties:
@@ -1852,6 +2111,31 @@ components:
         - likes
         - gated
         - private
+      type: object
+    SetDefaultAgentModelInput:
+      additionalProperties: false
+      properties:
+        dryRun:
+          description: Check the change without writing
+          type: boolean
+        mode:
+          default: apply
+          description: Apply directly or propose the change in Git
+          enum:
+            - apply
+            - commit
+          type: string
+        name:
+          description: Name of the existing ModelConfig to select
+          type: string
+        organization:
+          description: "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's"
+          type: string
+        public:
+          description: "With organization: its public namespace, the models it shares with every person on the installation"
+          type: boolean
+      required:
+        - name
       type: object
     SkippedCheck:
       additionalProperties: false
@@ -2121,6 +2405,51 @@ components:
         - mode
         - model
         - removed
+      type: object
+    UpdateAgentModelInput:
+      additionalProperties: false
+      properties:
+        cacheTTL:
+          description: Prompt cache lifetime. Empty removes the override
+          type: string
+        credential:
+          $ref: "#/components/schemas/ModelSecretRef"
+          description: Existing Secret reference. Omit to keep the current reference on update
+        displayName:
+          description: Display name. Empty removes it
+          type: string
+        dryRun:
+          description: Check the change without writing
+          type: boolean
+        maxTokens:
+          description: Maximum output tokens. Zero uses the provider default
+          format: int64
+          minimum: 0
+          type: integer
+        mode:
+          default: apply
+          description: Apply directly or propose the change in Git
+          enum:
+            - apply
+            - commit
+          type: string
+        model:
+          description: Provider's model identifier
+          type: string
+        name:
+          description: Name of the model agents call
+          type: string
+        organization:
+          description: "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's"
+          type: string
+        promptCaching:
+          description: Enable prompt caching on a provider that supports it
+          type: boolean
+        public:
+          description: "With organization: its public namespace, the models it shares with every person on the installation"
+          type: boolean
+      required:
+        - name
       type: object
     WireModelInput:
       additionalProperties: false
@@ -2504,18 +2833,11 @@ paths:
           $ref: "#/components/responses/Unauthorized"
       summary: List models in the serving lifecycle, including models starting, serving, failed or stopping.
       x-mcp-tool: list_loaded_models
-  /api/v1/models:
+  /api/v1/model-configs:
     get:
-      description: With organization, lists only ModelConfigs. Set public to select the organization's public namespace.
+      description: Set public to list the organization's public models. The caller's Kubernetes permissions decide access.
       operationId: list_models
       parameters:
-        - description: Backend to list, as list_serving_backends names it; optional with one backend
-          explode: false
-          in: query
-          name: backend
-          schema:
-            description: Backend to list, as list_serving_backends names it; optional with one backend
-            type: string
         - description: "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's"
           explode: false
           in: query
@@ -2535,12 +2857,209 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ListModelsOutput"
+                $ref: "#/components/schemas/AgentModels"
           description: OK
         "401":
           $ref: "#/components/responses/Unauthorized"
-      summary: List backend models and the ModelConfigs of the installation or an organization.
+      summary: List the models agents can call in the installation or an organization.
       x-mcp-tool: list_models
+    post:
+      description: Select an existing credential reference or a ChatGPT subscription. newKeyRequestId opens a credential-api form for a new key. Repeat the same request after saving the key. Apply writes as the caller. Commit proposes the configuration and any new encrypted Secret together in Git.
+      operationId: create_model
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAgentModelInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelCreationResult"
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+      summary: Create a ModelConfig that agents can call.
+      x-mcp-tool: create_model
+  /api/v1/model-configs/default:
+    post:
+      description: Selects an existing ModelConfig and clears any other default marks in that namespace. Commit proposes the changes together in one GitOps source. Change Helm-owned defaults in Helm values.
+      operationId: set_default_model
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetDefaultAgentModelInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DefaultModelResult"
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+      summary: Select the default model for the installation or an organization.
+      x-mcp-tool: set_default_model
+  /api/v1/model-configs/replace-key:
+    post:
+      description: Enter the new key on credential-api, then repeat the same request. The model uses a new Secret. Other models that reference the previous Secret keep using it. Commit proposes the encrypted Secret and updated ModelConfig together.
+      operationId: replace_model_key
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReplaceAgentModelKeyInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelKeyReplacementResult"
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+      summary: Replace the key used by one model.
+      x-mcp-tool: replace_model_key
+  /api/v1/model-configs/update:
+    post:
+      description: Omitted properties keep their current values. Commit changes the manifest in Git. Models owned by Helm are edited through Helm values.
+      operationId: update_model
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateAgentModelInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelWriteResult"
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+      summary: Change a model's identifier, display name, settings or existing credential reference.
+      x-mcp-tool: update_model
+  /api/v1/model-configs/{name}:
+    delete:
+      description: Apply deletes a model as the caller. Commit proposes the removal in the owning Git repository. This leaves credential Secrets and model weights in place.
+      operationId: delete_model
+      parameters:
+        - description: "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's"
+          explode: false
+          in: query
+          name: organization
+          schema:
+            description: "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's"
+            type: string
+        - description: "With organization: its public namespace, the models it shares with every person on the installation"
+          explode: false
+          in: query
+          name: public
+          schema:
+            description: "With organization: its public namespace, the models it shares with every person on the installation"
+            type: boolean
+        - description: Name of the model agents call
+          in: path
+          name: name
+          required: true
+          schema:
+            description: Name of the model agents call
+            type: string
+        - description: Delete live or propose the removal in Git
+          explode: false
+          in: query
+          name: mode
+          schema:
+            default: apply
+            description: Delete live or propose the removal in Git
+            enum:
+              - apply
+              - commit
+            type: string
+        - description: Check the deletion without writing
+          explode: false
+          in: query
+          name: dryRun
+          schema:
+            description: Check the deletion without writing
+            type: boolean
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelDeletion"
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+      summary: Delete the ModelConfig of a model agents can call.
+      x-mcp-tool: delete_model
+    get:
+      description: Configuration acceptance is independent of the serving workload. Serving status is Unknown if the target cannot be identified or read.
+      operationId: get_model
+      parameters:
+        - description: "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's"
+          explode: false
+          in: query
+          name: organization
+          schema:
+            description: "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's"
+            type: string
+        - description: "With organization: its public namespace, the models it shares with every person on the installation"
+          explode: false
+          in: query
+          name: public
+          schema:
+            description: "With organization: its public namespace, the models it shares with every person on the installation"
+            type: boolean
+        - description: Name of the model agents call
+          in: path
+          name: name
+          required: true
+          schema:
+            description: Name of the model agents call
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelDetail"
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+      summary: Get the configuration and serving status of a model agents can call.
+      x-mcp-tool: get_model
+  /api/v1/models:
+    get:
+      description: Without backend every backend is listed; one that fails to answer is reported under errors while the others' models are returned. Cache inventory may create scan Pods that mount the model cache read-only.
+      operationId: list_downloaded_models
+      parameters:
+        - description: Backend to list, as list_serving_backends names it; optional with one backend
+          explode: false
+          in: query
+          name: backend
+          schema:
+            description: Backend to list, as list_serving_backends names it; optional with one backend
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListDownloadedModelsOutput"
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+      summary: List downloaded models with their backend, size, serving state and ModelConfig.
+      x-mcp-tool: list_downloaded_models
   /api/v1/models/fit-check:
     post:
       description: "Sizes hub weights (OCI presets from the image), adds serving overhead and vLLM's KV cache at --max-model-len, and compares with the node's free budget less what served models reserve. fits covers the checks made: skippedChecks names those it could not make, reason any estimate. A GPU pool with no ready node is judged on its instance shapes (unverified without them). Says whether the model is cached there and needs a hub token. Cache inventory may create scan Pods that mount the model cache read-only."
@@ -2697,7 +3216,7 @@ paths:
   /api/v1/models/{name}:
     delete:
       description: "lmstudio answers unsupported (LM Studio removes models only with `lms rm` on the host): check list_serving_backends' delete capability, and use unwire_model there to drop only the ModelConfig."
-      operationId: delete_model
+      operationId: delete_downloaded_model
       parameters:
         - description: Model reference
           in: path
@@ -2706,20 +3225,20 @@ paths:
           schema:
             description: Model reference
             type: string
-        - description: Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend
+        - description: Backend holding the model; without it the model is resolved across backends, as list_serving_backends names it; optional with one backend
           explode: false
           in: query
           name: backend
           schema:
-            description: Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend
+            description: Backend holding the model; without it the model is resolved across backends, as list_serving_backends names it; optional with one backend
             type: string
-        - description: Also remove the ModelConfig (default true)
+        - description: Also delete the kagent ModelConfig (default true)
           explode: false
           in: query
-          name: unwire
+          name: deleteModelConfig
           schema:
             default: true
-            description: Also remove the ModelConfig (default true)
+            description: Also delete the kagent ModelConfig (default true)
             type: boolean
         - description: "Write nothing; return the plan: whether the model is loaded and the ModelConfig the delete would unwire, or the backend's refusal"
           explode: false
@@ -2748,10 +3267,10 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
       summary: Delete a downloaded model and, by default, its ModelConfig.
-      x-mcp-tool: delete_model
+      x-mcp-tool: delete_downloaded_model
     get:
       description: Cache inventory may create scan Pods that mount the model cache read-only.
-      operationId: get_model
+      operationId: get_downloaded_model
       parameters:
         - description: Model reference, e.g. smollm2:135m or hf.co/org/repo:Q4_K_M
           in: path
@@ -2776,8 +3295,8 @@ paths:
           description: OK
         "401":
           $ref: "#/components/responses/Unauthorized"
-      summary: Get a cached, serving, or preset model and its ModelConfig.
-      x-mcp-tool: get_model
+      summary: Get one downloaded model with its serving state and ModelConfig.
+      x-mcp-tool: get_downloaded_model
   /api/v1/nodes:
     get:
       description: "kserve: accelerator nodes only; eligible and eligibilityReason say whether a model can be served there, and serve_model, download_model and check_model_fit refuse an ineligible node with that reason. modelImageEligible says the same for a preset served from an OCI model image. ollama and lemonade: the proxied host, always eligible. lmstudio answers unsupported: LM Studio exposes no host hardware. Cache inventory may create scan Pods that mount the model cache read-only."

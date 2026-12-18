@@ -33,12 +33,9 @@ func TestDownloadedToolsExcludeUncachedModelsBeforeResolving(t *testing.T) {
 	require.True(t, failed, text)
 	require.Contains(t, text, "not_found")
 
-	text, failed = callTool(t, server, "get_model", map[string]any{"model": "preset-only"})
-	require.False(t, failed, text)
-	require.Contains(t, text, `"downloaded":false`)
+	require.True(t, *server.GetTool(ToolGetModel).Tool.Annotations.ReadOnlyHint)
 	status, body := fixture.do(t, http.MethodGet, Prefix+"/models/preset-only", nil)
-	require.Equal(t, http.StatusOK, status, body)
-	require.Equal(t, false, body["downloaded"])
+	require.Equal(t, http.StatusNotFound, status, body)
 }
 
 func TestDeprecatedToolsAnswerAsTheirReplacement(t *testing.T) {
@@ -56,13 +53,14 @@ func TestDeprecatedToolsAnswerAsTheirReplacement(t *testing.T) {
 	}
 }
 
-func TestDownloadedInventoryAndLegacyModelListingHaveDistinctSchemas(t *testing.T) {
+func TestDownloadedInventoryAndModelListingHaveDistinctSchemas(t *testing.T) {
 	svc := service.New(nil, jobs.NewManager(jobs.WithAnonymousAccess(true)), nil, nil, service.Config{}, nil)
 	tools := NewMCPServer(svc, buildinfo.Info{}).ListTools()
-	legacy := tools["list_models"].Tool
+	models := tools[ToolListModels].Tool
 	downloaded := tools[ToolListDownloadedModels].Tool
-	require.Contains(t, string(legacy.RawInputSchema), `"organization"`)
-	require.Contains(t, string(legacy.RawOutputSchema), `"modelConfigs"`)
+	require.Contains(t, string(models.RawInputSchema), `"organization"`)
+	require.Contains(t, string(models.RawOutputSchema), `"permissions"`)
+	require.NotContains(t, string(models.RawOutputSchema), `"credentialSecret"`)
 	require.NotContains(t, string(downloaded.RawInputSchema), `"organization"`)
 	require.NotContains(t, string(downloaded.RawOutputSchema), `"modelConfigs"`)
 }
@@ -89,10 +87,10 @@ func TestLegacyAddBackendTakesTheFlatArguments(t *testing.T) {
 	require.ErrorContains(t, err, "credentialsSecret is supported only for KServe backends")
 }
 
-func TestLegacyDeleteDefaultsUnwireToTrue(t *testing.T) {
-	var in legacyDeleteInput
+func TestDeleteDownloadedModelDefaultsDeleteModelConfigToTrue(t *testing.T) {
+	var in DeleteModelInput
 	require.NoError(t, json.Unmarshal([]byte(`{"model":"m"}`), &in))
-	require.True(t, in.Unwire)
-	require.NoError(t, json.Unmarshal([]byte(`{"model":"m","unwire":false}`), &in))
-	require.False(t, in.Unwire)
+	require.True(t, in.DeleteModelConfig)
+	require.NoError(t, json.Unmarshal([]byte(`{"model":"m","deleteModelConfig":false}`), &in))
+	require.False(t, in.DeleteModelConfig)
 }

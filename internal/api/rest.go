@@ -76,8 +76,15 @@ func (h *REST) mount(mux *http.ServeMux) huma.API {
 	get(h, api, ToolGetInfo, "/info", h.ops.getInfo)
 	get(h, api, "get_backend", "/backend", h.ops.getBackend)
 	get(h, api, "list_backends", "/backends", h.ops.listBackends)
-	get(h, api, "list_models", "/models", h.ops.listModels)
-	get(h, api, "get_model", "/models/{name}", h.ops.getModel)
+	get(h, api, ToolListDownloadedModels, "/models", h.ops.listDownloadedModels)
+	get(h, api, ToolListModels, "/model-configs", h.ops.listAgentModels)
+	post(h, api, ToolCreateModel, "/model-configs", h.ops.createAgentModel)
+	post(h, api, ToolUpdateModel, "/model-configs/update", h.ops.updateAgentModel)
+	post(h, api, ToolSetDefaultModel, "/model-configs/default", h.ops.setDefaultAgentModel)
+	post(h, api, ToolReplaceModelKey, "/model-configs/replace-key", h.ops.replaceAgentModelKey)
+	get(h, api, ToolGetDownloadedModel, "/models/{name}", h.ops.getDownloadedModel)
+	get(h, api, ToolGetModel, "/model-configs/{name}", h.ops.getAgentModel)
+	del(h, api, ToolDeleteModel, "/model-configs/{name}", h.ops.deleteAgentModel)
 	get(h, api, "list_loaded_models", "/loaded", h.ops.listLoadedModels)
 	get(h, api, ToolListJobs, "/jobs", h.ops.listJobs)
 	get(h, api, ToolGetJob, "/jobs/{id}", h.ops.getJob)
@@ -93,7 +100,7 @@ func (h *REST) mount(mux *http.ServeMux) huma.API {
 	post(h, api, ToolWireModel, "/models/wire", h.ops.wireModel)
 	post(h, api, ToolUnwireModel, "/models/unwire", h.ops.unwireModel)
 	post(h, api, "stop_download", "/models/stop-download", h.ops.legacyStopDownload)
-	del(h, api, "delete_model", "/models/{name}", h.ops.legacyDeleteModel)
+	del(h, api, ToolDeleteDownloadedModel, "/models/{name}", h.ops.deleteModel)
 	del(h, api, ToolCancelJob, "/jobs/{id}", h.ops.cancelJob)
 	post(h, api, "add_backend", "/backends", h.ops.legacyAddBackend)
 	del(h, api, "remove_backend", "/backends/{name}", h.ops.removeBackend)
@@ -106,13 +113,6 @@ func operation(method, tool, path string) huma.Operation {
 	d := toolDocs[tool]
 	if replacement, ok := deprecatedTools[tool]; ok {
 		d = toolDocs[replacement]
-	}
-	if tool == "list_models" {
-		d.summary = "List backend models and the ModelConfigs of the installation or an organization."
-		d.details = "With organization, lists only ModelConfigs. Set public to select the organization's public namespace."
-	}
-	if tool == "get_model" {
-		d.summary = "Get a cached, serving, or preset model and its ModelConfig."
 	}
 	if tool == "add_backend" {
 		d.details = "Host backends take endpoint. KServe takes servingNamespace and defaults to the local cluster. A remote target takes cluster, apiServer and caBundle. An existing runtime backend document with the same name is replaced."

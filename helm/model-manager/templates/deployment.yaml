@@ -18,11 +18,9 @@ namespace, and the kserve backend works through the Kubernetes API.
 {{- $items := list (dict "key" (required "githubOAuth.clientSecretRef.key is required" $ref.key) "path" "client-secret") }}
 {{- $volumes = append $volumes (dict "name" "github-oauth-client" "secret" (dict "secretName" (required "githubOAuth.clientSecretRef.name is required" $ref.name) "defaultMode" 0440 "items" $items)) }}
 {{- else if .Values.github.oauthClient.existingSecret }}
-{{- with .Values.github.oauthClient.existingSecret }}
 {{- $volumeMounts = append $volumeMounts (dict "name" "github-oauth-client" "mountPath" "/etc/model-manager/github-oauth-client" "readOnly" true) }}
 {{- $items := list (dict "key" "client-id" "path" "client-id") (dict "key" "client-secret" "path" "client-secret") }}
-{{- $volumes = append $volumes (dict "name" "github-oauth-client" "secret" (dict "secretName" . "defaultMode" 0440 "items" $items)) }}
-{{- end }}
+{{- $volumes = append $volumes (dict "name" "github-oauth-client" "secret" (dict "secretName" .Values.github.oauthClient.existingSecret "defaultMode" 0440 "items" $items)) }}
 {{- end }}
 {{- if $githubExchange }}
 {{- $volumeMounts = append $volumeMounts (dict "name" "github-token-exchange" "mountPath" "/etc/model-manager/github-token-exchange" "readOnly" true) }}
@@ -31,5 +29,11 @@ namespace, and the kserve backend works through the Kubernetes API.
 {{- $volumeMounts = append $volumeMounts (dict "name" "github-token-exchange-ca" "mountPath" "/etc/model-manager/github-token-exchange-ca" "readOnly" true) }}
 {{- $volumes = append $volumes (dict "name" "github-token-exchange-ca" "secret" (dict "secretName" . "items" (list (dict "key" "ca.crt" "path" "ca.crt")))) }}
 {{- end }}
+{{- end }}
+{{- with .Values.credentials.apiURL }}
+{{- $args = concat $args (list (printf "--credential-api-url=%s" .) "--credential-api-token-file=/var/run/secrets/credential-api/token") }}
+{{- $volumeMounts = append $volumeMounts (dict "name" "credential-api" "mountPath" "/var/run/secrets/credential-api" "readOnly" true) }}
+{{- $token := dict "audience" (required "credentials.audience is required" $.Values.credentials.audience) "path" "token" "expirationSeconds" 3600 }}
+{{- $volumes = append $volumes (dict "name" "credential-api" "projected" (dict "sources" (list (dict "serviceAccountToken" $token)))) }}
 {{- end }}
 {{ include "helm-mcp-lib.deployment" (dict "ctx" . "args" $args "volumeMounts" $volumeMounts "volumes" $volumes) }}

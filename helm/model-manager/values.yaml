@@ -128,6 +128,13 @@ kagent:
 oauth:  # @schema hidden: true
   enabled: false
 
+# Credential API for entering a new model key. Set apiURL to enable the client.
+credentials:
+  # Base URL of credential-api, usually its in-cluster Service.
+  apiURL: ""
+  # Audience of the projected ServiceAccount token.
+  audience: credential-api
+
 # GitHub App user authorization.
 githubOAuth:
   provider: ""
@@ -137,13 +144,8 @@ githubOAuth:
     key: clientSecret
 
 github:
-  # -- Offer commit mode (`mode: commit` on `wire_model` and `unwire_model`:
-  # the pull request opened as the person in the repository that owns the
-  # kagent namespace). Needs `oauth.enabled` and either `oauthClient.existingSecret` or `tokenExchange`: the
-  # MCPServer forwards the person's ID token as without commit mode and
-  # model-manager fetches their GitHub App user access token per commit. Off: muster
-  # forwards the ID token as the bearer (`muster.mcpServer.auth.forwardToken`)
-  # and commit mode is refused.
+  # -- Enable commit mode with the legacy `oauthClient` or `tokenExchange` settings.
+  # Direct authorization via `githubOAuth` enables commit mode independently.
   enabled: false
   # -- GitHub's REST API, for `GET /user` and the pull request.
   apiURL: https://api.github.com
@@ -215,6 +217,10 @@ muster:  # @schema hidden: true
         list_backends: Allow
         list_models: Allow
         get_model: Allow
+        create_model: Ask
+        update_model: Ask
+        set_default_model: Ask
+        replace_model_key: Ask
         list_loaded_models: Allow
         pull_model: Allow
         load_model: Allow
@@ -223,7 +229,7 @@ muster:  # @schema hidden: true
         check_fit: Allow
         list_nodes: Allow
         unload_model: Allow
-        delete_model: Allow
+        delete_model: Ask
         wire_model: Allow
         unwire_model: Allow
         list_jobs: Allow
@@ -248,6 +254,12 @@ muster:  # @schema hidden: true
         stop_model_download: Allow
         add_serving_backend: Ask
         remove_serving_backend: Allow
+    # -- How muster authenticates to this server, helm-mcp-lib's
+    # `muster.mcpServer.auth` block: it forwards the person's ID token as the
+    # bearer. Every key of the lib's schema is accepted (`providerApps`,
+    # `requiredAudiences`, `grantScope`, `tokenExchange`, ...).
+    auth:
+      forwardToken: true
 
 ciliumNetworkPolicy:  # @schema hidden: true
   egress:

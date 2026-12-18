@@ -5596,6 +5596,18 @@
         "clusterID": {
             "type": "string"
         },
+        "credentials": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "apiURL": {
+                    "type": "string"
+                },
+                "audience": {
+                    "type": "string"
+                }
+            }
+        },
         "externalDNSIP": {
             "type": "string"
         },
@@ -5612,7 +5624,7 @@
                 },
                 "enabled": {
                     "type": "boolean",
-                    "description": "Offer commit mode (`mode: commit` on `wire_model` and `unwire_model`: the pull request opened as the person in the repository that owns the kagent namespace). Needs `oauth.enabled` and either `oauthClient.existingSecret` or `tokenExchange`: the MCPServer forwards the person's ID token as without commit mode and model-manager fetches their GitHub App user access token per commit. Off: muster forwards the ID token as the bearer (`muster.mcpServer.auth.forwardToken`) and commit mode is refused."
+                    "description": "Enable commit mode with the legacy `oauthClient` or `tokenExchange` settings. Direct authorization via `githubOAuth` enables commit mode independently."
                 },
                 "oauthClient": {
                     "type": "object",

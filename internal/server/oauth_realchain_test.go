@@ -280,6 +280,16 @@ func TestForwardedTokenThroughTheProductionChain(t *testing.T) {
 	require.Equal(t, http.StatusUnauthorized, code, "no token, no API")
 }
 
+func TestResourceAccessTokensRejectForwardedIDToken(t *testing.T) {
+	idp := newPrivateIdP(t, "")
+	t.Setenv("OAUTH_REQUIRE_RESOURCE_ACCESS_TOKENS", "true")
+	configuration := idp.config(t)
+
+	code, caller := callThroughChain(t, configuration, idp.idToken(t, []string{"agent-platform"}))
+	require.Equal(t, http.StatusUnauthorized, code)
+	require.Empty(t, caller)
+}
+
 // TestJWKSOnAnotherPrivateHost pins the split-host case: a jwks_uri on a host
 // other than the issuer's that resolves privately is refused until that host
 // is listed in AllowPrivateIPJWKSHosts.

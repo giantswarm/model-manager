@@ -9,6 +9,7 @@ Generated from the registered tools (`make tools-doc`); through muster every too
 | `cancel_job` | write, destructive |
 | `check_fit` | write |
 | `check_model_fit` | write |
+| `create_model` | write |
 | `delete_downloaded_model` | write, destructive |
 | `delete_model` | write, destructive |
 | `download_model` | write |
@@ -16,13 +17,13 @@ Generated from the registered tools (`make tools-doc`); through muster every too
 | `get_downloaded_model` | write |
 | `get_info` | read-only |
 | `get_job` | read-only |
-| `get_model` | write |
+| `get_model` | read-only |
 | `get_serving_backend` | read-only |
 | `list_backends` | read-only |
 | `list_downloaded_models` | write |
 | `list_jobs` | read-only |
 | `list_loaded_models` | read-only |
-| `list_models` | write |
+| `list_models` | read-only |
 | `list_nodes` | write |
 | `list_presets` | read-only |
 | `list_served_models` | read-only |
@@ -33,14 +34,17 @@ Generated from the registered tools (`make tools-doc`); through muster every too
 | `pull_model` | write |
 | `remove_backend` | write, destructive |
 | `remove_serving_backend` | write, destructive |
+| `replace_model_key` | write, destructive |
 | `search_model_catalog` | read-only |
 | `search_models` | read-only |
 | `serve_model` | write |
+| `set_default_model` | write, destructive |
 | `stop_download` | write, destructive |
 | `stop_model_download` | write, destructive |
 | `stop_serving_model` | write, destructive |
 | `unload_model` | write, destructive |
 | `unwire_model` | write, destructive |
+| `update_model` | write, destructive |
 | `wire_model` | write, destructive |
 
 ## `add_backend`
@@ -404,6 +408,114 @@ Sizes hub weights (OCI presets from the image), adds serving overhead and vLLM's
 }
 ```
 
+## `create_model`
+
+```text
+Create a ModelConfig that agents can call.
+
+Select an existing credential reference or a ChatGPT subscription. newKeyRequestId opens a credential-api form for a new key. Repeat the same request after saving the key. Apply writes as the caller. Commit proposes the configuration and any new encrypted Secret together in Git.
+```
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "cacheTTL": {
+      "description": "Prompt cache lifetime. Empty removes the override",
+      "type": "string"
+    },
+    "credential": {
+      "additionalProperties": false,
+      "description": "Existing Secret reference. Omit to keep the current reference on update",
+      "properties": {
+        "key": {
+          "description": "Key in the existing Secret",
+          "type": "string"
+        },
+        "name": {
+          "description": "Name of an existing credential Secret in the model's namespace",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "key"
+      ],
+      "type": "object"
+    },
+    "displayName": {
+      "description": "Display name. Empty removes it",
+      "type": "string"
+    },
+    "dryRun": {
+      "description": "Check the change without writing",
+      "type": "boolean"
+    },
+    "location": {
+      "description": "Google location for Vertex AI",
+      "type": "string"
+    },
+    "maxTokens": {
+      "description": "Maximum output tokens. Zero uses the provider default",
+      "format": "int64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "mode": {
+      "default": "apply",
+      "description": "Apply directly or propose the change in Git",
+      "enum": [
+        "apply",
+        "commit"
+      ],
+      "type": "string"
+    },
+    "model": {
+      "description": "Provider's model identifier",
+      "type": "string"
+    },
+    "name": {
+      "description": "ModelConfig name",
+      "type": "string"
+    },
+    "newKeyRequestId": {
+      "description": "Request a secure form to enter a new key. Repeat the same model request with this ID after saving the key",
+      "maxLength": 128,
+      "type": "string"
+    },
+    "organization": {
+      "description": "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's",
+      "type": "string"
+    },
+    "projectID": {
+      "description": "Google project ID for Vertex AI",
+      "type": "string"
+    },
+    "promptCaching": {
+      "description": "Enable prompt caching on a provider that supports it",
+      "type": "boolean"
+    },
+    "provider": {
+      "description": "Kagent ModelConfig provider, such as Anthropic or OpenAI",
+      "type": "string"
+    },
+    "public": {
+      "description": "With organization: its public namespace, the models it shares with every person on the installation",
+      "type": "boolean"
+    },
+    "subscription": {
+      "description": "Use the session owner's ChatGPT subscription with OpenAI",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "name",
+    "provider"
+  ],
+  "type": "object"
+}
+```
+
 ## `delete_downloaded_model`
 
 ```text
@@ -452,41 +564,43 @@ lmstudio answers unsupported (LM Studio removes models only with `lms rm` on the
 ## `delete_model`
 
 ```text
-Deprecated: call delete_downloaded_model instead; model-manager 3.0 removes this name.
+Delete the ModelConfig of a model agents can call.
+
+Apply deletes a model as the caller. Commit proposes the removal in the owning Git repository. This leaves credential Secrets and model weights in place.
 ```
 
 ```json
 {
   "additionalProperties": false,
   "properties": {
-    "backend": {
-      "description": "Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend",
-      "type": "string"
-    },
     "dryRun": {
-      "description": "Write nothing; return the plan: whether the model is loaded and the ModelConfig the delete would unwire, or the backend's refusal",
+      "description": "Check the deletion without writing",
       "type": "boolean"
     },
     "mode": {
-      "description": "apply only: mode commit answers unsupported, naming what to do instead",
+      "default": "apply",
+      "description": "Delete live or propose the removal in Git",
       "enum": [
         "apply",
         "commit"
       ],
       "type": "string"
     },
-    "model": {
-      "description": "Model reference",
+    "name": {
+      "description": "Name of the model agents call",
       "type": "string"
     },
-    "unwire": {
-      "default": true,
-      "description": "Also remove the ModelConfig (default true)",
+    "organization": {
+      "description": "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's",
+      "type": "string"
+    },
+    "public": {
+      "description": "With organization: its public namespace, the models it shares with every person on the installation",
       "type": "boolean"
     }
   },
   "required": [
-    "model"
+    "name"
   ],
   "type": "object"
 }
@@ -631,24 +745,30 @@ Other callers' job IDs return not_found. Kubernetes resource access is checked o
 ## `get_model`
 
 ```text
-Deprecated: use get_downloaded_model, list_served_models, or list_serving_presets for the resource you need.
+Get the configuration and serving status of a model agents can call.
+
+Configuration acceptance is independent of the serving workload. Serving status is Unknown if the target cannot be identified or read.
 ```
 
 ```json
 {
   "additionalProperties": false,
   "properties": {
-    "backend": {
-      "description": "Backend holding the model; else resolved across backends (conflict when several hold it), as list_serving_backends names it; optional with one backend",
+    "name": {
+      "description": "Name of the model agents call",
       "type": "string"
     },
-    "model": {
-      "description": "Model reference, e.g. smollm2:135m or hf.co/org/repo:Q4_K_M",
+    "organization": {
+      "description": "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's",
       "type": "string"
+    },
+    "public": {
+      "description": "With organization: its public namespace, the models it shares with every person on the installation",
+      "type": "boolean"
     }
   },
   "required": [
-    "model"
+    "name"
   ],
   "type": "object"
 }
@@ -752,17 +872,15 @@ Deprecated: call list_served_models instead; model-manager 3.0 removes this name
 ## `list_models`
 
 ```text
-Deprecated for downloaded inventory: call list_downloaded_models instead. Use list_models for organization ModelConfigs.
+List the models agents can call in the installation or an organization.
+
+Set public to list the organization's public models. The caller's Kubernetes permissions decide access.
 ```
 
 ```json
 {
   "additionalProperties": false,
   "properties": {
-    "backend": {
-      "description": "Backend to list, as list_serving_backends names it; optional with one backend",
-      "type": "string"
-    },
     "organization": {
       "description": "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's",
       "type": "string"
@@ -1095,6 +1213,57 @@ Refused with conflict, nothing removed, while a ModelConfig of the backend no mo
 }
 ```
 
+## `replace_model_key`
+
+```text
+Replace the key used by one model.
+
+Enter the new key on credential-api, then repeat the same request. The model uses a new Secret. Other models that reference the previous Secret keep using it. Commit proposes the encrypted Secret and updated ModelConfig together.
+```
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "dryRun": {
+      "description": "Check the change without writing",
+      "type": "boolean"
+    },
+    "mode": {
+      "default": "apply",
+      "description": "Apply directly or propose the change in Git",
+      "enum": [
+        "apply",
+        "commit"
+      ],
+      "type": "string"
+    },
+    "name": {
+      "description": "Name of the existing ModelConfig whose key to replace",
+      "type": "string"
+    },
+    "newKeyRequestId": {
+      "description": "Request ID for the key entry form. Repeat the same ID after saving the key",
+      "maxLength": 128,
+      "type": "string"
+    },
+    "organization": {
+      "description": "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's",
+      "type": "string"
+    },
+    "public": {
+      "description": "With organization: its public namespace, the models it shares with every person on the installation",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "name",
+    "newKeyRequestId"
+  ],
+  "type": "object"
+}
+```
+
 ## `search_model_catalog`
 
 ```text
@@ -1238,6 +1407,51 @@ kserve: refused with unavailable, nothing created, without the llm-d control pla
       "type": "boolean"
     }
   },
+  "type": "object"
+}
+```
+
+## `set_default_model`
+
+```text
+Select the default model for the installation or an organization.
+
+Selects an existing ModelConfig and clears any other default marks in that namespace. Commit proposes the changes together in one GitOps source. Change Helm-owned defaults in Helm values.
+```
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "dryRun": {
+      "description": "Check the change without writing",
+      "type": "boolean"
+    },
+    "mode": {
+      "default": "apply",
+      "description": "Apply directly or propose the change in Git",
+      "enum": [
+        "apply",
+        "commit"
+      ],
+      "type": "string"
+    },
+    "name": {
+      "description": "Name of the existing ModelConfig to select",
+      "type": "string"
+    },
+    "organization": {
+      "description": "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's",
+      "type": "string"
+    },
+    "public": {
+      "description": "With organization: its public namespace, the models it shares with every person on the installation",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "name"
+  ],
   "type": "object"
 }
 ```
@@ -1477,6 +1691,92 @@ Also removes a leftover without an instance label (written before model-manager 
   },
   "required": [
     "model"
+  ],
+  "type": "object"
+}
+```
+
+## `update_model`
+
+```text
+Change a model's identifier, display name, settings or existing credential reference.
+
+Omitted properties keep their current values. Commit changes the manifest in Git. Models owned by Helm are edited through Helm values.
+```
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "cacheTTL": {
+      "description": "Prompt cache lifetime. Empty removes the override",
+      "type": "string"
+    },
+    "credential": {
+      "additionalProperties": false,
+      "description": "Existing Secret reference. Omit to keep the current reference on update",
+      "properties": {
+        "key": {
+          "description": "Key in the existing Secret",
+          "type": "string"
+        },
+        "name": {
+          "description": "Name of an existing credential Secret in the model's namespace",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "key"
+      ],
+      "type": "object"
+    },
+    "displayName": {
+      "description": "Display name. Empty removes it",
+      "type": "string"
+    },
+    "dryRun": {
+      "description": "Check the change without writing",
+      "type": "boolean"
+    },
+    "maxTokens": {
+      "description": "Maximum output tokens. Zero uses the provider default",
+      "format": "int64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "mode": {
+      "default": "apply",
+      "description": "Apply directly or propose the change in Git",
+      "enum": [
+        "apply",
+        "commit"
+      ],
+      "type": "string"
+    },
+    "model": {
+      "description": "Provider's model identifier",
+      "type": "string"
+    },
+    "name": {
+      "description": "Name of the model agents call",
+      "type": "string"
+    },
+    "organization": {
+      "description": "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's",
+      "type": "string"
+    },
+    "promptCaching": {
+      "description": "Enable prompt caching on a provider that supports it",
+      "type": "boolean"
+    },
+    "public": {
+      "description": "With organization: its public namespace, the models it shares with every person on the installation",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "name"
   ],
   "type": "object"
 }

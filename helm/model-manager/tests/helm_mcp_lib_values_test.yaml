@@ -1,0 +1,62 @@
+suite: helm-mcp-lib value blocks are accepted whole
+templates:
+  - templates/mcpserver.yaml
+  - templates/deployment.yaml
+set:
+  oauth:
+    enabled: true
+    authorizationServer:
+      issuer: https://manager.example.test
+      openIDProvider:
+        type: dex
+        issuer: https://dex.example.test
+        client:
+          id: model-manager
+          secretKeyRef: {name: manager-dex, key: secret}
+  muster:
+    mcpServer:
+      enabled: true
+      auth:
+        forwardToken: false
+        grantScope: subject
+        requiredAudiences: [model-manager]
+        principalAudience: model-manager
+        authorizationServer:
+          issuer: https://manager.example.test
+  mcp:
+    allowedHosts: [model-manager.example.com]
+  observability:
+    otel:
+      endpoint: http://collector.monitoring.svc:4317
+      sampler: always_on
+    metrics:
+      enabled: true
+tests:
+  - it: renders the full musterMCPServer auth block
+    template: templates/mcpserver.yaml
+    asserts:
+      - equal:
+          path: spec.auth.grantScope
+          value: subject
+      - equal:
+          path: spec.auth.principalAudience
+          value: model-manager
+
+  - it: forwards the ID token by default
+    template: templates/mcpserver.yaml
+    set:
+      muster.mcpServer.auth: null
+    asserts:
+      - equal:
+          path: spec.auth.forwardToken
+          value: true
+
+  - it: reads observability.otel and mcp from the lib layout
+    template: templates/deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: MCP_ALLOWED_HOSTS, value: model-manager.example.com}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OTEL_TRACES_SAMPLER, value: always_on}
