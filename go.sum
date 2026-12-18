@@ -208,8 +208,8 @@ github.com/giantswarm/mcp-toolkit/openapi v0.1.1 h1:LRo6HicKvywY7KBpwRfBR9hovKXp
 github.com/giantswarm/mcp-toolkit/openapi v0.1.1/go.mod h1:bws36C4tBje7/y0M3ugNmNlHQQqTHaP93bZLJOVU9uw=
 github.com/giantswarm/mcp-toolkit/telemetry v0.3.0 h1:tZ6RsIYc3VLMYb6SQrihjntsDhCsBCQOfchFohQ0pGU=
 github.com/giantswarm/mcp-toolkit/telemetry v0.3.0/go.mod h1:o87ukYtfz0FAFCkF0Kh6ffiPiTbcRsvBDO5oTaBa94k=
-github.com/giantswarm/organization-operator v1.6.5-0.20261215121055-27a39c3e92b2 h1:FEErsZf8bHmN8C7wTAdPawfDXDp+ar1h0jcdijaLc/g=
-github.com/giantswarm/organization-operator v1.6.5-0.20261215121055-27a39c3e92b2/go.mod h1:hfAG2Qm+vMmTfoMX/o2TYI3/FJBp5sSY21IWr5cgq4M=
+github.com/giantswarm/organization-operator v1.6.5-0.20261217080537-2eac88742d2b h1:ZuPiYVTKbNx9Jy/+a4V4wUkPAnr//gQIS7Xebi3XLp8=
+github.com/giantswarm/organization-operator v1.6.5-0.20261217080537-2eac88742d2b/go.mod h1:o7h/try/2nniiGM1Y6Rhusb+kNVLk8+2Oe1U6+Bmzpo=
 github.com/go-chi/chi/v5 v5.5.0 h1:xdKQ1dJmVJsmgahrXSKhUx8NyVPzpwdlyrrQFpMPJgg=
 github.com/go-chi/chi/v5 v5.5.0/go.mod h1:d1IG7GtKPSjPyBP365PH8sAGVHk3qfB/IhjFNRH1wWM=
 github.com/go-jose/go-jose/v4 v4.1.9 h1:pKfeQkig1NmgK4hJrZYXLEYURXfoJB61Larw0uIW4gY=
@@ -405,8 +405,8 @@ github.com/modern-go/reflect2 v1.0.3-0.20250322232337-35a7c28c31ee/go.mod h1:yWu
 github.com/montanaflynn/stats v0.0.0-20171201202039-1bf9dbcd8cbe/go.mod h1:wL8QJuTMNUDYhXwkmfOly8iTdp5TEcJFWZD2D7SIkUc=
 github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 h1:C3w9PqII01/Oq1c1nUAm88MOHcQC9l5mIlSMApZMrHA=
 github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822/go.mod h1:+n7T8mK8HuQTcFwEeznm/DIxMOiR9yIdICNftLE1DvQ=
-github.com/onsi/ginkgo/v2 v2.36.0 h1:l8YMuxq4X1Pm4ePlMPUJEtctUbTiy+nsmqhAXMGDulY=
-github.com/onsi/ginkgo/v2 v2.36.0/go.mod h1:kkLpw3y0uKVZHejGixkC77HvXTQt25F6RaUIKHQym4I=
+github.com/onsi/ginkgo/v2 v2.37.0 h1:BvjLVnxfyeQIBZDHuKXMpbW/rJWfegBxsGkw7n04mTA=
+github.com/onsi/ginkgo/v2 v2.37.0/go.mod h1:kkLpw3y0uKVZHejGixkC77HvXTQt25F6RaUIKHQym4I=
 github.com/onsi/gomega v1.45.0 h1:xpeWdsohlUzRxFUutPre5uxBMq/Nf/P4WjkD652KCsc=
 github.com/onsi/gomega v1.45.0/go.mod h1:vBqSWf+GIMFRzr/kB1YAXm/6xEIPEBSUaxo2FuZUFRo=
 github.com/opencontainers/go-digest v1.0.0 h1:apOUWs51W5PlhuyGyz9FCeeBIOUDA/6nW8Oi/yOhh5U=
