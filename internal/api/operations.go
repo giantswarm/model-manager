@@ -391,3 +391,17 @@ func (o *operations) getJob(ctx context.Context, in GetJobInput) (*jobs.Job, err
 	}
 	return &job, nil
 }
+
+type SetDefaultAgentModelInput struct {
+	Owner
+	Name string `json:"name" doc:"Name of the existing ModelConfig to select"`
+	modelconfig.ModelWriteOptions
+}
+
+func (o *operations) setDefaultAgentModel(ctx context.Context, input SetDefaultAgentModelInput) (*modelconfig.DefaultModelResult, error) {
+	place, err := o.modelPlace(ctx, input.Owner)
+	if err != nil {
+		return nil, err
+	}
+	return o.modelConfigs.SetDefaultModel(ctx, place, input.Name, input.ModelWriteOptions)
+}

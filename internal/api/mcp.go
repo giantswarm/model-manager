@@ -32,6 +32,7 @@ const (
 	ToolGetModel              = "get_model"
 	ToolCreateModel           = "create_model"
 	ToolUpdateModel           = "update_model"
+	ToolSetDefaultModel       = "set_default_model"
 	ToolDeleteModel           = "delete_model"
 	ToolListServedModels      = "list_served_models"
 	ToolDownloadModel         = "download_model"
@@ -54,7 +55,7 @@ const (
 // ToolNames lists every tool the MCP server registers.
 func ToolNames() []string {
 	names := []string{
-		ToolGetInfo, ToolGetServingBackend, ToolListServingBackends, ToolListDownloadedModels, ToolListModels, ToolGetDownloadedModel, ToolGetModel, ToolCreateModel, ToolUpdateModel, ToolDeleteModel, ToolListServedModels,
+		ToolGetInfo, ToolGetServingBackend, ToolListServingBackends, ToolListDownloadedModels, ToolListModels, ToolGetDownloadedModel, ToolGetModel, ToolCreateModel, ToolUpdateModel, ToolSetDefaultModel, ToolDeleteModel, ToolListServedModels,
 		ToolDownloadModel, ToolServeModel, ToolStopServingModel, ToolDeleteDownloadedModel,
 		ToolWireModel, ToolUnwireModel, ToolListJobs, ToolGetJob, ToolCancelJob, ToolStopModelDownload,
 		ToolListServingPresets, ToolSearchModelCatalog, ToolCheckModelFit, ToolListServingNodes,
@@ -139,6 +140,11 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 		mcp.WithDestructiveHintAnnotation(true),
 		mcp.WithOpenWorldHintAnnotation(true),
 	), o.updateAgentModel)
+	addTool(s, mcp.NewTool(ToolSetDefaultModel, describe(ToolSetDefaultModel),
+		mcp.WithReadOnlyHintAnnotation(false),
+		mcp.WithDestructiveHintAnnotation(true),
+		mcp.WithOpenWorldHintAnnotation(true),
+	), o.setDefaultAgentModel)
 	addTool(s, mcp.NewTool(ToolDeleteModel, describe(ToolDeleteModel),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithDestructiveHintAnnotation(true),

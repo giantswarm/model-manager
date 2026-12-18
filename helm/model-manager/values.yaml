@@ -207,6 +207,7 @@ muster:  # @schema hidden: true
         get_model: Allow
         create_model: Ask
         update_model: Ask
+        set_default_model: Ask
         list_loaded_models: Allow
         pull_model: Allow
         load_model: Allow
