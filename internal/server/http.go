@@ -89,7 +89,7 @@ func New(cfg Config, svc *service.Service, rest *api.REST, mcpSrv *mcpserver.MCP
 		o.register(mux)
 		s.oauth = o
 		if cfg.GitHubGrants != nil {
-			if err := cfg.GitHubGrants.bind(o, cfg.OAuth.Settings.Server.Issuer, mux); err != nil {
+			if err := cfg.GitHubGrants.bind(o, mux); err != nil {
 				o.shutdown(context.Background())
 				return nil, err
 			}

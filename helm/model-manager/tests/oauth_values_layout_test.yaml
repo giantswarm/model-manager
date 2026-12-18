@@ -194,3 +194,27 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: list the issuers it applies to, or set it true
+
+  - it: keeps the OAuth state and the people's GitHub grants in oauth.storage
+    set:
+      oauth.storage:
+        type: valkey
+        valkey:
+          address: valkey.platform.svc:6379
+          keyPrefix: "model-manager:"
+          username: model-manager
+          password:
+            secretKeyRef: {name: model-manager-valkey, key: password}
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTH_STORAGE_BACKEND, value: valkey}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTH_VALKEY_ADDR, value: valkey.platform.svc:6379}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTH_VALKEY_KEY_PREFIX, value: "model-manager:"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTH_VALKEY_PASSWORD_FILE, value: /etc/mcp-oauth/valkey-password}

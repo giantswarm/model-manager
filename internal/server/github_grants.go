@@ -6,23 +6,24 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"os"
 	"strings"
 	"time"
 
 	"github.com/giantswarm/mcp-oauth/handler"
 	"github.com/giantswarm/mcp-oauth/oauthconfig"
+	"github.com/giantswarm/mcp-oauth/providers"
 	"github.com/giantswarm/mcp-oauth/providers/github"
-	"github.com/giantswarm/mcp-oauth/security"
 	"github.com/giantswarm/mcp-oauth/thirdparty"
-	"github.com/giantswarm/mcp-oauth/thirdparty/connect"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
 	"github.com/giantswarm/model-manager/internal/backend"
 	"github.com/giantswarm/model-manager/internal/gitops"
 )
 
+// githubRegistration is the client registration name of the App's grants: the
+// Client of their keys and the path segment of the connect URL,
+// <issuer>/connect/github. Stored grants match only while it stays the same.
 const githubRegistration = "github"
 
 // GitHubGrants configures the GitHub App user authorization held by model-manager.
@@ -34,73 +35,38 @@ type GitHubGrants struct {
 
 	oauth  *oauthRuntime
 	grants *thirdparty.Grants
-	flow   *connect.Flow
 	client *http.Client
 }
 
-func (g *GitHubGrants) bind(oauth *oauthRuntime, issuer string, mux *http.ServeMux) error {
+func (g *GitHubGrants) bind(oauth *oauthRuntime, mux *http.ServeMux) error {
 	secret, err := os.ReadFile(g.ClientSecretFile)
 	if err != nil || strings.TrimSpace(string(secret)) == "" {
 		return errors.New("GitHub App client secret file is unreadable or empty")
-	}
-	base, err := url.Parse(issuer)
-	if err != nil {
-		return errors.New("invalid OAuth issuer for GitHub App authorization")
-	}
-	grantKeys, err := oauthconfig.NewThirdPartyGrantKeyRingFromEnv()
-	if err != nil {
-		return fmt.Errorf("GitHub grant key: %w", err)
-	}
-	connectKeys, err := oauthconfig.NewThirdPartyConnectKeyRingFromEnv()
-	if err != nil {
-		return fmt.Errorf("GitHub connect key: %w", err)
-	}
-	auditor := security.NewAuditor(oauth.log, true)
-	flow, err := connect.New(connect.Config{
-		Issuer:       base,
-		ResourceName: "model-manager",
-		Identity:     oauth.server,
-		KeyRing:      connectKeys,
-		Auditor:      auditor,
-		Logger:       oauth.log,
-	})
-	if err != nil {
-		return err
-	}
-	redirectURL, err := flow.RedirectURL(githubRegistration)
-	if err != nil {
-		return err
 	}
 	client := &http.Client{
 		Transport:     otelhttp.NewTransport(nil),
 		Timeout:       15 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	provider, err := github.NewProvider(&github.Config{
-		ClientID:     g.ClientID,
-		ClientSecret: strings.TrimSpace(string(secret)),
-		RedirectURL:  redirectURL,
-		HTTPClient:   client,
+	grants, err := oauth.runtime.RegisterThirdPartyGrants(mux, oauthconfig.ThirdPartyGrantsSettings{
+		ResourceName: "model-manager",
+		Clients: []oauthconfig.ThirdPartyClient{{
+			Name:        githubRegistration,
+			DisplayName: "GitHub",
+			NewProvider: func(redirectURL string) (providers.Provider, error) {
+				return github.NewProvider(&github.Config{
+					ClientID:     g.ClientID,
+					ClientSecret: strings.TrimSpace(string(secret)),
+					RedirectURL:  redirectURL,
+					HTTPClient:   client,
+				})
+			},
+		}},
 	})
 	if err != nil {
-		return fmt.Errorf("GitHub App provider: %w", err)
+		return fmt.Errorf("GitHub App authorization: %w", err)
 	}
-	grants, err := thirdparty.NewGrants(thirdparty.GrantsConfig{
-		Store:   oauth.grantStore(),
-		KeyRing: grantKeys,
-		ClientRegistrations: []thirdparty.ClientRegistration{
-			{Name: githubRegistration, Provider: provider, DisplayName: "GitHub"},
-		},
-		Auditor:    auditor,
-		ConnectURL: flow.URL,
-	})
-	if err != nil {
-		return err
-	}
-	if err := flow.Handle(mux, grants); err != nil {
-		return err
-	}
-	g.oauth, g.grants, g.flow, g.client = oauth, grants, flow, client
+	g.oauth, g.grants, g.client = oauth, grants, client
 	return nil
 }
 
@@ -138,14 +104,11 @@ func (g *GitHubGrants) User(ctx context.Context) (*gitops.GitHubUserAccessToken,
 	}
 	verified, err := verifyGitHubUser(ctx, g.client, g.APIURL, token.AccessToken)
 	if errors.Is(err, errGitHubTokenRejected) {
-		if _, err := g.grants.DeleteInvalid(ctx, key, token.AccessToken); err != nil {
-			return nil, fmt.Errorf("%w: GitHub authorization is unavailable", backend.ErrUnavailable)
+		err = g.grants.TokenRejected(ctx, key, token.AccessToken)
+		if required, ok := errors.AsType[*thirdparty.AuthorizationRequiredError](err); ok {
+			return nil, &gitops.ErrGitHubConnectRequired{URL: required.ConnectURL}
 		}
-		link, err := g.flow.URL(key)
-		if err != nil {
-			return nil, fmt.Errorf("%w: GitHub authorization is unavailable", backend.ErrUnavailable)
-		}
-		return nil, &gitops.ErrGitHubConnectRequired{URL: link}
+		return nil, fmt.Errorf("%w: GitHub authorization is unavailable", backend.ErrUnavailable)
 	}
 	if err == nil {
 		g.oauth.log.DebugContext(ctx, "using model-manager GitHub grant")

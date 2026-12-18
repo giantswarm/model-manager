@@ -7,6 +7,19 @@ A section is headed with the version that ships it (`## 1.26.0 - <title>`).
 A pull request that adds notes heads them `## Next - <title>`; the release
 renames each `Next` to its version.
 
+## Next - OAuth storage in `oauth.storage`
+
+The chart uses helm-mcp-lib 0.14.0, where the OAuth state store, with the
+people's GitHub grants, has its own block. Move a storage block you set:
+
+| Old | New |
+|---|---|
+| `oauth.authorizationServer.storage` | `oauth.storage` |
+
+The old key is still read while `oauth.storage` is unset; setting both fails
+to render. With `type: memory` every restart loses the people's GitHub grants
+and asks them to connect GitHub again: use `valkey` to keep them.
+
 ## Next - deleting model configuration and downloaded weights
 
 `delete_model` removes the addressed ModelConfig, without deleting downloaded

@@ -2387,7 +2387,7 @@
         "autoscaling.schema.json": {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "type": "object",
-            "description": "The server's HorizontalPodAutoscaler (autoscaling/v2), as in helm create. More than one replica needs shared storage for mcp-oauth's state (oauth.authorizationServer.storage). helm-mcp-lib fills in every key left out.",
+            "description": "The server's HorizontalPodAutoscaler (autoscaling/v2), as in helm create. More than one replica needs shared storage for mcp-oauth's state (oauth.storage). helm-mcp-lib fills in every key left out.",
             "additionalProperties": false,
             "properties": {
                 "behavior": {
@@ -4168,63 +4168,8 @@
                             "default": []
                         },
                         "storage": {
-                            "type": "object",
-                            "description": "Where sessions and tokens are stored.",
-                            "additionalProperties": false,
-                            "properties": {
-                                "type": {
-                                    "type": "string",
-                                    "description": "memory or valkey (OAUTH_STORAGE_BACKEND). memory is per pod and lost on restart, so it needs one replica.",
-                                    "enum": [
-                                        "memory",
-                                        "valkey"
-                                    ],
-                                    "default": "memory"
-                                },
-                                "valkey": {
-                                    "type": "object",
-                                    "description": "The Valkey server, with type valkey.",
-                                    "additionalProperties": false,
-                                    "properties": {
-                                        "address": {
-                                            "type": "string",
-                                            "description": "host:port (OAUTH_VALKEY_ADDR); required with type valkey.",
-                                            "default": ""
-                                        },
-                                        "keyPrefix": {
-                                            "type": "string",
-                                            "description": "Literal prefix for mcp-oauth storage keys (OAUTH_VALKEY_KEY_PREFIX). Empty omits the variable. mcp-oauth defaults to mcp:.",
-                                            "default": "",
-                                            "pattern": "^[^*?\\[\\]\\\\]*$"
-                                        },
-                                        "password": {
-                                            "type": "object",
-                                            "description": "The Valkey password.",
-                                            "additionalProperties": false,
-                                            "properties": {
-                                                "secretKeyRef": {
-                                                    "$ref": "#/$defs/oauth.schema.json/$defs/keyRef",
-                                                    "description": "Secret key with the password (OAUTH_VALKEY_PASSWORD_FILE). Empty name sets none.",
-                                                    "default": {
-                                                        "key": "password",
-                                                        "name": ""
-                                                    }
-                                                }
-                                            }
-                                        },
-                                        "tls": {
-                                            "type": "boolean",
-                                            "description": "Connect with TLS (OAUTH_VALKEY_TLS).",
-                                            "default": true
-                                        },
-                                        "username": {
-                                            "type": "string",
-                                            "description": "Valkey ACL username (OAUTH_VALKEY_USERNAME). Empty omits the variable. mcp-oauth uses Valkey's default user when no username is supplied.",
-                                            "default": ""
-                                        }
-                                    }
-                                }
-                            }
+                            "$ref": "#/$defs/oauth.schema.json/properties/storage",
+                            "description": "Deprecated: set oauth.storage. Read when oauth.storage is not set."
                         }
                     }
                 },
@@ -4286,6 +4231,65 @@
                                 "$ref": "#/$defs/oauth.schema.json/$defs/trustedIssuer"
                             },
                             "default": []
+                        }
+                    }
+                },
+                "storage": {
+                    "type": "object",
+                    "description": "Where the server's OAuth state is stored: the tokens and sessions it issues when its authorization server runs, and the third-party grants it holds and their connect flows either way.",
+                    "additionalProperties": false,
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "description": "memory or valkey (OAUTH_STORAGE_BACKEND). memory is per pod and lost on restart, so it needs one replica and loses the people's grants on every restart.",
+                            "enum": [
+                                "memory",
+                                "valkey"
+                            ],
+                            "default": "memory"
+                        },
+                        "valkey": {
+                            "type": "object",
+                            "description": "The Valkey server, with type valkey.",
+                            "additionalProperties": false,
+                            "properties": {
+                                "address": {
+                                    "type": "string",
+                                    "description": "host:port (OAUTH_VALKEY_ADDR); required with type valkey.",
+                                    "default": ""
+                                },
+                                "keyPrefix": {
+                                    "type": "string",
+                                    "description": "Literal prefix for mcp-oauth storage keys (OAUTH_VALKEY_KEY_PREFIX). Empty omits the variable. mcp-oauth defaults to mcp:.",
+                                    "default": "",
+                                    "pattern": "^[^*?\\[\\]\\\\]*$"
+                                },
+                                "password": {
+                                    "type": "object",
+                                    "description": "The Valkey password.",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "secretKeyRef": {
+                                            "$ref": "#/$defs/oauth.schema.json/$defs/keyRef",
+                                            "description": "Secret key with the password (OAUTH_VALKEY_PASSWORD_FILE). Empty name sets none.",
+                                            "default": {
+                                                "key": "password",
+                                                "name": ""
+                                            }
+                                        }
+                                    }
+                                },
+                                "tls": {
+                                    "type": "boolean",
+                                    "description": "Connect with TLS (OAUTH_VALKEY_TLS).",
+                                    "default": true
+                                },
+                                "username": {
+                                    "type": "string",
+                                    "description": "Valkey ACL username (OAUTH_VALKEY_USERNAME). Empty omits the variable. mcp-oauth uses Valkey's default user when no username is supplied.",
+                                    "default": ""
+                                }
+                            }
                         }
                     }
                 }
@@ -4607,7 +4611,7 @@
         "replicaCount.schema.json": {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "type": "integer",
-            "description": "The Deployment's replicas, while autoscaling is off. More than one needs shared storage for mcp-oauth's state (oauth.authorizationServer.storage).",
+            "description": "The Deployment's replicas, while autoscaling is off. More than one needs shared storage for mcp-oauth's state (oauth.storage).",
             "default": 1,
             "minimum": 0
         },

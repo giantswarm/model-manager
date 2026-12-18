@@ -10,8 +10,8 @@ settings still accept a Secret with `client-id` and `client-secret` keys.
 The manager's OAuth authorization server needs a reachable HTTPS issuer.
 Register `<issuer>/connect/github/callback` on the GitHub App and
 `<issuer>/connect/github` on the IdP client. Route those endpoints to
-model-manager. Set `oauth.encryptionKey` to the manager's own key and use
-Valkey storage with a dedicated ACL user and key prefix to preserve grants
+model-manager. Set `oauth.encryptionKey` to the manager's own key and set `oauth.storage`
+to Valkey, with a dedicated ACL user and key prefix, to preserve grants
 across pod restarts.
 
 When a commit needs consent, model-manager sends an MCP URL elicitation.
