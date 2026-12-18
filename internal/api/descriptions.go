@@ -46,6 +46,14 @@ var toolDocs = map[string]toolDoc{
 		summary: "Delete the ModelConfig of a model agents can call.",
 		details: "Apply deletes a model as the caller. Commit proposes the removal in the owning Git repository. This leaves credential Secrets and model weights in place.",
 	},
+	ToolCreateModel: {
+		summary: "Create a ModelConfig that agents can call.",
+		details: "Select an existing credential reference or a ChatGPT subscription. Apply writes as the caller. Commit proposes the configuration in Git.",
+	},
+	ToolUpdateModel: {
+		summary: "Change a model's identifier, display name, settings or existing credential reference.",
+		details: "Omitted properties keep their current values. Commit changes the manifest in Git. Models owned by Helm are edited through Helm values.",
+	},
 	ToolListServedModels: {
 		summary: "List models in the serving lifecycle, including models starting, serving, failed or stopping.",
 		details: "If wiring.reason is \"model config missing\", call wire_model to restore the ModelConfig. " +

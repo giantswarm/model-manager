@@ -10,7 +10,6 @@ import (
 
 	"github.com/giantswarm/model-manager/internal/backend"
 	"github.com/giantswarm/model-manager/internal/gitops"
-	"github.com/giantswarm/model-manager/internal/wiring"
 )
 
 type ModelDeletion struct {
@@ -26,11 +25,9 @@ func (s *Service) DeleteModel(ctx context.Context, place *Place, name, mode stri
 	if problems := validation.IsDNS1123Subdomain(name); len(problems) != 0 {
 		return nil, fmt.Errorf("%w: invalid model name", backend.ErrInvalid)
 	}
-	if mode == "" {
-		mode = "apply"
-	}
-	if mode != "apply" && mode != "commit" {
-		return nil, fmt.Errorf("%w: mode must be apply or commit", backend.ErrInvalid)
+	mode, err := modelWriteMode(mode)
+	if err != nil {
+		return nil, err
 	}
 
 	resource := place.caller.Dynamic.Resource(s.gvr()).Namespace(place.Namespace)
@@ -38,15 +35,12 @@ func (s *Service) DeleteModel(ctx context.Context, place *Place, name, mode stri
 	if err != nil {
 		return nil, kubeError(err, "get ModelConfig "+place.Namespace+"/"+name)
 	}
-	if modelManagedBy(object) == "Helm" {
-		return nil, fmt.Errorf("%w: ModelConfig %s/%s is managed by Helm; change the owning Helm values", backend.ErrGitOpsOwned, place.Namespace, name)
-	}
-	if object.GetLabels()[wiring.ManagedByLabel] == wiring.ManagedByValue && object.GetLabels()[wiring.BackendLabel] != "" {
-		return nil, fmt.Errorf("%w: ModelConfig %s/%s belongs to a serving backend; use unwire_model", backend.ErrConflict, place.Namespace, name)
+	if err := requireEditableModel(object); err != nil {
+		return nil, err
 	}
 
 	result := &ModelDeletion{Name: name, Namespace: place.Namespace, Mode: mode, DryRun: dryRun}
-	if mode == "commit" {
+	if mode == modelModeCommit {
 		if s.committer == nil {
 			return nil, fmt.Errorf("%w: GitOps commit mode is not configured", backend.ErrUnsupported)
 		}

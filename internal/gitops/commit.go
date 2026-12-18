@@ -200,6 +200,14 @@ type Request struct {
 	DryRun                       bool
 	// RequireMatchingRemoval checks that each removed file defines exactly the object being removed.
 	RequireMatchingRemoval bool
+	// ModelWrite checks the source file of a single ModelConfig create or update.
+	ModelWrite *ModelWrite
+}
+
+// ModelWrite keeps an edit in Git based on the manifest at the planned revision.
+// A nil Transform denotes a create, which requires a free path.
+type ModelWrite struct {
+	Transform func(*unstructured.Unstructured) error
 }
 
 // Part is one location's share of a commit: the objects written (all in
@@ -359,7 +367,7 @@ func (c *Committer) Commit(ctx context.Context, req Request) (*Result, error) {
 		if err != nil {
 			return nil, err
 		}
-		p, err := c.plan(ctx, remote, loc, part, base, req.RequireMatchingRemoval)
+		p, err := c.plan(ctx, remote, loc, part, base, req)
 		if err != nil {
 			return nil, err
 		}
@@ -522,8 +530,15 @@ func (c *Committer) result(loc location, part Part, branch, login string, refusa
 
 // plan is one part's layout plan at its location, read at base (a commit of
 // the location's branch), after the refusals that read it.
-func (c *Committer) plan(ctx context.Context, remote Remote, loc location, part Part, base string, requireMatchingRemoval bool) (planned, error) {
+func (c *Committer) plan(ctx context.Context, remote Remote, loc location, part Part, base string, request Request) (planned, error) {
 	dir := loc.directory()
+	if request.ModelWrite != nil {
+		var err error
+		part, err = c.planModelWrite(ctx, remote, loc, part, base, request.ModelWrite)
+		if err != nil {
+			return planned{}, err
+		}
+	}
 	write, err := files(dir, part.Write)
 	if err != nil {
 		return planned{}, err
@@ -532,8 +547,10 @@ func (c *Committer) plan(ctx context.Context, remote Remote, loc location, part 
 	for _, obj := range part.Remove {
 		remove = append(remove, fileOf(dir, obj))
 	}
-	if err := c.inDirectory(ctx, remote, loc, part, base, requireMatchingRemoval); err != nil {
-		return planned{}, err
+	if request.ModelWrite == nil {
+		if err := c.inDirectory(ctx, remote, loc, part, base, request.RequireMatchingRemoval); err != nil {
+			return planned{}, err
+		}
 	}
 	plan, err := layout.Build(ctx, remote, dir, write, remove, layout.AtRevision(base))
 	var secret *layout.SecretError

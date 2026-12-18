@@ -68,7 +68,7 @@ func TestDeleteModelRefusesHelmOwnershipInBothModes(t *testing.T) {
 	for _, mode := range []string{"apply", "commit"} {
 		_, err = s.DeleteModel(t.Context(), place, "example", mode, false)
 		require.ErrorIs(t, err, backend.ErrGitOpsOwned)
-		require.ErrorContains(t, err, "change the owning Helm values")
+		require.ErrorContains(t, err, "owning Helm values")
 	}
 }
 

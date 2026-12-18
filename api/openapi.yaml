@@ -375,6 +375,64 @@ components:
         - namespace
         - name
       type: object
+    CreateAgentModelInput:
+      additionalProperties: false
+      properties:
+        cacheTTL:
+          description: Prompt cache lifetime. Empty removes the override
+          type: string
+        credential:
+          $ref: "#/components/schemas/ModelSecretRef"
+          description: Existing Secret reference. Omit to keep the current reference on update
+        displayName:
+          description: Display name. Empty removes it
+          type: string
+        dryRun:
+          description: Check the change without writing
+          type: boolean
+        location:
+          description: Google location for Vertex AI
+          type: string
+        maxTokens:
+          description: Maximum output tokens. Zero uses the provider default
+          format: int64
+          minimum: 0
+          type: integer
+        mode:
+          default: apply
+          description: Apply directly or propose the change in Git
+          enum:
+            - apply
+            - commit
+          type: string
+        model:
+          description: Provider's model identifier
+          type: string
+        name:
+          description: ModelConfig name
+          type: string
+        organization:
+          description: "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's"
+          type: string
+        projectID:
+          description: Google project ID for Vertex AI
+          type: string
+        promptCaching:
+          description: Enable prompt caching on a provider that supports it
+          type: boolean
+        provider:
+          description: Kagent ModelConfig provider, such as Anthropic or OpenAI
+          type: string
+        public:
+          description: "With organization: its public namespace, the models it shares with every person on the installation"
+          type: boolean
+        subscription:
+          description: Use the session owner's ChatGPT subscription with OpenAI
+          type: boolean
+      required:
+        - name
+        - provider
+      type: object
     DeleteModelOutput:
       additionalProperties: false
       properties:
@@ -1301,6 +1359,19 @@ components:
         - ready
         - message
       type: object
+    ModelSecretRef:
+      additionalProperties: false
+      properties:
+        key:
+          description: Key in the existing Secret
+          type: string
+        name:
+          description: Name of an existing credential Secret in the model's namespace
+          type: string
+      required:
+        - name
+        - key
+      type: object
     ModelView:
       additionalProperties: false
       properties:
@@ -1369,6 +1440,22 @@ components:
         - loaded
         - name
         - sizeBytes
+      type: object
+    ModelWriteResult:
+      additionalProperties: false
+      properties:
+        commit:
+          $ref: "#/components/schemas/Result"
+        dryRun:
+          type: boolean
+        mode:
+          type: string
+        model:
+          $ref: "#/components/schemas/AgentModel"
+      required:
+        - model
+        - mode
+        - dryRun
       type: object
     NodeCache:
       additionalProperties: false
@@ -2195,6 +2282,51 @@ components:
         - model
         - removed
       type: object
+    UpdateAgentModelInput:
+      additionalProperties: false
+      properties:
+        cacheTTL:
+          description: Prompt cache lifetime. Empty removes the override
+          type: string
+        credential:
+          $ref: "#/components/schemas/ModelSecretRef"
+          description: Existing Secret reference. Omit to keep the current reference on update
+        displayName:
+          description: Display name. Empty removes it
+          type: string
+        dryRun:
+          description: Check the change without writing
+          type: boolean
+        maxTokens:
+          description: Maximum output tokens. Zero uses the provider default
+          format: int64
+          minimum: 0
+          type: integer
+        mode:
+          default: apply
+          description: Apply directly or propose the change in Git
+          enum:
+            - apply
+            - commit
+          type: string
+        model:
+          description: Provider's model identifier
+          type: string
+        name:
+          description: Name of the model agents call
+          type: string
+        organization:
+          description: "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's"
+          type: string
+        promptCaching:
+          description: Enable prompt caching on a provider that supports it
+          type: boolean
+        public:
+          description: "With organization: its public namespace, the models it shares with every person on the installation"
+          type: boolean
+      required:
+        - name
+      type: object
     WireModelInput:
       additionalProperties: false
       properties:
@@ -2607,6 +2739,47 @@ paths:
           $ref: "#/components/responses/Unauthorized"
       summary: List the models agents can call in the installation or an organization.
       x-mcp-tool: list_models
+    post:
+      description: Select an existing credential reference or a ChatGPT subscription. Apply writes as the caller. Commit proposes the configuration in Git.
+      operationId: create_model
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAgentModelInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelWriteResult"
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+      summary: Create a ModelConfig that agents can call.
+      x-mcp-tool: create_model
+  /api/v1/model-configs/update:
+    post:
+      description: Omitted properties keep their current values. Commit changes the manifest in Git. Models owned by Helm are edited through Helm values.
+      operationId: update_model
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateAgentModelInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelWriteResult"
+          description: OK
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+      summary: Change a model's identifier, display name, settings or existing credential reference.
+      x-mcp-tool: update_model
   /api/v1/model-configs/{name}:
     delete:
       description: Apply deletes a model as the caller. Commit proposes the removal in the owning Git repository. This leaves credential Secrets and model weights in place.

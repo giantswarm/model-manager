@@ -221,6 +221,35 @@ func (o *operations) getAgentModel(ctx context.Context, in GetAgentModelInput) (
 	return o.orgs.GetModel(ctx, place, in.Name, o.svc)
 }
 
+type CreateAgentModelInput struct {
+	Owner
+	organizations.CreateModel
+	organizations.ModelWriteOptions
+}
+
+func (o *operations) createAgentModel(ctx context.Context, in CreateAgentModelInput) (*organizations.ModelWriteResult, error) {
+	place, err := o.modelPlace(ctx, in.Owner)
+	if err != nil {
+		return nil, err
+	}
+	return o.orgs.CreateModel(ctx, place, in.CreateModel, in.ModelWriteOptions)
+}
+
+type UpdateAgentModelInput struct {
+	Owner
+	Name string `json:"name" doc:"Name of the model agents call"`
+	organizations.ModelChanges
+	organizations.ModelWriteOptions
+}
+
+func (o *operations) updateAgentModel(ctx context.Context, in UpdateAgentModelInput) (*organizations.ModelWriteResult, error) {
+	place, err := o.modelPlace(ctx, in.Owner)
+	if err != nil {
+		return nil, err
+	}
+	return o.orgs.UpdateModel(ctx, place, in.Name, in.ModelChanges, in.ModelWriteOptions)
+}
+
 type DeleteAgentModelInput struct {
 	Owner
 	Name   string `json:"name" path:"name" doc:"Name of the model agents call"`

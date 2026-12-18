@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	toolkitk8s "github.com/giantswarm/mcp-toolkit/k8s"
@@ -50,4 +51,37 @@ func TestDeleteAgentModelRoutesUseModelConfigs(t *testing.T) {
 	require.JSONEq(t, `{"name":"example","namespace":"kagent","deleted":true,"dryRun":false,"mode":"apply"}`, response.Body.String())
 	_, err = dynamic.Resource(configs).Namespace("kagent").Get(t.Context(), "example", metav1.GetOptions{})
 	require.True(t, apierrors.IsNotFound(err))
+}
+
+func TestCreateAndUpdateAgentModelsThroughMCPAndREST(t *testing.T) {
+	const apiVersion = "api.kagent.dev/v1alpha3"
+	configs := schema.GroupVersionResource{Group: "api.kagent.dev", Version: "v1alpha3", Resource: "modelconfigs"}
+	dynamic := gitopstest.NewFakeDynamicClient(map[schema.GroupVersionResource]string{configs: "ModelConfigList"})
+	clients := &toolkitk8s.Clients{Dynamic: dynamic, Clientset: fake.NewClientset()}
+	orgs, err := organizations.New(organizations.Config{
+		Own: clients, Callers: func(context.Context) (*toolkitk8s.Clients, error) { return clients, nil },
+		InstallationNamespace: "kagent", APIVersion: func() string { return apiVersion },
+	})
+	require.NoError(t, err)
+	svc := service.New(nil, jobs.NewManager(jobs.WithAnonymousAccess(true)), nil, nil, service.Config{}, nil)
+	options := WithOrganizations(orgs)
+	mcp := NewMCPServer(svc, buildinfo.Info{}, options)
+	body, failed := callTool(t, mcp, ToolCreateModel, map[string]any{
+		"name": "subscription", "provider": "OpenAI", "model": "initial-model", "subscription": true,
+	})
+	require.False(t, failed, body)
+	require.Contains(t, body, `"subscription":true`)
+
+	mux := http.NewServeMux()
+	NewREST(svc, buildinfo.Info{}, nil, options).Register(mux)
+	request := httptest.NewRequest(http.MethodPost, Prefix+"/model-configs/update", strings.NewReader(`{"name":"subscription","model":"new-model"}`))
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	mux.ServeHTTP(response, request)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	object, err := dynamic.Resource(configs).Namespace("kagent").Get(t.Context(), "subscription", metav1.GetOptions{})
+	require.NoError(t, err)
+	model, _, err := unstructured.NestedString(object.Object, "spec", "model")
+	require.NoError(t, err)
+	require.Equal(t, "new-model", model)
 }

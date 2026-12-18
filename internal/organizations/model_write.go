@@ -1,0 +1,270 @@
+package organizations
+
+import (
+	"context"
+	"fmt"
+	"regexp"
+	"strings"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/util/validation"
+
+	"github.com/giantswarm/model-manager/internal/backend"
+	"github.com/giantswarm/model-manager/internal/gitops"
+	"github.com/giantswarm/model-manager/internal/wiring"
+)
+
+type ModelSecretRef struct {
+	Name string `json:"name" doc:"Name of an existing credential Secret in the model's namespace"`
+	Key  string `json:"key" doc:"Key in the existing Secret"`
+}
+
+type ModelChanges struct {
+	Model         *string         `json:"model,omitempty" doc:"Provider's model identifier"`
+	DisplayName   *string         `json:"displayName,omitempty" doc:"Display name. Empty removes it"`
+	MaxTokens     *int64          `json:"maxTokens,omitempty" minimum:"0" doc:"Maximum output tokens. Zero uses the provider default"`
+	PromptCaching *bool           `json:"promptCaching,omitempty" doc:"Enable prompt caching on a provider that supports it"`
+	CacheTTL      *string         `json:"cacheTTL,omitempty" doc:"Prompt cache lifetime. Empty removes the override"`
+	Credential    *ModelSecretRef `json:"credential,omitempty" doc:"Existing Secret reference. Omit to keep the current reference on update"`
+}
+
+type CreateModel struct {
+	Name         string `json:"name" doc:"ModelConfig name"`
+	Provider     string `json:"provider" doc:"Kagent ModelConfig provider, such as Anthropic or OpenAI"`
+	Subscription bool   `json:"subscription,omitempty" doc:"Use the session owner's ChatGPT subscription with OpenAI"`
+	ProjectID    string `json:"projectID,omitempty" doc:"Google project ID for Vertex AI"`
+	Location     string `json:"location,omitempty" doc:"Google location for Vertex AI"`
+	ModelChanges
+}
+
+type ModelWriteOptions struct {
+	Mode   string `json:"mode,omitempty" enum:"apply,commit" default:"apply" doc:"Apply directly or propose the change in Git"`
+	DryRun bool   `json:"dryRun,omitempty" doc:"Check the change without writing"`
+}
+
+type ModelWriteResult struct {
+	Model  AgentModel     `json:"model"`
+	Mode   string         `json:"mode"`
+	DryRun bool           `json:"dryRun"`
+	Commit *gitops.Result `json:"commit,omitempty"`
+}
+
+const (
+	modelModeApply  = "apply"
+	modelModeCommit = "commit"
+)
+
+func modelWriteMode(mode string) (string, error) {
+	switch mode {
+	case "", modelModeApply:
+		return modelModeApply, nil
+	case modelModeCommit:
+		return mode, nil
+	default:
+		return "", fmt.Errorf("%w: mode must be apply or commit", backend.ErrInvalid)
+	}
+}
+
+func (s *Service) CreateModel(ctx context.Context, place *Place, request CreateModel, options ModelWriteOptions) (*ModelWriteResult, error) {
+	mode, err := modelWriteMode(options.Mode)
+	if err != nil {
+		return nil, err
+	}
+	if len(validation.IsDNS1123Subdomain(request.Name)) != 0 || strings.TrimSpace(request.Provider) == "" || request.Model == nil || strings.TrimSpace(*request.Model) == "" {
+		return nil, fmt.Errorf("%w: a valid name, provider and model identifier are required", backend.ErrInvalid)
+	}
+	if request.Subscription {
+		if request.Provider != "OpenAI" || request.Credential != nil {
+			return nil, fmt.Errorf("%w: a subscription model uses OpenAI without a credential reference", backend.ErrInvalid)
+		}
+	} else if request.Credential == nil {
+		return nil, fmt.Errorf("%w: give an existing credential reference", backend.ErrInvalid)
+	}
+
+	spec := map[string]any{"provider": request.Provider}
+	if request.Subscription {
+		spec["openAI"] = map[string]any{"credentialType": chatGPTSubscription, "apiFormat": "responses"}
+	}
+	if err := configureVertex(spec, request.Provider, request.ProjectID, request.Location); err != nil {
+		return nil, err
+	}
+	object := &unstructured.Unstructured{Object: map[string]any{"spec": spec}}
+	object.SetAPIVersion(s.cfg.APIVersion())
+	object.SetKind("ModelConfig")
+	object.SetNamespace(place.Namespace)
+	object.SetName(request.Name)
+	object.SetLabels(map[string]string{ManagedByLabel: wiring.ManagedByValue})
+	if err := applyModelChanges(object, place.Owner, request.ModelChanges); err != nil {
+		return nil, err
+	}
+
+	resource := place.caller.Dynamic.Resource(s.gvr()).Namespace(place.Namespace)
+	create := metav1.CreateOptions{FieldValidation: metav1.FieldValidationStrict}
+	if options.DryRun || mode == modelModeCommit {
+		create.DryRun = []string{metav1.DryRunAll}
+	}
+	admitted, err := resource.Create(ctx, object, create)
+	if err != nil {
+		return nil, kubeError(err, "create ModelConfig "+place.Namespace+"/"+request.Name)
+	}
+	result := &ModelWriteResult{Mode: mode, DryRun: options.DryRun, Model: agentModel(view(admitted))}
+	if mode == modelModeCommit {
+		result.Commit, err = s.commitModelWrite(ctx, options.DryRun, object, nil, nil)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+func (s *Service) UpdateModel(ctx context.Context, place *Place, name string, changes ModelChanges, options ModelWriteOptions) (*ModelWriteResult, error) {
+	mode, err := modelWriteMode(options.Mode)
+	if err != nil {
+		return nil, err
+	}
+	if len(validation.IsDNS1123Subdomain(name)) != 0 {
+		return nil, fmt.Errorf("%w: invalid model name", backend.ErrInvalid)
+	}
+	resource := place.caller.Dynamic.Resource(s.gvr()).Namespace(place.Namespace)
+	existing, err := resource.Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return nil, kubeError(err, "get ModelConfig "+place.Namespace+"/"+name)
+	}
+	if err := requireEditableModel(existing); err != nil {
+		return nil, err
+	}
+	transform := func(object *unstructured.Unstructured) error {
+		return applyModelChanges(object, place.Owner, changes)
+	}
+	desired := existing.DeepCopy()
+	if err := transform(desired); err != nil {
+		return nil, err
+	}
+	result := &ModelWriteResult{Mode: mode, DryRun: options.DryRun, Model: agentModel(view(desired))}
+	if mode == modelModeCommit {
+		result.Commit, err = s.commitModelWrite(ctx, options.DryRun, desired, existing, func(source *unstructured.Unstructured) error {
+			if err := transform(source); err != nil {
+				return err
+			}
+			result.Model = agentModel(view(source))
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		return result, nil
+	}
+
+	owner, err := gitops.Applying(ctx, place.caller.Dynamic, existing)
+	if err != nil {
+		return nil, err
+	}
+	if err := gitops.RefuseSourced("ModelConfig", place.Namespace, name, owner); err != nil {
+		return nil, err
+	}
+	update := metav1.UpdateOptions{FieldValidation: metav1.FieldValidationStrict}
+	if options.DryRun {
+		update.DryRun = []string{metav1.DryRunAll}
+	}
+	admitted, err := resource.Update(ctx, desired, update)
+	if err != nil {
+		return nil, kubeError(err, "update ModelConfig "+place.Namespace+"/"+name)
+	}
+	result.Model = agentModel(view(admitted))
+	return result, nil
+}
+
+func (s *Service) commitModelWrite(ctx context.Context, dryRun bool, desired, existing *unstructured.Unstructured, transform func(*unstructured.Unstructured) error) (*gitops.Result, error) {
+	if s.committer == nil {
+		return nil, fmt.Errorf("%w: GitOps commit mode is not configured", backend.ErrUnsupported)
+	}
+	verb := "create"
+	if existing != nil {
+		verb = "update"
+	}
+	return s.committer.Commit(ctx, gitops.Request{
+		Namespace: desired.GetNamespace(), Write: []*unstructured.Unstructured{desired}, Existing: existing,
+		Verb: verb, Subject: desired.GetName(), Tool: verb + "_model", DryRun: dryRun,
+		Summary:    fmt.Sprintf("Changes ModelConfig %s/%s", desired.GetNamespace(), desired.GetName()),
+		ModelWrite: &gitops.ModelWrite{Transform: transform},
+	})
+}
+
+func requireEditableModel(object *unstructured.Unstructured) error {
+	if modelManagedBy(object) == "Helm" {
+		return fmt.Errorf("%w: ModelConfig %s/%s is managed by Helm. Change its owning Helm values", backend.ErrGitOpsOwned, object.GetNamespace(), object.GetName())
+	}
+	if object.GetLabels()[wiring.ManagedByLabel] == wiring.ManagedByValue && object.GetLabels()[wiring.BackendLabel] != "" {
+		return fmt.Errorf("%w: ModelConfig %s/%s belongs to a serving backend. Use the model hosting tools", backend.ErrConflict, object.GetNamespace(), object.GetName())
+	}
+	return nil
+}
+
+var vertexProject = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
+var vertexLocation = regexp.MustCompile(`^(global|us|eu|[a-z]+-[a-z]+[0-9]+)$`)
+
+func configureVertex(spec map[string]any, provider, project, location string) error {
+	var block string
+	switch provider {
+	case "AnthropicVertexAI":
+		block = "anthropicVertexAI"
+	case "GeminiVertexAI":
+		block = "geminiVertexAI"
+	default:
+		if project != "" || location != "" {
+			return fmt.Errorf("%w: projectID and location are for Vertex AI providers", backend.ErrInvalid)
+		}
+		return nil
+	}
+	if !vertexProject.MatchString(project) || !vertexLocation.MatchString(location) {
+		return fmt.Errorf("%w: Vertex AI requires a Google project ID and location", backend.ErrInvalid)
+	}
+	spec[block] = map[string]any{"projectID": project, "location": location}
+	return nil
+}
+
+func applyModelChanges(object *unstructured.Unstructured, owner Owner, changes ModelChanges) error {
+	if changes.Model != nil {
+		if strings.TrimSpace(*changes.Model) == "" {
+			return fmt.Errorf("%w: model identifier cannot be empty", backend.ErrInvalid)
+		}
+		if err := unstructured.SetNestedField(object.Object, *changes.Model, "spec", "model"); err != nil {
+			return err
+		}
+	}
+	if changes.DisplayName != nil {
+		annotations := object.GetAnnotations()
+		if annotations == nil {
+			annotations = map[string]string{}
+		}
+		if *changes.DisplayName == "" {
+			delete(annotations, DisplayNameAnnotation)
+		} else {
+			annotations[DisplayNameAnnotation] = *changes.DisplayName
+		}
+		object.SetAnnotations(annotations)
+	}
+	if changes.Credential != nil {
+		if err := setModelSecret(object, owner, *changes.Credential); err != nil {
+			return err
+		}
+	}
+	return writeModelSettings(object, changes)
+}
+
+func setModelSecret(object *unstructured.Unstructured, owner Owner, ref ModelSecretRef) error {
+	if IsSubscription(object) {
+		return fmt.Errorf("%w: a subscription model uses the session owner's ChatGPT connection", backend.ErrInvalid)
+	}
+	if len(validation.IsDNS1123Subdomain(ref.Name)) != 0 || len(validation.IsConfigMapKey(ref.Key)) != 0 {
+		return fmt.Errorf("%w: give a valid credential Secret name and key", backend.ErrInvalid)
+	}
+	if owner.Organization != "" && !strings.HasPrefix(ref.Name, "tenant-credential-") {
+		return fmt.Errorf("%w: an organization credential must name a tenant-credential- Secret", backend.ErrInvalid)
+	}
+	if err := unstructured.SetNestedField(object.Object, ref.Name, "spec", "apiKeySecret"); err != nil {
+		return err
+	}
+	return unstructured.SetNestedField(object.Object, ref.Key, "spec", "apiKeySecretKey")
+}
