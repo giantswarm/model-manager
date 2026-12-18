@@ -5657,6 +5657,30 @@
                 }
             }
         },
+        "githubOAuth": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "clientID": {
+                    "type": "string"
+                },
+                "clientSecretRef": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "key": {
+                            "type": "string"
+                        },
+                        "name": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "provider": {
+                    "type": "string"
+                }
+            }
+        },
         "global": {
             "type": [
                 "object",

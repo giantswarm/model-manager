@@ -73,6 +73,13 @@ token is the subject token), an audience, and a client secret (existingSecret or
 */}}
 {{- define "model-manager.githubTokenExchange" -}}
 {{- $tokenExchange := .Values.github.tokenExchange -}}
+{{- $direct := .Values.githubOAuth -}}
+{{- if $direct.provider -}}
+{{- if .Values.github.oauthClient.existingSecret -}}{{- fail "configure only one of githubOAuth and github.oauthClient" -}}{{- end -}}
+{{- if ne $direct.provider "github" -}}{{- fail "githubOAuth.provider must be github" -}}{{- end -}}
+{{- $oauth := include "helm-mcp-lib.oauth.values" . | fromJson -}}
+{{- if not (and $oauth.enabled $oauth.authorizationServer.enabled) -}}{{- fail "githubOAuth requires the Model Manager OAuth authorization server" -}}{{- end -}}
+{{- end -}}
 {{- if .Values.github.oauthClient.existingSecret -}}
 {{- $oauth := include "helm-mcp-lib.oauth.values" . | fromJson -}}
 {{- if not (and .Values.github.enabled $oauth.enabled $oauth.authorizationServer.enabled) -}}
@@ -101,7 +108,7 @@ token is the subject token), an audience, and a client secret (existingSecret or
 true
 {{- else if or $tokenExchange.audience $tokenExchange.clientID $tokenExchange.clientSecret $tokenExchange.existingSecret $tokenExchange.caSecretName -}}
 {{- fail "github.tokenExchange.tokenEndpoint is required when any other github.tokenExchange value is set" -}}
-{{- else if and .Values.github.enabled (not .Values.github.oauthClient.existingSecret) -}}
+{{- else if and .Values.github.enabled (not .Values.github.oauthClient.existingSecret) (not $direct.provider) -}}
 {{- fail "github.enabled needs github.oauthClient.existingSecret or github.tokenExchange.tokenEndpoint" -}}
 {{- end -}}
 {{- end }}
@@ -240,11 +247,14 @@ driver's flags follow), else the single backend.
 {{- end }}
 {{- end }}
 {{- end }}
-{{- if $root.Values.github.oauthClient.existingSecret }}
+{{- if $root.Values.githubOAuth.provider }}
+- --github-oauth-client-id={{ required "githubOAuth.clientID is required" $root.Values.githubOAuth.clientID }}
+- --github-oauth-client-secret-file=/etc/model-manager/github-oauth-client/client-secret
+{{- else if $root.Values.github.oauthClient.existingSecret }}
 - --github-oauth-client-id-file=/etc/model-manager/github-oauth-client/client-id
 - --github-oauth-client-secret-file=/etc/model-manager/github-oauth-client/client-secret
 {{- end }}
-{{- if $root.Values.github.enabled }}
+{{- if or $root.Values.github.enabled $root.Values.githubOAuth.provider }}
 - --github-api-url={{ $root.Values.github.apiURL }}
 {{- end }}
 {{- end }}

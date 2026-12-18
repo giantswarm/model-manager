@@ -100,6 +100,7 @@ type serveOptions struct {
 	allowPublicClientRegistration bool
 	downstreamOAuth               bool
 	githubAPIURL                  string
+	githubOAuthClientID           string
 	githubOAuthClientIDFile       string
 	githubOAuthClientSecretFile   string
 	githubExchangeEndpoint        string
@@ -241,6 +242,7 @@ environment variable named next to it; flags win over the environment.`,
 	f.StringVar(&o.ssoAllowPrivateIPJWKSHosts, "sso-allow-private-ip-jwks-hosts", envOr("SSO_ALLOW_PRIVATE_IP_JWKS_HOSTS", ""), "Deprecated: set OAUTH_ALLOW_PRIVATE_IP_JWKS_HOSTS (SSO_ALLOW_PRIVATE_IP_JWKS_HOSTS)")
 	f.BoolVar(&o.allowPublicClientRegistration, "allow-public-client-registration", envBool("MODEL_MANAGER_OAUTH_ALLOW_PUBLIC_REGISTRATION", false), "Deprecated: set OAUTH_ALLOW_PUBLIC_CLIENT_REGISTRATION (MODEL_MANAGER_OAUTH_ALLOW_PUBLIC_REGISTRATION)")
 	f.BoolVar(&o.downstreamOAuth, "downstream-oauth", envBool("MODEL_MANAGER_DOWNSTREAM_OAUTH", false), "Use the caller's provider ID token for request-scoped Kubernetes operations. Local gateway reconciliation uses the ServiceAccount. Requires --enable-oauth and an API server that trusts the provider (MODEL_MANAGER_DOWNSTREAM_OAUTH)")
+	f.StringVar(&o.githubOAuthClientID, "github-oauth-client-id", envOr("MODEL_MANAGER_GITHUB_OAUTH_CLIENT_ID", ""), "GitHub App OAuth client ID")
 	f.StringVar(&o.githubOAuthClientIDFile, "github-oauth-client-id-file", envOr("MODEL_MANAGER_GITHUB_OAUTH_CLIENT_ID_FILE", ""), "File containing the GitHub App OAuth client ID")
 	f.StringVar(&o.githubOAuthClientSecretFile, "github-oauth-client-secret-file", envOr("MODEL_MANAGER_GITHUB_OAUTH_CLIENT_SECRET_FILE", ""), "File containing the GitHub App OAuth client secret")
 	f.StringVar(&o.githubExchangeEndpoint, "github-token-exchange-endpoint", envOr("MODEL_MANAGER_GITHUB_TOKEN_EXCHANGE_ENDPOINT", ""), "RFC 8693 endpoint (muster's broker) that releases the person's GitHub App user access token for commit mode, in place of the App-pinned registration (MODEL_MANAGER_GITHUB_TOKEN_EXCHANGE_ENDPOINT)")
@@ -468,9 +470,13 @@ func runServe(ctx context.Context, o *serveOptions) error {
 	var mcpOpts []api.Option
 	var githubGrants *server.GitHubGrants
 	grantApp := o.githubExchangeAudience
-	if o.githubOAuthClientIDFile != "" || o.githubOAuthClientSecretFile != "" {
-		if !o.downstreamOAuth || o.githubOAuthClientIDFile == "" || o.githubOAuthClientSecretFile == "" {
-			return errors.New("GitHub App authorization requires downstream OAuth and both GitHub OAuth client credential files")
+	if o.githubOAuthClientID != "" || o.githubOAuthClientIDFile != "" || o.githubOAuthClientSecretFile != "" {
+		clientID := strings.TrimSpace(o.githubOAuthClientID)
+		if !o.downstreamOAuth || (clientID == "" && o.githubOAuthClientIDFile == "") || o.githubOAuthClientSecretFile == "" {
+			return errors.New("GitHub App authorization requires downstream OAuth, a GitHub App client ID and a client secret file")
+		}
+		if clientID != "" && o.githubOAuthClientIDFile != "" {
+			return errors.New("set only one of --github-oauth-client-id and --github-oauth-client-id-file")
 		}
 		if !o.mcpEnabled || clients == nil || wirer == nil {
 			return errors.New("GitHub App authorization requires MCP, Kubernetes access, and agent wiring")
@@ -478,9 +484,12 @@ func runServe(ctx context.Context, o *serveOptions) error {
 		if err := server.ValidateGitHubAPIURL(o.githubAPIURL); err != nil {
 			return err
 		}
-		clientID, err := os.ReadFile(o.githubOAuthClientIDFile)
-		if err != nil || strings.TrimSpace(string(clientID)) == "" {
-			return errors.New("GitHub App client ID file is unreadable or empty")
+		if clientID == "" {
+			content, err := os.ReadFile(o.githubOAuthClientIDFile)
+			clientID = strings.TrimSpace(string(content))
+			if err != nil || clientID == "" {
+				return errors.New("GitHub App client ID file is unreadable or empty")
+			}
 		}
 		sealer, err := oauthconfig.NewRequestStateSealerFromEnv()
 		if err != nil {
@@ -494,7 +503,7 @@ func runServe(ctx context.Context, o *serveOptions) error {
 			return err
 		}
 		mcpOpts = append(mcpOpts, api.WithGitHubElicitor(elicitor))
-		githubGrants = &server.GitHubGrants{ClientID: strings.TrimSpace(string(clientID)), ClientSecretFile: o.githubOAuthClientSecretFile, APIURL: o.githubAPIURL, Fallback: githubUser}
+		githubGrants = &server.GitHubGrants{ClientID: clientID, ClientSecretFile: o.githubOAuthClientSecretFile, APIURL: o.githubAPIURL, Fallback: githubUser}
 		githubUser, grantApp = githubGrants.User, ""
 	}
 	if githubUser != nil && clients != nil && wirer != nil {

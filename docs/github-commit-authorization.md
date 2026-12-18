@@ -1,9 +1,11 @@
 # GitHub commit authorization
 
-Set `github.enabled` and point `github.oauthClient.existingSecret` to the
-existing GitHub App's OAuth credentials in the release namespace. The Secret
-has keys `client-id` and `client-secret`. Install the App on each GitOps
-repository it may write, with Contents and Pull requests write permissions.
+Set `githubOAuth.provider: github`, `githubOAuth.clientID` to the App's OAuth
+client ID, and `githubOAuth.clientSecretRef.name` to a Secret in the release
+namespace. The secret key defaults to `clientSecret` and can be set with
+`githubOAuth.clientSecretRef.key`. Install the App on each GitOps
+repository it may write, with Contents and Pull requests write permissions. The legacy `github.enabled` and `github.oauthClient.existingSecret`
+settings still accept a Secret with `client-id` and `client-secret` keys.
 
 The manager's OAuth authorization server needs a reachable HTTPS issuer.
 Register `<issuer>/connect/github/callback` on the GitHub App and

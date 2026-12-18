@@ -158,3 +158,25 @@ tests:
     asserts:
       - notExists:
           path: spec.auth.providerApps
+
+  - it: accepts the shared GitHub OAuth values without a broker
+    template: templates/deployment.yaml
+    set:
+      oauth.enabled: true
+      global.domain: example.test
+      global.identity: {issuerUrl: 'https://dex.example.test', clientId: platform, existingSecret: oauth}
+      githubOAuth:
+        provider: github
+        clientID: fixture-app
+        clientSecretRef: {name: github-app, key: oauth-secret}
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --github-oauth-client-id=fixture-app
+      - equal:
+          path: spec.template.spec.volumes[?(@.name=="github-oauth-client")].secret
+          value:
+            secretName: github-app
+            defaultMode: 288
+            items:
+              - {key: oauth-secret, path: client-secret}
