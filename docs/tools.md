@@ -9,6 +9,7 @@ Generated from the registered tools (`make tools-doc`); through muster every too
 | `cancel_job` | write, destructive |
 | `check_fit` | write |
 | `check_model_fit` | write |
+| `create_model` | write |
 | `delete_downloaded_model` | write, destructive |
 | `delete_model` | write, destructive |
 | `download_model` | write |
@@ -41,6 +42,7 @@ Generated from the registered tools (`make tools-doc`); through muster every too
 | `stop_serving_model` | write, destructive |
 | `unload_model` | write, destructive |
 | `unwire_model` | write, destructive |
+| `update_model` | write, destructive |
 | `wire_model` | write, destructive |
 
 ## `add_backend`
@@ -400,6 +402,109 @@ Sizes hub weights (OCI presets from the image), adds serving overhead and vLLM's
       "type": "string"
     }
   },
+  "type": "object"
+}
+```
+
+## `create_model`
+
+```text
+Create a ModelConfig that agents can call.
+
+Select an existing credential reference or a ChatGPT subscription. Apply writes as the caller. Commit proposes the configuration in Git.
+```
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "cacheTTL": {
+      "description": "Prompt cache lifetime. Empty removes the override",
+      "type": "string"
+    },
+    "credential": {
+      "additionalProperties": false,
+      "description": "Existing Secret reference. Omit to keep the current reference on update",
+      "properties": {
+        "key": {
+          "description": "Key in the existing Secret",
+          "type": "string"
+        },
+        "name": {
+          "description": "Name of an existing credential Secret in the model's namespace",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "key"
+      ],
+      "type": "object"
+    },
+    "displayName": {
+      "description": "Display name. Empty removes it",
+      "type": "string"
+    },
+    "dryRun": {
+      "description": "Check the change without writing",
+      "type": "boolean"
+    },
+    "location": {
+      "description": "Google location for Vertex AI",
+      "type": "string"
+    },
+    "maxTokens": {
+      "description": "Maximum output tokens. Zero uses the provider default",
+      "format": "int64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "mode": {
+      "default": "apply",
+      "description": "Apply directly or propose the change in Git",
+      "enum": [
+        "apply",
+        "commit"
+      ],
+      "type": "string"
+    },
+    "model": {
+      "description": "Provider's model identifier",
+      "type": "string"
+    },
+    "name": {
+      "description": "ModelConfig name",
+      "type": "string"
+    },
+    "organization": {
+      "description": "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's",
+      "type": "string"
+    },
+    "projectID": {
+      "description": "Google project ID for Vertex AI",
+      "type": "string"
+    },
+    "promptCaching": {
+      "description": "Enable prompt caching on a provider that supports it",
+      "type": "boolean"
+    },
+    "provider": {
+      "description": "Kagent ModelConfig provider, such as Anthropic or OpenAI",
+      "type": "string"
+    },
+    "public": {
+      "description": "With organization: its public namespace, the models it shares with every person on the installation",
+      "type": "boolean"
+    },
+    "subscription": {
+      "description": "Use the session owner's ChatGPT subscription with OpenAI",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "name",
+    "provider"
+  ],
   "type": "object"
 }
 ```
@@ -1483,6 +1588,92 @@ Also removes a leftover without an instance label (written before model-manager 
   },
   "required": [
     "model"
+  ],
+  "type": "object"
+}
+```
+
+## `update_model`
+
+```text
+Change a model's identifier, display name, settings or existing credential reference.
+
+Omitted properties keep their current values. Commit changes the manifest in Git. Models owned by Helm are edited through Helm values.
+```
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "cacheTTL": {
+      "description": "Prompt cache lifetime. Empty removes the override",
+      "type": "string"
+    },
+    "credential": {
+      "additionalProperties": false,
+      "description": "Existing Secret reference. Omit to keep the current reference on update",
+      "properties": {
+        "key": {
+          "description": "Key in the existing Secret",
+          "type": "string"
+        },
+        "name": {
+          "description": "Name of an existing credential Secret in the model's namespace",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "key"
+      ],
+      "type": "object"
+    },
+    "displayName": {
+      "description": "Display name. Empty removes it",
+      "type": "string"
+    },
+    "dryRun": {
+      "description": "Check the change without writing",
+      "type": "boolean"
+    },
+    "maxTokens": {
+      "description": "Maximum output tokens. Zero uses the provider default",
+      "format": "int64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "mode": {
+      "default": "apply",
+      "description": "Apply directly or propose the change in Git",
+      "enum": [
+        "apply",
+        "commit"
+      ],
+      "type": "string"
+    },
+    "model": {
+      "description": "Provider's model identifier",
+      "type": "string"
+    },
+    "name": {
+      "description": "Name of the model agents call",
+      "type": "string"
+    },
+    "organization": {
+      "description": "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's",
+      "type": "string"
+    },
+    "promptCaching": {
+      "description": "Enable prompt caching on a provider that supports it",
+      "type": "boolean"
+    },
+    "public": {
+      "description": "With organization: its public namespace, the models it shares with every person on the installation",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "name"
   ],
   "type": "object"
 }

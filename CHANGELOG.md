@@ -5,6 +5,10 @@ The changes of each release are in its notes on GitHub Releases:
 
 ## Unreleased
 
+### Added
+
+- `create_model` and `update_model` and their REST endpoints create and edit agent model configurations in apply or GitOps commit mode. They accept existing key Secret references and support ChatGPT subscription model configurations.
+
 ### Changed
 
 - `list_models` and `get_model` now read the models agents can call. Use `list_downloaded_models` and `get_downloaded_model` for cached weights, and `list_served_models` for active rollouts.

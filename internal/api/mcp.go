@@ -30,6 +30,8 @@ const (
 	ToolListModels            = "list_models"
 	ToolGetDownloadedModel    = "get_downloaded_model"
 	ToolGetModel              = "get_model"
+	ToolCreateModel           = "create_model"
+	ToolUpdateModel           = "update_model"
 	ToolDeleteModel           = "delete_model"
 	ToolListServedModels      = "list_served_models"
 	ToolDownloadModel         = "download_model"
@@ -52,7 +54,7 @@ const (
 // ToolNames lists every tool the MCP server registers.
 func ToolNames() []string {
 	names := []string{
-		ToolGetInfo, ToolGetServingBackend, ToolListServingBackends, ToolListDownloadedModels, ToolListModels, ToolGetDownloadedModel, ToolGetModel, ToolDeleteModel, ToolListServedModels,
+		ToolGetInfo, ToolGetServingBackend, ToolListServingBackends, ToolListDownloadedModels, ToolListModels, ToolGetDownloadedModel, ToolGetModel, ToolCreateModel, ToolUpdateModel, ToolDeleteModel, ToolListServedModels,
 		ToolDownloadModel, ToolServeModel, ToolStopServingModel, ToolDeleteDownloadedModel,
 		ToolWireModel, ToolUnwireModel, ToolListJobs, ToolGetJob, ToolCancelJob, ToolStopModelDownload,
 		ToolListServingPresets, ToolSearchModelCatalog, ToolCheckModelFit, ToolListServingNodes,
@@ -127,6 +129,16 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 
 	addTool(s, mcp.NewTool(ToolGetModel, describe(ToolGetModel), readOnly()), o.getAgentModel)
 	addTool(s, mcp.NewTool(ToolListModels, describe(ToolListModels), readOnly()), o.listAgentModels)
+	addTool(s, mcp.NewTool(ToolCreateModel, describe(ToolCreateModel),
+		mcp.WithReadOnlyHintAnnotation(false),
+		mcp.WithDestructiveHintAnnotation(false),
+		mcp.WithOpenWorldHintAnnotation(true),
+	), o.createAgentModel)
+	addTool(s, mcp.NewTool(ToolUpdateModel, describe(ToolUpdateModel),
+		mcp.WithReadOnlyHintAnnotation(false),
+		mcp.WithDestructiveHintAnnotation(true),
+		mcp.WithOpenWorldHintAnnotation(true),
+	), o.updateAgentModel)
 	addTool(s, mcp.NewTool(ToolDeleteModel, describe(ToolDeleteModel),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithDestructiveHintAnnotation(true),

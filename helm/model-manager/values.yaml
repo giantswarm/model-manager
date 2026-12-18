@@ -205,6 +205,8 @@ muster:  # @schema hidden: true
         list_backends: Allow
         list_models: Allow
         get_model: Allow
+        create_model: Ask
+        update_model: Ask
         list_loaded_models: Allow
         pull_model: Allow
         load_model: Allow

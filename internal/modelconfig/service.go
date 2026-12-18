@@ -1,11 +1,11 @@
-// Package organizations reads and writes the kagent ModelConfigs of a place:
+// Package modelconfig reads and writes the kagent ModelConfigs of a place:
 // the installation's own namespace, or an Agent Platform organization's
 // namespace or public namespace. A place is named by an owner, never by a
 // namespace: no organization is the installation's models, organization is
 // that organization's, and with public its public namespace. Every read and
 // write is the caller's own; model-manager's identity only reads the
 // Organization and its namespace to resolve the place.
-package organizations
+package modelconfig
 
 import (
 	"context"
@@ -62,7 +62,7 @@ type Service struct {
 // New builds the Service.
 func New(cfg Config) (*Service, error) {
 	if cfg.Own == nil || cfg.Callers == nil || cfg.APIVersion == nil || cfg.InstallationNamespace == "" {
-		return nil, errors.New("organizations: own clients, caller clients, the kagent API version and the installation namespace are required")
+		return nil, errors.New("modelconfig: own clients, caller clients, the kagent API version and the installation namespace are required")
 	}
 	return &Service{cfg: cfg}, nil
 }

@@ -78,6 +78,8 @@ func (h *REST) mount(mux *http.ServeMux) huma.API {
 	get(h, api, "list_backends", "/backends", h.ops.listBackends)
 	get(h, api, ToolListDownloadedModels, "/models", h.ops.listDownloadedModels)
 	get(h, api, ToolListModels, "/model-configs", h.ops.listAgentModels)
+	post(h, api, ToolCreateModel, "/model-configs", h.ops.createAgentModel)
+	post(h, api, ToolUpdateModel, "/model-configs/update", h.ops.updateAgentModel)
 	get(h, api, ToolGetDownloadedModel, "/models/{name}", h.ops.getDownloadedModel)
 	get(h, api, ToolGetModel, "/model-configs/{name}", h.ops.getAgentModel)
 	del(h, api, ToolDeleteModel, "/model-configs/{name}", h.ops.deleteAgentModel)

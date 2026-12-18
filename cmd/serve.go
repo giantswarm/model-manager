@@ -36,7 +36,7 @@ import (
 	"github.com/giantswarm/model-manager/internal/gitops"
 	"github.com/giantswarm/model-manager/internal/jobs"
 	"github.com/giantswarm/model-manager/internal/kube"
-	"github.com/giantswarm/model-manager/internal/organizations"
+	"github.com/giantswarm/model-manager/internal/modelconfig"
 	"github.com/giantswarm/model-manager/internal/registry"
 	"github.com/giantswarm/model-manager/internal/server"
 	"github.com/giantswarm/model-manager/internal/service"
@@ -378,9 +378,9 @@ func runServe(ctx context.Context, o *serveOptions) error {
 	}
 
 	var (
-		wirer      wiring.Wirer
-		wiringInfo *service.WiringInfo
-		orgs       *organizations.Service
+		wirer        wiring.Wirer
+		wiringInfo   *service.WiringInfo
+		modelConfigs *modelconfig.Service
 	)
 	switch {
 	case o.wiringDisabled:
@@ -417,7 +417,7 @@ func runServe(ctx context.Context, o *serveOptions) error {
 		}
 		wirer = k
 		wiringInfo = &service.WiringInfo{Namespace: k.Namespace(), APIVersion: k.APIVersion(), Instance: k.Instance()}
-		orgs, err = organizations.New(organizations.Config{
+		modelConfigs, err = modelconfig.New(modelconfig.Config{
 			Own:                   clients.Clients,
 			Callers:               clients.For,
 			InstallationNamespace: k.Namespace(),
@@ -477,8 +477,8 @@ func runServe(ctx context.Context, o *serveOptions) error {
 			return caller.Discovery, nil
 		}).WithGitHubUser(o.githubExchangeAudience, user)
 		svc.WithCommitter(committer)
-		if orgs != nil {
-			orgs.WithCommitter(committer)
+		if modelConfigs != nil {
+			modelConfigs.WithCommitter(committer)
 		}
 	}
 
@@ -491,8 +491,8 @@ func runServe(ctx context.Context, o *serveOptions) error {
 		toolTimeout = -1
 	}
 	mcpOpts = append(mcpOpts, api.WithToolPolicy(toolpolicy.Options{Timeout: toolTimeout, MaxResultBytes: o.maxResponseBytes, Logger: log, User: validatedUser}))
-	if orgs != nil {
-		mcpOpts = append(mcpOpts, api.WithOrganizations(orgs))
+	if modelConfigs != nil {
+		mcpOpts = append(mcpOpts, api.WithModelConfigs(modelConfigs))
 	}
 	switch {
 	case clients == nil:

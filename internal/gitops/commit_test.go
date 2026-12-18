@@ -302,6 +302,40 @@ func TestCommitRemovesTheFiles(t *testing.T) {
 	assert.NotContains(t, files, "platform/model-manager/kustomization.yaml", "the directory goes with its last file")
 }
 
+func TestCommitUpdatesModelFromItsGitManifest(t *testing.T) {
+	model := modelConfig("x")
+	model.SetLabels(map[string]string{LabelKustomizeName: "flux", LabelKustomizeNamespace: "flux-giantswarm"})
+	dyn := cluster(model)
+	kustomizations := dyn.Resource(KustomizationGVR).Namespace("flux-giantswarm")
+	kustomization, err := kustomizations.Get(t.Context(), "flux", metav1.GetOptions{})
+	require.NoError(t, err)
+	kustomization.Object["status"] = inventory("_kagent__Namespace", "kagent_x_kagent.dev_ModelConfig")
+	_, err = kustomizations.Update(t.Context(), kustomization, metav1.UpdateOptions{})
+	require.NoError(t, err)
+	const modelPath = "platform/model-manager/x.yaml"
+	fake := forgetest.NewRemote()
+	fake.AddBranch(repo, "main", map[string][]byte{
+		"platform/model-manager/kustomization.yaml": []byte("resources:\n- x.yaml\n"),
+		modelPath: []byte("apiVersion: kagent.dev/v1alpha3\nkind: ModelConfig\nmetadata:\n  name: x\n  namespace: kagent\nspec:\n  provider: OpenAI\n  model: source-model\n"),
+	})
+	model.Object["spec"] = map[string]any{"provider": "OpenAI", "model": "rendered-model", "openAI": map[string]any{"baseUrl": "https://gateway.example.invalid"}}
+	request := Request{
+		Namespace: "kagent", Existing: model, Write: []*unstructured.Unstructured{model},
+		Verb: "update", Subject: "x", Tool: "update_model",
+		ModelWrite: &ModelWrite{Transform: func(source *unstructured.Unstructured) error {
+			source.SetAnnotations(map[string]string{"ui.giantswarm.io/display-name": "New title"})
+			return nil
+		}},
+	}
+	result, err := committer(dyn, fake).Commit(asPerson(), request)
+	require.NoError(t, err)
+	require.NotEmpty(t, result.PullRequest)
+	raw := string(fake.Files(repo, "model-manager/update-x")[modelPath])
+	require.Contains(t, raw, "source-model")
+	require.Contains(t, raw, "New title")
+	require.NotContains(t, raw, "gateway.example.invalid")
+}
+
 // A removal of a file the base does not carry, such as the file of a
 // placeholder Secret that git never held, is no file of the commit: the
 // answer, and the pull request body made from it, list only the files the

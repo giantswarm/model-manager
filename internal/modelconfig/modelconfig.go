@@ -1,4 +1,4 @@
-package organizations
+package modelconfig
 
 import (
 	"context"
@@ -167,6 +167,8 @@ func modelManagedBy(item *unstructured.Unstructured) string {
 	return labels[ManagedByLabel]
 }
 
+const chatGPTSubscription = "chatgptOAuth"
+
 // IsSubscription reports whether a ModelConfig runs on a person's ChatGPT
 // subscription, from its shape alone.
 func IsSubscription(item *unstructured.Unstructured) bool {
@@ -175,7 +177,7 @@ func IsSubscription(item *unstructured.Unstructured) bool {
 	apiFormat, _, _ := unstructured.NestedString(item.Object, "spec", "openAI", "apiFormat")
 	baseURL, _, _ := unstructured.NestedString(item.Object, "spec", "openAI", "baseUrl")
 	secret, _, _ := unstructured.NestedString(item.Object, "spec", "apiKeySecret")
-	return strings.EqualFold(provider, "OpenAI") && credentialType == "chatgptOAuth" && // #nosec G101 -- a credential type name
+	return strings.EqualFold(provider, "OpenAI") && credentialType == chatGPTSubscription &&
 		apiFormat == "responses" && baseURL == "" && secret == ""
 }
 
