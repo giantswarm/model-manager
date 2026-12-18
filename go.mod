@@ -8,7 +8,7 @@ require (
 	github.com/danielgtaylor/huma/v2 v2.41.0
 	github.com/giantswarm/agent-platform-operator v0.9.6
 	github.com/giantswarm/credential-api/client v0.8.0
-	github.com/giantswarm/gitops-commit v0.22.0
+	github.com/giantswarm/gitops-commit v0.24.0
 	github.com/giantswarm/mcp-oauth v1.40.2
 	github.com/giantswarm/mcp-toolkit v0.23.2
 	github.com/giantswarm/mcp-toolkit/k8s v0.6.0
