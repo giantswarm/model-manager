@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -20,25 +19,6 @@ type legacyPullInput struct {
 	Node    string `json:"node,omitempty" doc:"kserve: node whose cache receives the download; default: the cache node or the node with the largest budget"`
 	DryRun  bool   `json:"dryRun,omitempty" doc:"Write nothing; return the plan: whether the model is there, on kserve the fit verdict and target node, and the ModelConfig it would wire"`
 	Mode    string `json:"mode,omitempty" enum:"apply,commit" doc:"apply only: mode commit answers unsupported, naming what to do instead"`
-}
-
-type legacyDeleteInput struct {
-	Model   string `json:"model" path:"name" doc:"Model reference"`
-	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend holding the model; without it the model is resolved across backends, as list_backends names it; optional with one backend"`
-	Unwire  bool   `json:"unwire,omitempty" query:"unwire" default:"true" doc:"Also remove the ModelConfig (default true)"`
-	DryRun  bool   `json:"dryRun,omitempty" query:"dryRun" doc:"Write nothing; return the plan: whether the model is loaded and the ModelConfig the delete would unwire, or the backend's refusal"`
-	Mode    string `json:"mode,omitempty" query:"mode" enum:"apply,commit" doc:"apply only: mode commit answers unsupported, naming what to do instead"`
-}
-
-// UnmarshalJSON defaults unwire to true.
-func (in *legacyDeleteInput) UnmarshalJSON(data []byte) error {
-	type plain legacyDeleteInput
-	decoded := plain{Unwire: true}
-	if err := json.Unmarshal(data, &decoded); err != nil {
-		return err
-	}
-	*in = legacyDeleteInput(decoded)
-	return nil
 }
 
 type legacyStopDownloadInput struct {
@@ -132,17 +112,12 @@ func (o *operations) registerLegacyTools(s *mcpserver.MCPServer) {
 		return tool
 	}
 	addTool(s, legacy("pull_model"), o.legacyPullModel)
-	addTool(s, legacy("delete_model"), o.legacyDeleteModel)
 	addTool(s, legacy("stop_download"), o.legacyStopDownload)
 	addTool(s, legacy("add_backend"), o.legacyAddBackend)
 }
 
 func (o *operations) legacyPullModel(ctx context.Context, in legacyPullInput) (*PullModelOutput, error) {
 	return o.pullModel(ctx, PullModelInput{Model: in.Model, Backend: in.Backend, CreateModelConfig: in.Wire, Preset: in.Preset, Node: in.Node, DryRun: in.DryRun, Mode: in.Mode})
-}
-
-func (o *operations) legacyDeleteModel(ctx context.Context, in legacyDeleteInput) (*DeleteModelOutput, error) {
-	return o.deleteModel(ctx, DeleteModelInput{Model: in.Model, Backend: in.Backend, DeleteModelConfig: in.Unwire, DryRun: in.DryRun, Mode: in.Mode})
 }
 
 func (o *operations) legacyStopDownload(ctx context.Context, in legacyStopDownloadInput) (*StopDownloadOutput, error) {

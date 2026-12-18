@@ -20,4 +20,10 @@ namespace, and the kserve backend works through the Kubernetes API.
 {{- $volumes = append $volumes (dict "name" "github-token-exchange-ca" "secret" (dict "secretName" . "items" (list (dict "key" "ca.crt" "path" "ca.crt")))) }}
 {{- end }}
 {{- end }}
+{{- with .Values.credentials.apiURL }}
+{{- $args = concat $args (list (printf "--credential-api-url=%s" .) "--credential-api-token-file=/var/run/secrets/credential-api/token") }}
+{{- $volumeMounts = append $volumeMounts (dict "name" "credential-api" "mountPath" "/var/run/secrets/credential-api" "readOnly" true) }}
+{{- $token := dict "audience" (required "credentials.audience is required" $.Values.credentials.audience) "path" "token" "expirationSeconds" 3600 }}
+{{- $volumes = append $volumes (dict "name" "credential-api" "projected" (dict "sources" (list (dict "serviceAccountToken" $token)))) }}
+{{- end }}
 {{ include "helm-mcp-lib.deployment" (dict "ctx" . "args" $args "volumeMounts" $volumeMounts "volumes" $volumes) }}

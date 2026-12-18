@@ -198,6 +198,18 @@ type Request struct {
 	// the title; Summary opens the body; Tool names the tool in it.
 	Verb, Subject, Summary, Tool string
 	DryRun                       bool
+	// RequireMatchingRemoval checks that each removed file defines exactly the object being removed.
+	RequireMatchingRemoval bool
+	// ModelWrite checks the source files of ModelConfigs in one GitOps location.
+	ModelWrite *ModelWrite
+}
+
+// ModelWrite keeps an edit in Git based on the manifest at the planned revision.
+// A nil Transform denotes a create, which requires a free path.
+type ModelWrite struct {
+	EncryptedKey *EncryptedModelKey
+	Others       []*unstructured.Unstructured
+	Transform    func(*unstructured.Unstructured) error
 }
 
 // Part is one location's share of a commit: the objects written (all in
@@ -253,6 +265,17 @@ func (c *Committer) locations(ctx context.Context, req Request) ([]location, err
 			return nil, err
 		}
 		locs[i] = loc
+		if i == 0 && req.ModelWrite != nil {
+			for _, object := range req.ModelWrite.Others {
+				other, err := c.locate(ctx, Part{Namespace: part.Namespace, Existing: object, Cluster: part.Cluster}, Target{})
+				if err != nil {
+					return nil, err
+				}
+				if other.Location != loc.Location || other.kustomization != loc.kustomization {
+					return nil, fmt.Errorf("%w: the default models must be changed in one GitOps source", backend.ErrGitOpsOwned)
+				}
+			}
+		}
 	}
 	return locs, nil
 }
@@ -357,7 +380,7 @@ func (c *Committer) Commit(ctx context.Context, req Request) (*Result, error) {
 		if err != nil {
 			return nil, err
 		}
-		p, err := c.plan(ctx, remote, loc, part, base)
+		p, err := c.plan(ctx, remote, loc, part, base, req)
 		if err != nil {
 			return nil, err
 		}
@@ -520,8 +543,15 @@ func (c *Committer) result(loc location, part Part, branch, login string, refusa
 
 // plan is one part's layout plan at its location, read at base (a commit of
 // the location's branch), after the refusals that read it.
-func (c *Committer) plan(ctx context.Context, remote Remote, loc location, part Part, base string) (planned, error) {
+func (c *Committer) plan(ctx context.Context, remote Remote, loc location, part Part, base string, request Request) (planned, error) {
 	dir := loc.directory()
+	if request.ModelWrite != nil {
+		var err error
+		part, err = c.planModelWrite(ctx, remote, loc, part, base, request.ModelWrite)
+		if err != nil {
+			return planned{}, err
+		}
+	}
 	write, err := files(dir, part.Write)
 	if err != nil {
 		return planned{}, err
@@ -530,10 +560,22 @@ func (c *Committer) plan(ctx context.Context, remote Remote, loc location, part 
 	for _, obj := range part.Remove {
 		remove = append(remove, fileOf(dir, obj))
 	}
-	if err := c.inDirectory(ctx, remote, loc, part, base); err != nil {
-		return planned{}, err
+	if request.ModelWrite == nil {
+		if err := c.inDirectory(ctx, remote, loc, part, base, request.RequireMatchingRemoval); err != nil {
+			return planned{}, err
+		}
 	}
-	plan, err := layout.Build(ctx, remote, dir, write, remove, layout.AtRevision(base))
+	options := []layout.Option{layout.AtRevision(base)}
+	if request.ModelWrite != nil && request.ModelWrite.EncryptedKey != nil {
+		key := request.ModelWrite.EncryptedKey
+		path, err := c.planModelKey(ctx, remote, loc, base, part.Namespace, key)
+		if err != nil {
+			return planned{}, err
+		}
+		write[path] = key.File
+		options = append(options, layout.Encrypted(path))
+	}
+	plan, err := layout.Build(ctx, remote, dir, write, remove, options...)
 	var secret *layout.SecretError
 	if errors.As(err, &secret) {
 		return planned{}, fmt.Errorf("%w: %s holds the placeholder API key, and %s: model-manager commits a Secret only encrypted for the repository's age recipients — pass apiKeySecret (an existing Secret) or apiKeyPassthrough, give the path an age creation rule, or use mode apply", backend.ErrInvalid, strings.Join(secret.Paths, ", "), secret.Reason)
@@ -555,12 +597,17 @@ func (c *Committer) plan(ctx context.Context, remote Remote, loc location, part 
 // does not prune (kept) — either way removed live, in mode apply — or
 // applied by Flux from another file, or carrying labels its Kustomization
 // cannot confirm.
-func (c *Committer) inDirectory(ctx context.Context, remote Remote, loc location, part Part, base string) error {
+func (c *Committer) inDirectory(ctx context.Context, remote Remote, loc location, part Part, base string, requireMatchingRemoval bool) error {
 	check := func(obj *unstructured.Unstructured, removal bool) error {
 		p := fileOf(loc.directory(), obj)
 		raw, err := remote.ReadFile(ctx, loc.Repository, base, p)
 		switch {
 		case err == nil && raw != nil:
+			if removal && requireMatchingRemoval {
+				if err := layout.CheckObjectFile(raw, obj); err != nil {
+					return fmt.Errorf("%w: cannot remove %s: %v", backend.ErrConflict, p, err)
+				}
+			}
 			return nil
 		case err != nil && !errors.Is(err, forge.ErrFileNotFound):
 			return c.commitError(err)
@@ -572,7 +619,7 @@ func (c *Committer) inDirectory(ctx context.Context, remote Remote, loc location
 		return nil
 	}
 	for _, obj := range part.Remove {
-		if obj.GetKind() == "Secret" {
+		if obj.GetKind() == "Secret" && !requireMatchingRemoval {
 			continue // the placeholder follows its ModelConfig
 		}
 		if err := check(obj, true); err != nil {
