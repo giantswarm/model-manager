@@ -17,6 +17,7 @@ import (
 
 	"github.com/giantswarm/model-manager/internal/buildinfo"
 	"github.com/giantswarm/model-manager/internal/gitops"
+	"github.com/giantswarm/model-manager/internal/modelconfig"
 	"github.com/giantswarm/model-manager/internal/service"
 )
 
@@ -30,6 +31,11 @@ const (
 	ToolListModels            = "list_models"
 	ToolGetDownloadedModel    = "get_downloaded_model"
 	ToolGetModel              = "get_model"
+	ToolCreateModel           = "create_model"
+	ToolUpdateModel           = "update_model"
+	ToolSetDefaultModel       = "set_default_model"
+	ToolReplaceModelKey       = "replace_model_key"
+	ToolDeleteModel           = "delete_model"
 	ToolListServedModels      = "list_served_models"
 	ToolDownloadModel         = "download_model"
 	ToolServeModel            = "serve_model"
@@ -51,7 +57,7 @@ const (
 // ToolNames lists every tool the MCP server registers.
 func ToolNames() []string {
 	names := []string{
-		ToolGetInfo, ToolGetServingBackend, ToolListServingBackends, ToolListDownloadedModels, ToolListModels, ToolGetDownloadedModel, ToolGetModel, ToolListServedModels,
+		ToolGetInfo, ToolGetServingBackend, ToolListServingBackends, ToolListDownloadedModels, ToolListModels, ToolGetDownloadedModel, ToolGetModel, ToolCreateModel, ToolUpdateModel, ToolSetDefaultModel, ToolReplaceModelKey, ToolDeleteModel, ToolListServedModels,
 		ToolDownloadModel, ToolServeModel, ToolStopServingModel, ToolDeleteDownloadedModel,
 		ToolWireModel, ToolUnwireModel, ToolListJobs, ToolGetJob, ToolCancelJob, ToolStopModelDownload,
 		ToolListServingPresets, ToolSearchModelCatalog, ToolCheckModelFit, ToolListServingNodes,
@@ -126,6 +132,31 @@ func NewMCPServer(svc *service.Service, build buildinfo.Info, opts ...Option) *m
 
 	addTool(s, mcp.NewTool(ToolGetModel, describe(ToolGetModel), readOnly()), o.getAgentModel)
 	addTool(s, mcp.NewTool(ToolListModels, describe(ToolListModels), readOnly()), o.listAgentModels)
+	addTool(s, mcp.NewTool(ToolCreateModel, describe(ToolCreateModel),
+		mcp.WithReadOnlyHintAnnotation(false),
+		mcp.WithDestructiveHintAnnotation(false),
+		mcp.WithOpenWorldHintAnnotation(true),
+	), o.createAgentModel)
+	addTool(s, mcp.NewTool(ToolUpdateModel, describe(ToolUpdateModel),
+		mcp.WithReadOnlyHintAnnotation(false),
+		mcp.WithDestructiveHintAnnotation(true),
+		mcp.WithOpenWorldHintAnnotation(true),
+	), o.updateAgentModel)
+	addTool(s, mcp.NewTool(ToolSetDefaultModel, describe(ToolSetDefaultModel),
+		mcp.WithReadOnlyHintAnnotation(false),
+		mcp.WithDestructiveHintAnnotation(true),
+		mcp.WithOpenWorldHintAnnotation(true),
+	), o.setDefaultAgentModel)
+	addTool(s, mcp.NewTool(ToolReplaceModelKey, describe(ToolReplaceModelKey),
+		mcp.WithReadOnlyHintAnnotation(false),
+		mcp.WithDestructiveHintAnnotation(true),
+		mcp.WithOpenWorldHintAnnotation(true),
+	), o.replaceAgentModelKey)
+	addTool(s, mcp.NewTool(ToolDeleteModel, describe(ToolDeleteModel),
+		mcp.WithReadOnlyHintAnnotation(false),
+		mcp.WithDestructiveHintAnnotation(true),
+		mcp.WithOpenWorldHintAnnotation(true),
+	), o.deleteAgentModel)
 
 	addTool(s, mcp.NewTool(ToolListServedModels,
 		describe(ToolListServedModels),
@@ -250,6 +281,19 @@ func addTool[I, O any](s *mcpserver.MCPServer, tool mcp.Tool, run func(context.C
 		if err != nil {
 			return errResult(ctx, err), nil
 		}
+		var inputPage *modelconfig.ModelKeyInput
+		switch result := any(out).(type) {
+		case *modelconfig.ModelCreationResult:
+			inputPage = result.KeyInput
+		case *modelconfig.ModelKeyReplacementResult:
+			inputPage = result.KeyInput
+		}
+		if inputPage != nil && supportsURLInput(ctx) {
+			return nil, mcp.URLElicitationRequiredError{Elicitations: []mcp.ElicitationParams{{
+				Mode: mcp.ElicitationModeURL, ElicitationID: inputPage.OperationID, URL: inputPage.URL,
+				Message: "Enter the model key on credential-api, then repeat the same model request.",
+			}}}
+		}
 		return mcp.NewToolResultStructuredOnly(out), nil
 	})
 }
@@ -302,4 +346,15 @@ func withStructured(res *mcp.CallToolResult, structured map[string]any) *mcp.Cal
 	}
 	res.StructuredContent = structured
 	return res
+}
+
+func supportsURLInput(ctx context.Context) bool {
+	var capabilities *mcp.ClientCapabilities
+	if info := mcpserver.RequestProtocolInfoFromContext(ctx); info != nil && info.Modern {
+		capabilities = info.ClientCapabilities
+	} else if session, ok := mcpserver.ClientSessionFromContext(ctx).(mcpserver.SessionWithClientInfo); ok {
+		declared := session.GetClientCapabilities()
+		capabilities = &declared
+	}
+	return capabilities != nil && capabilities.Elicitation != nil && capabilities.Elicitation.URL != nil
 }

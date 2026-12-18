@@ -10,7 +10,7 @@ import (
 	"github.com/giantswarm/model-manager/internal/backend"
 	"github.com/giantswarm/model-manager/internal/buildinfo"
 	"github.com/giantswarm/model-manager/internal/jobs"
-	"github.com/giantswarm/model-manager/internal/organizations"
+	"github.com/giantswarm/model-manager/internal/modelconfig"
 	"github.com/giantswarm/model-manager/internal/registry"
 	"github.com/giantswarm/model-manager/internal/service"
 )
@@ -21,11 +21,11 @@ import (
 // huma generates from the types' doc, enum, default and required tags
 // (schemaOf).
 type operations struct {
-	policy toolpolicy.Options
-	svc    *service.Service
-	build  buildinfo.Info
-	store  *registry.Store        // nil: no Kubernetes access, registration refuses
-	orgs   *organizations.Service // nil: no agent wiring, no place's ModelConfigs
+	policy       toolpolicy.Options
+	svc          *service.Service
+	build        buildinfo.Info
+	store        *registry.Store      // nil: no Kubernetes access, registration refuses
+	modelConfigs *modelconfig.Service // nil: no agent wiring, no place's ModelConfigs
 }
 
 // Option tunes NewMCPServer and NewREST.
@@ -37,10 +37,9 @@ func WithBackendStore(store *registry.Store) Option {
 	return func(o *operations) { o.store = store }
 }
 
-// WithOrganizations serves the ModelConfigs of the installation and of
-// organizations; without it a call naming an organization is refused.
-func WithOrganizations(orgs *organizations.Service) Option {
-	return func(o *operations) { o.orgs = orgs }
+// WithModelConfigs enables operations on installation and organization ModelConfigs.
+func WithModelConfigs(modelConfigs *modelconfig.Service) Option {
+	return func(o *operations) { o.modelConfigs = modelConfigs }
 }
 
 // WithToolPolicy supplies resolved tool limits, audit identity and telemetry.
@@ -161,8 +160,8 @@ type Owner struct {
 	Public       bool   `json:"public,omitempty" query:"public" doc:"With organization: its public namespace, the models it shares with every person on the installation"`
 }
 
-func (w Owner) owner() organizations.Owner {
-	return organizations.Owner{Organization: w.Organization, Public: w.Public}
+func (w Owner) owner() modelconfig.Owner {
+	return modelconfig.Owner{Organization: w.Organization, Public: w.Public}
 }
 
 type ListDownloadedModelsOutput struct {
@@ -181,19 +180,19 @@ func (o *operations) listDownloadedModels(ctx context.Context, in ListDownloaded
 	return &ListDownloadedModelsOutput{Models: models, BackendFailures: failures(errs)}, nil
 }
 
-func (o *operations) listAgentModels(ctx context.Context, in Owner) (*organizations.AgentModels, error) {
+func (o *operations) listAgentModels(ctx context.Context, in Owner) (*modelconfig.AgentModels, error) {
 	place, err := o.modelPlace(ctx, in)
 	if err != nil {
 		return nil, err
 	}
-	return o.orgs.ListAgentModels(ctx, place)
+	return o.modelConfigs.ListAgentModels(ctx, place)
 }
 
-func (o *operations) modelPlace(ctx context.Context, owner Owner) (*organizations.Place, error) {
-	if o.orgs == nil {
+func (o *operations) modelPlace(ctx context.Context, owner Owner) (*modelconfig.Place, error) {
+	if o.modelConfigs == nil {
 		return nil, fmt.Errorf("%w: agent wiring is disabled on this model-manager, so it serves no ModelConfigs", backend.ErrUnsupported)
 	}
-	return o.orgs.Place(ctx, owner.owner())
+	return o.modelConfigs.Place(ctx, owner.owner())
 }
 
 // GetModelInput is get_downloaded_model's input. On REST the model reference is one
@@ -213,12 +212,56 @@ type GetAgentModelInput struct {
 	Name string `json:"name" path:"name" doc:"Name of the model agents call"`
 }
 
-func (o *operations) getAgentModel(ctx context.Context, in GetAgentModelInput) (*organizations.ModelDetail, error) {
+func (o *operations) getAgentModel(ctx context.Context, in GetAgentModelInput) (*modelconfig.ModelDetail, error) {
 	place, err := o.modelPlace(ctx, in.Owner)
 	if err != nil {
 		return nil, err
 	}
-	return o.orgs.GetModel(ctx, place, in.Name, o.svc)
+	return o.modelConfigs.GetModel(ctx, place, in.Name, o.svc)
+}
+
+type CreateAgentModelInput struct {
+	Owner
+	modelconfig.CreateModel
+	modelconfig.ModelWriteOptions
+}
+
+func (o *operations) createAgentModel(ctx context.Context, in CreateAgentModelInput) (*modelconfig.ModelCreationResult, error) {
+	place, err := o.modelPlace(ctx, in.Owner)
+	if err != nil {
+		return nil, err
+	}
+	return o.modelConfigs.CreateModel(ctx, place, in.CreateModel, in.ModelWriteOptions)
+}
+
+type UpdateAgentModelInput struct {
+	Owner
+	Name string `json:"name" doc:"Name of the model agents call"`
+	modelconfig.ModelChanges
+	modelconfig.ModelWriteOptions
+}
+
+func (o *operations) updateAgentModel(ctx context.Context, in UpdateAgentModelInput) (*modelconfig.ModelWriteResult, error) {
+	place, err := o.modelPlace(ctx, in.Owner)
+	if err != nil {
+		return nil, err
+	}
+	return o.modelConfigs.UpdateModel(ctx, place, in.Name, in.ModelChanges, in.ModelWriteOptions)
+}
+
+type DeleteAgentModelInput struct {
+	Owner
+	Name   string `json:"name" path:"name" doc:"Name of the model agents call"`
+	Mode   string `json:"mode,omitempty" query:"mode" enum:"apply,commit" default:"apply" doc:"Delete live or propose the removal in Git"`
+	DryRun bool   `json:"dryRun,omitempty" query:"dryRun" doc:"Check the deletion without writing"`
+}
+
+func (o *operations) deleteAgentModel(ctx context.Context, in DeleteAgentModelInput) (*modelconfig.ModelDeletion, error) {
+	place, err := o.modelPlace(ctx, in.Owner)
+	if err != nil {
+		return nil, err
+	}
+	return o.modelConfigs.DeleteModel(ctx, place, in.Name, in.Mode, in.DryRun)
 }
 
 // ListLoadedModelsInput is list_served_models' input.
@@ -347,4 +390,33 @@ func (o *operations) getJob(ctx context.Context, in GetJobInput) (*jobs.Job, err
 		return nil, err
 	}
 	return &job, nil
+}
+
+type SetDefaultAgentModelInput struct {
+	Owner
+	Name string `json:"name" doc:"Name of the existing ModelConfig to select"`
+	modelconfig.ModelWriteOptions
+}
+
+func (o *operations) setDefaultAgentModel(ctx context.Context, input SetDefaultAgentModelInput) (*modelconfig.DefaultModelResult, error) {
+	place, err := o.modelPlace(ctx, input.Owner)
+	if err != nil {
+		return nil, err
+	}
+	return o.modelConfigs.SetDefaultModel(ctx, place, input.Name, input.ModelWriteOptions)
+}
+
+type ReplaceAgentModelKeyInput struct {
+	Owner
+	Name            string `json:"name" doc:"Name of the existing ModelConfig whose key to replace"`
+	NewKeyRequestID string `json:"newKeyRequestId" maxLength:"128" doc:"Request ID for the key entry form. Repeat the same ID after saving the key"`
+	modelconfig.ModelWriteOptions
+}
+
+func (o *operations) replaceAgentModelKey(ctx context.Context, input ReplaceAgentModelKeyInput) (*modelconfig.ModelKeyReplacementResult, error) {
+	place, err := o.modelPlace(ctx, input.Owner)
+	if err != nil {
+		return nil, err
+	}
+	return o.modelConfigs.ReplaceModelKey(ctx, place, input.Name, input.NewKeyRequestID, input.ModelWriteOptions)
 }
