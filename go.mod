@@ -11,7 +11,7 @@ require (
 	github.com/giantswarm/gitops-commit v0.19.0
 	github.com/giantswarm/mcp-oauth v1.40.2
 	github.com/giantswarm/mcp-toolkit v0.23.0
-	github.com/giantswarm/mcp-toolkit/k8s v0.3.1
+	github.com/giantswarm/mcp-toolkit/k8s v0.6.0
 	github.com/giantswarm/mcp-toolkit/openapi v0.1.1
 	github.com/giantswarm/mcp-toolkit/telemetry v0.3.0
 	github.com/giantswarm/organization-operator v1.6.5-0.20261215121055-27a39c3e92b2
