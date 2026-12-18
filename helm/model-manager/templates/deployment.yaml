@@ -12,8 +12,8 @@ namespace, and the kserve backend works through the Kubernetes API.
 {{- $args := include "model-manager.args" (dict "root" . "oauth" $oauth "mcp" $mcp "service" $service "githubExchange" $githubExchange) | fromYamlArray }}
 {{- $volumeMounts := list }}
 {{- $volumes := list }}
-{{- if .Values.githubOAuth.provider }}
-{{- $ref := .Values.githubOAuth.clientSecretRef }}
+{{- if (include "model-manager.githubOAuth.direct" . | fromJson).provider }}
+{{- $ref := (include "model-manager.githubOAuth.direct" . | fromJson).clientSecretRef }}
 {{- $volumeMounts = append $volumeMounts (dict "name" "github-oauth-client" "mountPath" "/etc/model-manager/github-oauth-client" "readOnly" true) }}
 {{- $items := list (dict "key" (required "githubOAuth.clientSecretRef.key is required" $ref.key) "path" "client-secret") }}
 {{- $volumes = append $volumes (dict "name" "github-oauth-client" "secret" (dict "secretName" (required "githubOAuth.clientSecretRef.name is required" $ref.name) "defaultMode" 0440 "items" $items)) }}
@@ -25,7 +25,7 @@ namespace, and the kserve backend works through the Kubernetes API.
 {{- if $githubExchange }}
 {{- $volumeMounts = append $volumeMounts (dict "name" "github-token-exchange" "mountPath" "/etc/model-manager/github-token-exchange" "readOnly" true) }}
 {{- $volumes = append $volumes (dict "name" "github-token-exchange" "secret" (dict "secretName" (include "model-manager.githubTokenExchangeSecretName" .) "defaultMode" 0440)) }}
-{{- with .Values.github.tokenExchange.caSecretName }}
+{{- with (include "model-manager.githubOAuth.exchange" . | fromJson).caSecretName }}
 {{- $volumeMounts = append $volumeMounts (dict "name" "github-token-exchange-ca" "mountPath" "/etc/model-manager/github-token-exchange-ca" "readOnly" true) }}
 {{- $volumes = append $volumes (dict "name" "github-token-exchange-ca" "secret" (dict "secretName" . "items" (list (dict "key" "ca.crt" "path" "ca.crt")))) }}
 {{- end }}

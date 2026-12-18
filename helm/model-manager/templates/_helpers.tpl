@@ -72,8 +72,8 @@ Dex OAuth and muster's forwardToken (the person's ID
 token is the subject token), an audience, and a client secret (existingSecret or the inline clientSecret).
 */}}
 {{- define "model-manager.githubTokenExchange" -}}
-{{- $tokenExchange := .Values.github.tokenExchange -}}
-{{- $direct := .Values.githubOAuth -}}
+{{- $tokenExchange := (include "model-manager.githubOAuth.exchange" . | fromJson) -}}
+{{- $direct := (include "model-manager.githubOAuth.direct" . | fromJson) -}}
 {{- if $direct.provider -}}
 {{- if .Values.github.oauthClient.existingSecret -}}{{- fail "configure only one of githubOAuth and github.oauthClient" -}}{{- end -}}
 {{- if ne $direct.provider "github" -}}{{- fail "githubOAuth.provider must be github" -}}{{- end -}}
@@ -87,7 +87,7 @@ token is the subject token), an audience, and a client secret (existingSecret or
 {{- end -}}
 {{- end -}}
 {{- if $tokenExchange.tokenEndpoint -}}
-{{- if not .Values.github.enabled -}}
+{{- if not (or .Values.github.enabled .Values.github.oauth.tokenExchange.tokenEndpoint) -}}
 {{- fail "github.tokenExchange.tokenEndpoint is set and github.enabled is false: set github.enabled to offer commit mode with the token exchange" -}}
 {{- end -}}
 {{- $oauth := include "helm-mcp-lib.oauth.values" . | fromJson -}}
@@ -118,7 +118,7 @@ Secret with the token exchange client's client-secret (and client-id):
 github.tokenExchange.existingSecret, else the chart-rendered one.
 */}}
 {{- define "model-manager.githubTokenExchangeSecretName" -}}
-{{- .Values.github.tokenExchange.existingSecret | default (printf "%s-github-token-exchange" (include "helm-mcp-lib.fullname" .)) }}
+{{- (include "model-manager.githubOAuth.exchange" . | fromJson).existingSecret | default (printf "%s-github-token-exchange" (include "helm-mcp-lib.fullname" .)) }}
 {{- end }}
 
 {{/*
@@ -234,7 +234,7 @@ driver's flags follow), else the single backend.
 - --enable-oauth=true
 - --downstream-oauth=true
 {{- if .githubExchange }}
-{{- with $root.Values.github.tokenExchange }}
+{{- with (include "model-manager.githubOAuth.exchange" $root | fromJson) }}
 - --github-token-exchange-endpoint={{ .tokenEndpoint }}
 - --github-token-exchange-audience={{ .audience }}
 {{- with .clientID }}
@@ -247,14 +247,14 @@ driver's flags follow), else the single backend.
 {{- end }}
 {{- end }}
 {{- end }}
-{{- if $root.Values.githubOAuth.provider }}
-- --github-oauth-client-id={{ required "githubOAuth.clientID is required" $root.Values.githubOAuth.clientID }}
+{{- if (include "model-manager.githubOAuth.direct" $root | fromJson).provider }}
+- --github-oauth-client-id={{ required "githubOAuth.clientID is required" (include "model-manager.githubOAuth.direct" $root | fromJson).clientID }}
 - --github-oauth-client-secret-file=/etc/model-manager/github-oauth-client/client-secret
 {{- else if $root.Values.github.oauthClient.existingSecret }}
 - --github-oauth-client-id-file=/etc/model-manager/github-oauth-client/client-id
 - --github-oauth-client-secret-file=/etc/model-manager/github-oauth-client/client-secret
 {{- end }}
-{{- if or $root.Values.github.enabled $root.Values.githubOAuth.provider }}
+{{- if or .githubExchange $root.Values.github.enabled (include "model-manager.githubOAuth.direct" $root | fromJson).provider }}
 - --github-api-url={{ $root.Values.github.apiURL }}
 {{- end }}
 {{- end }}

@@ -147,6 +147,15 @@ can stay empty.
 | githubOAuth.clientID | string | `""` |  |
 | githubOAuth.clientSecretRef.name | string | `""` |  |
 | githubOAuth.clientSecretRef.key | string | `"clientSecret"` |  |
+| github.oauth.client.id | string | `""` |  |
+| github.oauth.client.secretKeyRef.name | string | `""` |  |
+| github.oauth.client.secretKeyRef.key | string | `"clientSecret"` |  |
+| github.oauth.tokenExchange.tokenEndpoint | string | `""` |  |
+| github.oauth.tokenExchange.audience | string | `""` | RFC 8693 audience: muster's name for the provider App whose grant the broker releases (its `aggregator.providerApps` key), installed with contents and pull-request write on every repository a commit targets. Also the App named in `grant_required` and the MCPServer's `auth.providerApps`, so muster answers with that App's sign-in link. Required with `tokenEndpoint`. |
+| github.oauth.tokenExchange.clientID | string | `""` | Confidential broker client ID, allowed to retrieve only that App grant. Empty: read from the Secret's `client-id` key. |
+| github.oauth.tokenExchange.clientSecret | string | `""` | Confidential broker client secret, rendered into the `<fullname>-github-token-exchange` Secret when `existingSecret` is empty. Prefer `existingSecret`. |
+| github.oauth.tokenExchange.existingSecret | string | `""` | Existing Secret in the release namespace with `client-secret` (and `client-id` when `clientID` is empty); mounted whole. |
+| github.oauth.tokenExchange.caSecretName | string | `""` | Optional existing Secret with `ca.crt` for the broker's private CA. |
 | github.enabled | bool | `false` | Enable commit mode with the legacy `oauthClient` or `tokenExchange` settings. Direct authorization via `githubOAuth` enables commit mode independently. |
 | github.apiURL | string | `"https://api.github.com"` | GitHub's REST API, for `GET /user` and the pull request. |
 | github.oauthClient.existingSecret | string | `""` | Secret with client-id and client-secret for model-manager's GitHub App. Register the OAuth issuer plus /connect/github/callback on that App. |

@@ -144,6 +144,33 @@ githubOAuth:
     key: clientSecret
 
 github:
+  oauth:  # @schema $ref: https://raw.githubusercontent.com/giantswarm/helm-mcp-lib/3e799ae37a27a1e42c29b10f29496d454cb8c545/helm/helm-mcp-lib/schemas/githubOAuth.schema.json; skipProperties: true
+    client:
+      id: ""
+      secretKeyRef:
+        name: ""
+        key: clientSecret
+    tokenExchange:
+      tokenEndpoint: ""
+      # -- RFC 8693 audience: muster's name for the provider App whose grant the
+      # broker releases (its `aggregator.providerApps` key), installed with
+      # contents and pull-request write on every repository a commit targets.
+      # Also the App named in `grant_required` and the MCPServer's
+      # `auth.providerApps`, so muster answers with that App's sign-in link.
+      # Required with `tokenEndpoint`.
+      audience: ""  # @schema pattern: ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)?$
+      # -- Confidential broker client ID, allowed to retrieve only that App
+      # grant. Empty: read from the Secret's `client-id` key.
+      clientID: ""
+      # -- Confidential broker client secret, rendered into the
+      # `<fullname>-github-token-exchange` Secret when `existingSecret` is
+      # empty. Prefer `existingSecret`.
+      clientSecret: ""
+      # -- Existing Secret in the release namespace with `client-secret` (and
+      # `client-id` when `clientID` is empty); mounted whole.
+      existingSecret: ""
+      # -- Optional existing Secret with `ca.crt` for the broker's private CA.
+      caSecretName: ""
   # -- Enable commit mode with the legacy `oauthClient` or `tokenExchange` settings.
   # Direct authorization via `githubOAuth` enables commit mode independently.
   enabled: false

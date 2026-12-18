@@ -2802,6 +2802,68 @@
             },
             "default": []
         },
+        "githubOAuth.schema.json": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "client": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "id": {
+                            "type": "string",
+                            "description": "OAuth client ID of the GitHub App."
+                        },
+                        "providerName": {
+                            "type": "string",
+                            "description": "Name of the configured GitHub provider, for managers with named providers."
+                        },
+                        "secretKeyRef": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                                "key": {
+                                    "type": "string",
+                                    "description": "Key in the Secret containing the GitHub App OAuth client secret.",
+                                    "default": "clientSecret"
+                                },
+                                "name": {
+                                    "type": "string",
+                                    "description": "Name of the Secret containing the GitHub App OAuth client secret."
+                                }
+                            }
+                        }
+                    }
+                },
+                "tokenExchange": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "audience": {
+                            "type": "string",
+                            "pattern": "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)?$"
+                        },
+                        "caSecretName": {
+                            "type": "string"
+                        },
+                        "clientID": {
+                            "type": "string"
+                        },
+                        "clientSecret": {
+                            "type": "string"
+                        },
+                        "existingSecret": {
+                            "type": "string"
+                        },
+                        "tokenEndpoint": {
+                            "type": "string",
+                            "description": "RFC 8693 endpoint that returns the caller's GitHub grant."
+                        }
+                    }
+                }
+            }
+        },
         "goSettings.schema.json": {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "type": "object",
@@ -5625,6 +5687,11 @@
                 "enabled": {
                     "type": "boolean",
                     "description": "Enable commit mode with the legacy `oauthClient` or `tokenExchange` settings. Direct authorization via `githubOAuth` enables commit mode independently."
+                },
+                "oauth": {
+                    "$ref": "#/$defs/githubOAuth.schema.json",
+                    "type": "object",
+                    "unevaluatedProperties": false
                 },
                 "oauthClient": {
                     "type": "object",

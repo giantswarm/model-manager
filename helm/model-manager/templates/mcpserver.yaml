@@ -11,7 +11,7 @@ grant_required naming it, which muster turns into that App's sign-in.
 {{- if include "model-manager.githubTokenExchange" . }}
 {{- $server := $values.muster.mcpServer }}
 {{- $auth := $server.auth | default dict }}
-{{- $_ := set $auth "providerApps" (concat ($auth.providerApps | default list) (list .Values.github.tokenExchange.audience) | uniq) }}
+{{- $_ := set $auth "providerApps" (concat ($auth.providerApps | default list) (list (include "model-manager.githubOAuth.exchange" . | fromJson).audience) | uniq) }}
 {{- $_ = set $server "auth" $auth }}
 {{- end }}
 {{ include "helm-mcp-lib.musterMCPServer" (dict "Values" $values "Release" .Release "Chart" .Chart "Capabilities" .Capabilities "Template" .Template "Files" .Files) }}

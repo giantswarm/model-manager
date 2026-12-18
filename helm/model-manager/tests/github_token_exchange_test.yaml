@@ -10,8 +10,7 @@ tests:
       oauth.enabled: true
       global.domain: example.test
       global.identity: {issuerUrl: 'https://dex.example.test', clientId: platform, existingSecret: oauth}
-      github.enabled: true
-      github.tokenExchange: {tokenEndpoint: 'https://muster.example.test/oauth/token', audience: model-manager-app, existingSecret: exchange}
+      github.oauth.tokenExchange: {tokenEndpoint: 'https://muster.example.test/oauth/token', audience: model-manager-app, existingSecret: exchange}
       muster.mcpServer.enabled: true
     asserts:
       - equal:
@@ -165,10 +164,11 @@ tests:
       oauth.enabled: true
       global.domain: example.test
       global.identity: {issuerUrl: 'https://dex.example.test', clientId: platform, existingSecret: oauth}
-      githubOAuth:
-        provider: github
-        clientID: fixture-app
-        clientSecretRef: {name: github-app, key: oauth-secret}
+      github:
+        oauth:
+          client:
+            id: fixture-app
+            secretKeyRef: {name: github-app, key: oauth-secret}
     asserts:
       - contains:
           path: spec.template.spec.containers[0].args
