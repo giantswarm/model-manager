@@ -1121,33 +1121,12 @@ from doing for the caller what Kubernetes would refuse them. A refusal is
 target's serving part is checked on the target with the caller's client
 there.
 
-Commit mode needs the person's GitHub authority, offered with the chart's
-`github.enabled`. With `github.tokenExchange`, the MCPServer forwards the
-person's ID token as without commit mode, and only a commit asks for GitHub:
-model-manager exchanges the ID token at muster's RFC 8693 broker
-(`--github-token-exchange-endpoint`) for the person's user access token of the GitHub
-App `github.tokenExchange.audience` names, for that commit only, verifies it
-with `GET /user` and opens the pull request with it. Without the grant the MCP
-tool answers `grant_required` with `apps: [<audience>]`, and the MCPServer
-lists the audience under `auth.providerApps`, so muster turns the answer into
-that App's sign-in link. REST answers `403` with code `grant_required` and
-the same `apps`. GitHub refusing the token with `401` answers
-`grant_required` too. The client ID comes from
-`--github-token-exchange-client-id`, else from the mounted Secret's
-`client-id` key. A call made by an agent acting for the person (an ID token
-with an `act` claim) is refused as `forbidden`. With `auth.providerApps`,
-muster also attaches the person's App token to every call it forwards, which
-model-manager ignores, until giantswarm/giantswarm#39227 lets a server name an
-App without receiving it.
-
-Fetching the person's GitHub user access token from muster is a temporary deviation from
-the MCP 2025-11-25 authorization rules (no token passthrough, no third-party
-credentials), decided in giantswarm/giantswarm#39213; the exit is
-model-manager holding its own grant through URL elicitation and ID-JAG
-(giantswarm/giantswarm#39102).
-
-`github.enabled` without `github.tokenExchange` fails the chart. No other
-GitHub credential exists in the pod. A server without the exchange answers
+Commit mode uses the caller's GitHub App user access token. Enable it with
+`github.enabled` and configure the App as described in
+[GitHub commit authorization](docs/github-commit-authorization.md).
+A call made by an agent acting for the person (an ID token with an `act`
+claim) is refused as `forbidden`. A server without a GitHub App client or
+a broker client answers
 `unsupported` for `mode: commit`, and `get_serving_backend`/`list_serving_backends` report
 `capabilities.commit`. The App has to be installed, with contents and
 pull-request write, on every repository a commit may target. On a kserve

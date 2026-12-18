@@ -112,7 +112,8 @@ func TestCommitModeRefusals(t *testing.T) {
 	text, isErr = callTool(t, srv, ToolWireModel, map[string]any{"model": "qwen3:0.6b", "mode": "commit", "dryRun": true})
 	require.True(t, isErr)
 	assert.Contains(t, text, "auth_required: ")
-	assert.Contains(t, text, "core_auth_login server=model-manager")
+	assert.Contains(t, text, "this call carries none")
+	assert.NotContains(t, text, "core_auth_login")
 }
 
 func TestOperationalDryRunsDoNothing(t *testing.T) {

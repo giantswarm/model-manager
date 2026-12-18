@@ -2802,6 +2802,68 @@
             },
             "default": []
         },
+        "githubOAuth.schema.json": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "client": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "id": {
+                            "type": "string",
+                            "description": "OAuth client ID of the GitHub App."
+                        },
+                        "providerName": {
+                            "type": "string",
+                            "description": "Name of the configured GitHub provider, for managers with named providers."
+                        },
+                        "secretKeyRef": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                                "key": {
+                                    "type": "string",
+                                    "description": "Key in the Secret containing the GitHub App OAuth client secret.",
+                                    "default": "clientSecret"
+                                },
+                                "name": {
+                                    "type": "string",
+                                    "description": "Name of the Secret containing the GitHub App OAuth client secret."
+                                }
+                            }
+                        }
+                    }
+                },
+                "tokenExchange": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "audience": {
+                            "type": "string",
+                            "pattern": "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)?$"
+                        },
+                        "caSecretName": {
+                            "type": "string"
+                        },
+                        "clientID": {
+                            "type": "string"
+                        },
+                        "clientSecret": {
+                            "type": "string"
+                        },
+                        "existingSecret": {
+                            "type": "string"
+                        },
+                        "tokenEndpoint": {
+                            "type": "string",
+                            "description": "RFC 8693 endpoint that returns the caller's GitHub grant."
+                        }
+                    }
+                }
+            }
+        },
         "goSettings.schema.json": {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "type": "object",
@@ -5624,7 +5686,22 @@
                 },
                 "enabled": {
                     "type": "boolean",
-                    "description": "Offer commit mode (`mode: commit` on `wire_model` and `unwire_model`: the pull request opened as the person in the repository that owns the kagent namespace). Needs `oauth.enabled` and `tokenExchange`: the MCPServer forwards the person's ID token as without commit mode and model-manager fetches their GitHub App user access token per commit. Off: muster forwards the ID token as the bearer (`muster.mcpServer.auth.forwardToken`) and commit mode is refused."
+                    "description": "Enable commit mode with the legacy `oauthClient` or `tokenExchange` settings. Direct authorization via `githubOAuth` enables commit mode independently."
+                },
+                "oauth": {
+                    "$ref": "#/$defs/githubOAuth.schema.json",
+                    "type": "object",
+                    "unevaluatedProperties": false
+                },
+                "oauthClient": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "existingSecret": {
+                            "type": "string",
+                            "description": "Secret with client-id and client-secret for model-manager's GitHub App. Register the OAuth issuer plus /connect/github/callback on that App."
+                        }
+                    }
                 },
                 "tokenExchange": {
                     "type": "object",
@@ -5653,9 +5730,33 @@
                         },
                         "tokenEndpoint": {
                             "type": "string",
-                            "description": "RFC 8693 token endpoint (muster's broker) that releases the person's GitHub App user access token for a commit: only commit mode asks for GitHub, and a commit without the grant answers `grant_required` naming `audience`. Needs `github.enabled`, `oauth.enabled` with Dex, `muster.mcpServer.auth.forwardToken`. With `auth.providerApps`, muster also attaches the person's App token to every call until giantswarm/giantswarm#39227. Required with `github.enabled`."
+                            "description": "RFC 8693 token endpoint (muster's broker) that releases the person's GitHub App user access token for a commit: only commit mode asks for GitHub, and a commit without the grant answers `grant_required` naming `audience`. Needs `github.enabled`, `oauth.enabled` with Dex, `muster.mcpServer.auth.forwardToken`. With `auth.providerApps`, muster also attaches the person's App token to every call until giantswarm/giantswarm#39227. Used during the grant overlap."
                         }
                     }
+                }
+            }
+        },
+        "githubOAuth": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "clientID": {
+                    "type": "string"
+                },
+                "clientSecretRef": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "key": {
+                            "type": "string"
+                        },
+                        "name": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "provider": {
+                    "type": "string"
                 }
             }
         },

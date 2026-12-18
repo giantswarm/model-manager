@@ -9,16 +9,9 @@ package kube
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"os"
 
-	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
-
-	"k8s.io/client-go/discovery"
-	"k8s.io/client-go/dynamic"
-	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
-	"k8s.io/client-go/tools/clientcmd"
 
 	toolkitk8s "github.com/giantswarm/mcp-toolkit/k8s"
 
@@ -55,30 +48,21 @@ func New(cfg Config) (*Factory, error) {
 
 func fromRESTConfig(restCfg *rest.Config) (*Factory, error) {
 	restCfg = rest.CopyConfig(restCfg)
-	restCfg.Wrap(func(transport http.RoundTripper) http.RoundTripper { return otelhttp.NewTransport(transport) })
 	if restCfg.QPS == 0 {
 		restCfg.QPS = 100
 	}
 	if restCfg.Burst == 0 {
 		restCfg.Burst = 200
 	}
-	dyn, err := dynamic.NewForConfig(restCfg)
+	clients, err := toolkitk8s.NewClients(restCfg)
 	if err != nil {
-		return nil, fmt.Errorf("dynamic client: %w", err)
-	}
-	disc, err := discovery.NewDiscoveryClientForConfig(restCfg)
-	if err != nil {
-		return nil, fmt.Errorf("discovery client: %w", err)
-	}
-	cs, err := kubernetes.NewForConfig(restCfg)
-	if err != nil {
-		return nil, fmt.Errorf("clientset: %w", err)
+		return nil, err
 	}
 	users, err := toolkitk8s.NewUserClients(restCfg, restCfg.WrapTransport)
 	if err != nil {
 		return nil, err
 	}
-	return &Factory{Clients: &toolkitk8s.Clients{Dynamic: dyn, Discovery: disc, Clientset: cs}, users: users}, nil
+	return &Factory{Clients: clients, users: users}, nil
 }
 
 // For selects caller clients when a token is present, including after expiry.
@@ -96,29 +80,16 @@ func (c *Factory) For(ctx context.Context) (*toolkitk8s.Clients, error) {
 }
 
 func restConfig(cfg Config) (*rest.Config, error) {
-	if cfg.InCluster {
-		c, err := rest.InClusterConfig()
-		if err != nil {
-			return nil, fmt.Errorf("in-cluster config: %w", err)
-		}
-		return c, nil
+	options := toolkitk8s.RESTConfigOptions{
+		KubeconfigPath: cfg.Kubeconfig,
+		ContextName:    cfg.Context,
+		InCluster:      cfg.InCluster,
 	}
-	rules := clientcmd.NewDefaultClientConfigLoadingRules()
-	if cfg.Kubeconfig != "" {
-		rules.ExplicitPath = cfg.Kubeconfig
-	}
-	overrides := &clientcmd.ConfigOverrides{}
-	if cfg.Context != "" {
-		overrides.CurrentContext = cfg.Context
-	}
-	c, err := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(rules, overrides).ClientConfig()
-	if err == nil {
-		return c, nil
-	}
-	if os.Getenv("KUBERNETES_SERVICE_HOST") != "" {
-		if ic, icErr := rest.InClusterConfig(); icErr == nil {
-			return ic, nil
+	config, err := toolkitk8s.LoadRESTConfig(options)
+	if err != nil && !cfg.InCluster && (cfg.Kubeconfig != "" || cfg.Context != "") && os.Getenv("KUBERNETES_SERVICE_HOST") != "" {
+		if inCluster, fallbackErr := toolkitk8s.LoadRESTConfig(toolkitk8s.RESTConfigOptions{InCluster: true}); fallbackErr == nil {
+			return inCluster, nil
 		}
 	}
-	return nil, fmt.Errorf("kubeconfig: %w", err)
+	return config, err
 }

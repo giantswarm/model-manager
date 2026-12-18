@@ -118,7 +118,7 @@ can stay empty.
 
 | Repository | Name | Version |
 |------------|------|---------|
-| oci://gsoci.azurecr.io/charts/giantswarm | helm-mcp-lib | 0.12.3 |
+| oci://gsoci.azurecr.io/charts/giantswarm | helm-mcp-lib | 0.13.0 |
 
 ## Values
 
@@ -143,9 +143,23 @@ can stay empty.
 | oauth | object | `{"enabled":false}` | OAuth is off only for local development. With OAuth enabled, Kubernetes requests use the caller's credentials; the ServiceAccount watches backend configuration. |
 | credentials.apiURL | string | `""` |  |
 | credentials.audience | string | `"credential-api"` |  |
-| github.enabled | bool | `false` | Offer commit mode (`mode: commit` on `wire_model` and `unwire_model`: the pull request opened as the person in the repository that owns the kagent namespace). Needs `oauth.enabled` and `tokenExchange`: the MCPServer forwards the person's ID token as without commit mode and model-manager fetches their GitHub App user access token per commit. Off: muster forwards the ID token as the bearer (`muster.mcpServer.auth.forwardToken`) and commit mode is refused. |
+| githubOAuth.provider | string | `""` |  |
+| githubOAuth.clientID | string | `""` |  |
+| githubOAuth.clientSecretRef.name | string | `""` |  |
+| githubOAuth.clientSecretRef.key | string | `"clientSecret"` |  |
+| github.oauth.client.id | string | `""` |  |
+| github.oauth.client.secretKeyRef.name | string | `""` |  |
+| github.oauth.client.secretKeyRef.key | string | `"clientSecret"` |  |
+| github.oauth.tokenExchange.tokenEndpoint | string | `""` |  |
+| github.oauth.tokenExchange.audience | string | `""` | RFC 8693 audience: muster's name for the provider App whose grant the broker releases (its `aggregator.providerApps` key), installed with contents and pull-request write on every repository a commit targets. Also the App named in `grant_required` and the MCPServer's `auth.providerApps`, so muster answers with that App's sign-in link. Required with `tokenEndpoint`. |
+| github.oauth.tokenExchange.clientID | string | `""` | Confidential broker client ID, allowed to retrieve only that App grant. Empty: read from the Secret's `client-id` key. |
+| github.oauth.tokenExchange.clientSecret | string | `""` | Confidential broker client secret, rendered into the `<fullname>-github-token-exchange` Secret when `existingSecret` is empty. Prefer `existingSecret`. |
+| github.oauth.tokenExchange.existingSecret | string | `""` | Existing Secret in the release namespace with `client-secret` (and `client-id` when `clientID` is empty); mounted whole. |
+| github.oauth.tokenExchange.caSecretName | string | `""` | Optional existing Secret with `ca.crt` for the broker's private CA. |
+| github.enabled | bool | `false` | Enable commit mode with the legacy `oauthClient` or `tokenExchange` settings. Direct authorization via `githubOAuth` enables commit mode independently. |
 | github.apiURL | string | `"https://api.github.com"` | GitHub's REST API, for `GET /user` and the pull request. |
-| github.tokenExchange.tokenEndpoint | string | `""` | RFC 8693 token endpoint (muster's broker) that releases the person's GitHub App user access token for a commit: only commit mode asks for GitHub, and a commit without the grant answers `grant_required` naming `audience`. Needs `github.enabled`, `oauth.enabled` with Dex, `muster.mcpServer.auth.forwardToken`. With `auth.providerApps`, muster also attaches the person's App token to every call until giantswarm/giantswarm#39227. Required with `github.enabled`. |
+| github.oauthClient.existingSecret | string | `""` | Secret with client-id and client-secret for model-manager's GitHub App. Register the OAuth issuer plus /connect/github/callback on that App. |
+| github.tokenExchange.tokenEndpoint | string | `""` | RFC 8693 token endpoint (muster's broker) that releases the person's GitHub App user access token for a commit: only commit mode asks for GitHub, and a commit without the grant answers `grant_required` naming `audience`. Needs `github.enabled`, `oauth.enabled` with Dex, `muster.mcpServer.auth.forwardToken`. With `auth.providerApps`, muster also attaches the person's App token to every call until giantswarm/giantswarm#39227. Used during the grant overlap. |
 | github.tokenExchange.audience | string | `""` | RFC 8693 audience: muster's name for the provider App whose grant the broker releases (its `aggregator.providerApps` key), installed with contents and pull-request write on every repository a commit targets. Also the App named in `grant_required` and the MCPServer's `auth.providerApps`, so muster answers with that App's sign-in link. Required with `tokenEndpoint`. |
 | github.tokenExchange.clientID | string | `""` | Confidential broker client ID, allowed to retrieve only that App grant. Empty: read from the Secret's `client-id` key. |
 | github.tokenExchange.clientSecret | string | `""` | Confidential broker client secret, rendered into the `<fullname>-github-token-exchange` Secret when `existingSecret` is empty. Prefer `existingSecret`. |

@@ -39,7 +39,7 @@ func (c *Committer) ModelKeyTarget(ctx context.Context, namespace, exampleSecret
 		}
 	}
 	if grant == nil || grant.Token == "" {
-		return ModelKeyTarget{}, fmt.Errorf("%w: commit mode requires your GitHub authorization: %s", ErrAuthRequired, signIn)
+		return ModelKeyTarget{}, fmt.Errorf("%w: commit mode requires your GitHub authorization", ErrAuthRequired)
 	}
 	remote, err := c.remote(grant.Token)
 	if err != nil {

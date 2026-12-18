@@ -127,7 +127,7 @@ func (s *Service) WithCommitter(c *gitops.Committer) *Service {
 
 // ErrCommitUnavailable is mode commit on a server that fetches no GitHub
 // grant.
-var ErrCommitUnavailable = fmt.Errorf("%w: mode commit (a pull request opened as you) is not offered by this server: it fetches no GitHub authorization of yours (chart values github.enabled and github.tokenExchange) — use mode apply", backend.ErrUnsupported)
+var ErrCommitUnavailable = fmt.Errorf("%w: mode commit (a pull request opened as you) is not offered by this server: it fetches no GitHub authorization of yours (chart values github.enabled and github.oauthClient or github.tokenExchange) — use mode apply", backend.ErrUnsupported)
 
 // CommitView is a write in commit mode: the plan and the pull request.
 type CommitView struct {

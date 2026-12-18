@@ -16,9 +16,11 @@ import (
 	"github.com/giantswarm/mcp-toolkit/httpx"
 
 	"github.com/giantswarm/mcp-oauth/oauthconfig"
+	"github.com/giantswarm/mcp-oauth/providers"
 	"github.com/giantswarm/mcp-toolkit/telemetry/metrics"
 	"github.com/giantswarm/mcp-toolkit/telemetry/tracing"
 	"github.com/giantswarm/mcp-toolkit/toolpolicy"
+	urlelicitationmcpgo "github.com/giantswarm/mcp-toolkit/urlelicitation/mcpgo"
 	"github.com/spf13/cobra"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
@@ -102,6 +104,9 @@ type serveOptions struct {
 	credentialAPIURL              string
 	credentialAPITokenFile        string
 	githubAPIURL                  string
+	githubOAuthClientID           string
+	githubOAuthClientIDFile       string
+	githubOAuthClientSecretFile   string
 	githubExchangeEndpoint        string
 	githubExchangeClient          string
 	githubExchangeClientFile      string
@@ -241,6 +246,9 @@ environment variable named next to it; flags win over the environment.`,
 	f.StringVar(&o.ssoAllowPrivateIPJWKSHosts, "sso-allow-private-ip-jwks-hosts", envOr("SSO_ALLOW_PRIVATE_IP_JWKS_HOSTS", ""), "Deprecated: set OAUTH_ALLOW_PRIVATE_IP_JWKS_HOSTS (SSO_ALLOW_PRIVATE_IP_JWKS_HOSTS)")
 	f.BoolVar(&o.allowPublicClientRegistration, "allow-public-client-registration", envBool("MODEL_MANAGER_OAUTH_ALLOW_PUBLIC_REGISTRATION", false), "Deprecated: set OAUTH_ALLOW_PUBLIC_CLIENT_REGISTRATION (MODEL_MANAGER_OAUTH_ALLOW_PUBLIC_REGISTRATION)")
 	f.BoolVar(&o.downstreamOAuth, "downstream-oauth", envBool("MODEL_MANAGER_DOWNSTREAM_OAUTH", false), "Use the caller's provider ID token for request-scoped Kubernetes operations. Local gateway reconciliation uses the ServiceAccount. Requires --enable-oauth and an API server that trusts the provider (MODEL_MANAGER_DOWNSTREAM_OAUTH)")
+	f.StringVar(&o.githubOAuthClientID, "github-oauth-client-id", envOr("MODEL_MANAGER_GITHUB_OAUTH_CLIENT_ID", ""), "GitHub App OAuth client ID")
+	f.StringVar(&o.githubOAuthClientIDFile, "github-oauth-client-id-file", envOr("MODEL_MANAGER_GITHUB_OAUTH_CLIENT_ID_FILE", ""), "File containing the GitHub App OAuth client ID")
+	f.StringVar(&o.githubOAuthClientSecretFile, "github-oauth-client-secret-file", envOr("MODEL_MANAGER_GITHUB_OAUTH_CLIENT_SECRET_FILE", ""), "File containing the GitHub App OAuth client secret")
 	f.StringVar(&o.credentialAPIURL, "credential-api-url", envOr("MODEL_MANAGER_CREDENTIAL_API_URL", ""), "Base URL of credential-api")
 	f.StringVar(&o.credentialAPITokenFile, "credential-api-token-file", envOr("MODEL_MANAGER_CREDENTIAL_API_TOKEN_FILE", ""), "Projected ServiceAccount token file for credential-api")
 	f.StringVar(&o.githubExchangeEndpoint, "github-token-exchange-endpoint", envOr("MODEL_MANAGER_GITHUB_TOKEN_EXCHANGE_ENDPOINT", ""), "RFC 8693 endpoint (muster's broker) that releases the person's GitHub App user access token for commit mode, in place of the App-pinned registration (MODEL_MANAGER_GITHUB_TOKEN_EXCHANGE_ENDPOINT)")
@@ -470,17 +478,55 @@ func runServe(ctx context.Context, o *serveOptions) error {
 		svc.WithCatalog(catalog)
 	}
 
+	var githubUser gitops.GitHubUser
 	if o.githubExchangeEndpoint != "" && clients != nil && wirer != nil {
-		// Commit mode: the pull request is opened as the person, with the
-		// user access token fetched from muster's broker for the commit; the Flux objects
-		// that name the repository are read as the caller.
-		apiURL := o.githubAPIURL
-		user, err := server.NewGitHubExchange(o.gitHubExchangeConfig(), log)
+		githubUser, err = server.NewGitHubExchange(o.gitHubExchangeConfig(), log)
 		if err != nil {
 			return err
 		}
+	}
+	var mcpOpts []api.Option
+	var githubGrants *server.GitHubGrants
+	grantApp := o.githubExchangeAudience
+	if o.githubOAuthClientID != "" || o.githubOAuthClientIDFile != "" || o.githubOAuthClientSecretFile != "" {
+		clientID := strings.TrimSpace(o.githubOAuthClientID)
+		if !o.downstreamOAuth || (clientID == "" && o.githubOAuthClientIDFile == "") || o.githubOAuthClientSecretFile == "" {
+			return errors.New("GitHub App authorization requires downstream OAuth, a GitHub App client ID and a client secret file")
+		}
+		if clientID != "" && o.githubOAuthClientIDFile != "" {
+			return errors.New("set only one of --github-oauth-client-id and --github-oauth-client-id-file")
+		}
+		if !o.mcpEnabled || clients == nil || wirer == nil {
+			return errors.New("GitHub App authorization requires MCP, Kubernetes access, and agent wiring")
+		}
+		if err := server.ValidateGitHubAPIURL(o.githubAPIURL); err != nil {
+			return err
+		}
+		if clientID == "" {
+			content, err := os.ReadFile(o.githubOAuthClientIDFile)
+			clientID = strings.TrimSpace(string(content))
+			if err != nil || clientID == "" {
+				return errors.New("GitHub App client ID file is unreadable or empty")
+			}
+		}
+		sealer, err := oauthconfig.NewRequestStateSealerFromEnv()
+		if err != nil {
+			return fmt.Errorf("GitHub connect request state key: %w", err)
+		}
+		if sealer == nil {
+			return errors.New("GitHub App authorization requires OAUTH_ENCRYPTION_KEY or OAUTH_ENCRYPTION_KEY_FILE")
+		}
+		elicitor, err := urlelicitationmcpgo.New[*providers.UserInfo](sealer, urlelicitationmcpgo.WithLogger(log))
+		if err != nil {
+			return err
+		}
+		mcpOpts = append(mcpOpts, api.WithGitHubElicitor(elicitor))
+		githubGrants = &server.GitHubGrants{ClientID: clientID, ClientSecretFile: o.githubOAuthClientSecretFile, APIURL: o.githubAPIURL, Fallback: githubUser}
+		githubUser, grantApp = githubGrants.User, ""
+	}
+	if githubUser != nil && clients != nil && wirer != nil {
 		committer := gitops.NewCommitter(func(token string) (gitops.Remote, error) {
-			return gitops.NewGitHub(token, apiURL)
+			return gitops.NewGitHub(token, o.githubAPIURL)
 		}, func(ctx context.Context) (dynamic.Interface, error) {
 			caller, err := clients.For(ctx)
 			if err != nil {
@@ -493,17 +539,14 @@ func runServe(ctx context.Context, o *serveOptions) error {
 				return nil, err
 			}
 			return caller.Discovery, nil
-		}).WithGitHubUser(o.githubExchangeAudience, user)
+		}).WithGitHubUser(grantApp, githubUser)
 		svc.WithCommitter(committer)
 		if modelConfigs != nil {
 			modelConfigs.WithCommitter(committer)
 		}
 	}
 
-	var (
-		reg     *registry.Registry
-		mcpOpts []api.Option
-	)
+	var reg *registry.Registry
 	toolTimeout := o.toolTimeout
 	if toolTimeout == 0 {
 		toolTimeout = -1
@@ -532,7 +575,7 @@ func runServe(ctx context.Context, o *serveOptions) error {
 		log.Info("no static backend: waiting for backend documents", "namespace", o.namespace, "registration", reg != nil)
 	}
 
-	cfg := server.Config{Addr: o.listen, MCPEnabled: o.mcpEnabled, MCPPath: o.mcpPath, Origins: httpx.OriginPolicyFromEnv(), ShutdownContext: budget.WorkContext}
+	cfg := server.Config{Addr: o.listen, MCPEnabled: o.mcpEnabled, MCPPath: o.mcpPath, Origins: httpx.OriginPolicyFromEnv(), ShutdownContext: budget.WorkContext, GitHubGrants: githubGrants}
 	if o.oauthEnabled {
 		cfg.OAuth = &server.OAuthConfig{Settings: oauthSettings, DownstreamOAuth: o.downstreamOAuth}
 	}
@@ -540,7 +583,7 @@ func runServe(ctx context.Context, o *serveOptions) error {
 	if err != nil {
 		return err
 	}
-	log.Info("model-manager starting", "version", build.Version, "commit", build.Commit, "listen", o.listen, "rest", api.Prefix, "mcp", o.mcpPath, "mcpEnabled", o.mcpEnabled, "oauth", o.oauthEnabled, "downstreamOAuth", o.downstreamOAuth, "commit", o.githubExchangeEndpoint != "")
+	log.Info("model-manager starting", "version", build.Version, "commit", build.Commit, "listen", o.listen, "rest", api.Prefix, "mcp", o.mcpPath, "mcpEnabled", o.mcpEnabled, "oauth", o.oauthEnabled, "downstreamOAuth", o.downstreamOAuth, "commit", githubUser != nil && clients != nil && wirer != nil)
 
 	serviceDone := make(chan struct{})
 	backgroundDone := []<-chan struct{}{serviceDone}
