@@ -6,7 +6,7 @@ toolchain go1.27.5
 
 require (
 	github.com/danielgtaylor/huma/v2 v2.41.0
-	github.com/giantswarm/agent-platform-operator v0.9.8
+	github.com/giantswarm/agent-platform-operator v0.9.9
 	github.com/giantswarm/credential-api/client v0.8.0
 	github.com/giantswarm/gitops-commit v0.24.0
 	github.com/giantswarm/mcp-oauth v1.42.0
@@ -14,7 +14,7 @@ require (
 	github.com/giantswarm/mcp-toolkit/k8s v0.6.0
 	github.com/giantswarm/mcp-toolkit/openapi v0.1.1
 	github.com/giantswarm/mcp-toolkit/telemetry v0.3.0
-	github.com/giantswarm/organization-operator v1.6.5-0.20261217080537-2eac88742d2b
+	github.com/giantswarm/organization-operator v1.6.5-0.20261218075624-6755a22b2fac
 	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/google/go-containerregistry v0.22.1
