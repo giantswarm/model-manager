@@ -106,7 +106,7 @@ can stay empty.
 
 ## Maintainers
 
-| Name | Email | Url |
+| Name | Email | URL |
 | ---- | ------ | --- |
 | Giant Swarm | <team-bumblebee@giantswarm.io> |  |
 
