@@ -6,14 +6,9 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"os"
-	"strings"
 	"time"
 
-	"github.com/giantswarm/mcp-oauth/handler"
 	"github.com/giantswarm/mcp-oauth/oauthconfig"
-	"github.com/giantswarm/mcp-oauth/providers"
-	"github.com/giantswarm/mcp-oauth/providers/github"
 	"github.com/giantswarm/mcp-oauth/thirdparty"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
@@ -39,29 +34,20 @@ type GitHubGrants struct {
 }
 
 func (g *GitHubGrants) bind(oauth *oauthRuntime, mux *http.ServeMux) error {
-	secret, err := os.ReadFile(g.ClientSecretFile)
-	if err != nil || strings.TrimSpace(string(secret)) == "" {
-		return errors.New("GitHub App client secret file is unreadable or empty")
-	}
 	client := &http.Client{
 		Transport:     otelhttp.NewTransport(nil),
 		Timeout:       15 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
+	registration, err := oauthconfig.NewGitHubAppClient(oauthconfig.GitHubAppClientSettings{
+		Name: githubRegistration, ClientID: g.ClientID, ClientSecretFile: g.ClientSecretFile, HTTPClient: client,
+	})
+	if err != nil {
+		return fmt.Errorf("GitHub App authorization: %w", err)
+	}
 	grants, err := oauth.runtime.RegisterThirdPartyGrants(mux, oauthconfig.ThirdPartyGrantsSettings{
 		ResourceName: "model-manager",
-		Clients: []oauthconfig.ThirdPartyClient{{
-			Name:        githubRegistration,
-			DisplayName: "GitHub",
-			NewProvider: func(redirectURL string) (providers.Provider, error) {
-				return github.NewProvider(&github.Config{
-					ClientID:     g.ClientID,
-					ClientSecret: strings.TrimSpace(string(secret)),
-					RedirectURL:  redirectURL,
-					HTTPClient:   client,
-				})
-			},
-		}},
+		Clients:      []oauthconfig.ThirdPartyClient{registration},
 	})
 	if err != nil {
 		return fmt.Errorf("GitHub App authorization: %w", err)
@@ -72,18 +58,13 @@ func (g *GitHubGrants) bind(oauth *oauthRuntime, mux *http.ServeMux) error {
 
 // User returns the GitHub App user token for a verified human caller.
 func (g *GitHubGrants) User(ctx context.Context) (*gitops.GitHubUserAccessToken, error) {
-	user, ok := handler.UserInfoFromContext(ctx)
-	if !ok || user == nil {
-		return nil, fmt.Errorf("%w: commit mode requires your verified platform identity", gitops.ErrAuthRequired)
-	}
-	if user.IsOBO() {
+	key, err := g.oauth.runtime.UserGrantKey(ctx, githubRegistration)
+	if errors.Is(err, thirdparty.ErrDelegatedCaller) {
 		return nil, fmt.Errorf("%w: only you can authorize a pull request in your name", backend.ErrForbidden)
 	}
-	owner, err := g.oauth.server.SubjectIdentifier(user)
 	if err != nil {
-		return nil, fmt.Errorf("%w: commit mode requires an issuer and subject", gitops.ErrAuthRequired)
+		return nil, fmt.Errorf("%w: commit mode requires your verified platform identity", gitops.ErrAuthRequired)
 	}
-	key := thirdparty.GrantKey{Owner: owner, Client: githubRegistration}
 	token, err := g.grants.Token(ctx, key)
 	if required, ok := errors.AsType[*thirdparty.AuthorizationRequiredError](err); ok {
 		if g.Fallback != nil && !gitops.GitHubConnectAccepted(ctx) {

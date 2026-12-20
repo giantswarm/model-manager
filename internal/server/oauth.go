@@ -49,7 +49,6 @@ type oauthRuntime struct {
 	runtime         *oauthconfig.Runtime
 	cleanup         func(context.Context) error
 	downstreamOAuth bool
-	mcpPath         string
 	log             *slog.Logger
 }
 
@@ -86,7 +85,7 @@ func newOAuth(cfg OAuthConfig, mcpPath string, log *slog.Logger) (*oauthRuntime,
 		"trustedAudiences", serverConfig.TrustedAudiences, "trustedIssuers", len(settings.TrustedIssuers),
 		"downstreamOAuth", cfg.DownstreamOAuth)
 	return &oauthRuntime{server: runtime.Server, handler: runtime.Handler, runtime: runtime, cleanup: cleanup,
-		downstreamOAuth: cfg.DownstreamOAuth, mcpPath: mcpPath, log: log}, nil
+		downstreamOAuth: cfg.DownstreamOAuth, log: log}, nil
 }
 
 // protectedResources adds the REST API and the MCP endpoint to the protected
@@ -135,7 +134,7 @@ func providerName(settings oauthconfig.Settings) string {
 }
 
 func (o *oauthRuntime) register(mux *http.ServeMux) {
-	o.handler.RegisterOAuthRoutes(mux, handler.OAuthRoutesOptions{MCPPath: o.mcpPath, IncludeMetadata: true})
+	o.handler.RegisterOAuthRoutes(mux, handler.OAuthRoutesOptions{IncludeMetadata: true})
 }
 
 // protect requires a valid bearer token (mcp-oauth ValidateToken: this
