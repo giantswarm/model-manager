@@ -9,7 +9,7 @@ require (
 	github.com/giantswarm/agent-platform-operator v0.9.9
 	github.com/giantswarm/credential-api/client v0.8.0
 	github.com/giantswarm/gitops-commit v0.25.0
-	github.com/giantswarm/mcp-oauth v1.43.0
+	github.com/giantswarm/mcp-oauth v1.44.0-rc.4
 	github.com/giantswarm/mcp-toolkit v0.25.1
 	github.com/giantswarm/mcp-toolkit/k8s v0.7.0
 	github.com/giantswarm/mcp-toolkit/openapi v0.1.1

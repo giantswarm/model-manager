@@ -99,7 +99,7 @@ type RunFunc func(ctx context.Context, report func(backend.Progress)) (any, erro
 
 type entry struct {
 	job       Job
-	owner     taskOwner
+	owner     string
 	key       operationKey
 	authorize func(context.Context, Job) error
 	cancel    context.CancelFunc
@@ -206,7 +206,7 @@ func (m *Manager) Start(req StartRequest, fn RunFunc) (job Job, created bool, er
 	if err != nil {
 		return Job{}, false, err
 	}
-	if owner == (taskOwner{}) && !m.allowAnonymous && !req.ApplicationOwned {
+	if owner == "" && !m.allowAnonymous && !req.ApplicationOwned {
 		return Job{}, false, ErrIdentityRequired
 	}
 	key := operationKey{Owner: owner, Type: req.Type, Backend: req.Backend, Model: req.Model, Node: req.Node, Preset: req.Preset, Resource: req.Resource, Wire: req.Wire, Parameters: req.Parameters, Authorization: authorizationKey(parent), Scope: req.Scope}

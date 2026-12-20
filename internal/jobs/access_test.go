@@ -51,6 +51,7 @@ func TestTaskIdentityIsPrivateAndStableAcrossProfileChanges(t *testing.T) {
 		{"different client", func(c *providers.UserInfo) { c.ClientID = "other-client" }},
 		{"delegated actor", func(c *providers.UserInfo) { c.ActorIssuer = "https://agents.example.test"; c.ActorSubject = "agent" }},
 		{"actor without issuer", func(c *providers.UserInfo) { c.ActorSubject = "agent" }},
+		{"another kind of token", func(c *providers.UserInfo) { c.TokenSource = providers.TokenSourceJWT }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			original, _ := handler.UserInfoFromContext(alice)
