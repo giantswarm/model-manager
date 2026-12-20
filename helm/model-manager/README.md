@@ -118,7 +118,7 @@ can stay empty.
 
 | Repository | Name | Version |
 |------------|------|---------|
-| oci://gsoci.azurecr.io/charts/giantswarm | helm-mcp-lib | 0.14.0 |
+| oci://gsoci.azurecr.io/charts/giantswarm | helm-mcp-lib | 0.14.1 |
 
 ## Values
 
