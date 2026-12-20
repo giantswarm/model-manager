@@ -21,7 +21,7 @@ func TestCommitCreatesModelAndEncryptedKeyInOnePullRequest(t *testing.T) {
 	})
 	manager := committer(cluster(), fake)
 	const generatedName = "tenant-credential-model-abcde"
-	target, err := manager.ModelKeyTarget(asPerson(), "kagent", "tenant-credential-model-aaaaa", nil)
+	target, err := manager.ModelKeyTarget(asPerson(), "kagent", "tenant-credential-model-aaaaa", nil, Target{})
 	require.NoError(t, err)
 	require.Equal(t, []string{recipient}, target.Recipients)
 	encrypted, err := sopsenc.EncryptSecret(sopsenc.Secret{
@@ -70,7 +70,7 @@ func TestCommitReplacesModelKeyWithOnePullRequest(t *testing.T) {
 		modelPath: []byte("apiVersion: kagent.dev/v1alpha3\nkind: ModelConfig\nmetadata:\n  name: example\n  namespace: kagent\nspec:\n  apiKeySecret: original-key\n"),
 	})
 	manager := committer(dyn, fake)
-	target, err := manager.ModelKeyTarget(asPerson(), "kagent", "tenant-credential-model-aaaaa", model)
+	target, err := manager.ModelKeyTarget(asPerson(), "kagent", "tenant-credential-model-aaaaa", model, Target{})
 	require.NoError(t, err)
 	file, err := sopsenc.EncryptSecret(sopsenc.Secret{
 		Name: generatedName, Namespace: "kagent", Data: map[string][]byte{"apiKey": []byte("fixture-key")},
@@ -92,4 +92,24 @@ func TestCommitReplacesModelKeyWithOnePullRequest(t *testing.T) {
 	files := fake.Files(repo, "model-manager/replace-key-example")
 	require.Contains(t, string(files[modelPath]), generatedName)
 	require.Equal(t, file, files["platform/model-manager/"+generatedName+"-secret.enc.yaml"])
+}
+
+// A namespace Flux does not apply has no commit target of its own: the model
+// key's target is refused without one and taken from the caller's.
+func TestModelKeyTargetTakesTheCallersTargetWhereFluxGivesNone(t *testing.T) {
+	const recipient = "age1paesmz4xmxqzl2yjdrvz782r94grfrn56l4pxu9ec4hr9dd0p9fq7ppm2l"
+	fake := forgetest.NewRemote()
+	fake.AddBranch(repo, "main", map[string][]byte{
+		".sops.yaml": []byte(fmt.Sprintf("creation_rules:\n- path_regex: models/model-manager/.*-secret[.]enc[.]yaml$\n  age: %s\n", recipient)),
+	})
+	manager := committer(cluster(obj("v1", "Namespace", "", "public-agents", nil, nil)), fake)
+
+	_, err := manager.ModelKeyTarget(asPerson(), "public-agents", "tenant-credential-model-aaaaa", nil, Target{})
+	require.ErrorIs(t, err, backend.ErrInvalid)
+	require.ErrorContains(t, err, "pass repository, branch and path")
+
+	target, err := manager.ModelKeyTarget(asPerson(), "public-agents", "tenant-credential-model-aaaaa", nil, Target{Repository: repo.String(), Branch: "main", Path: "models"})
+	require.NoError(t, err)
+	require.Equal(t, []string{recipient}, target.Recipients)
+	require.Equal(t, repo, target.Location.Repository)
 }

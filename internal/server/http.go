@@ -14,6 +14,7 @@ import (
 	"github.com/giantswarm/mcp-toolkit/health"
 	"github.com/giantswarm/mcp-toolkit/httpx"
 	"github.com/giantswarm/mcp-toolkit/telemetry/tracing"
+	urlelicitationmcpgo "github.com/giantswarm/mcp-toolkit/urlelicitation/mcpgo"
 	mcpserver "github.com/mark3labs/mcp-go/server"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
@@ -119,9 +120,17 @@ func New(cfg Config, svc *service.Service, rest *api.REST, mcpSrv *mcpserver.MCP
 	if cfg.MCPEnabled && mcpSrv != nil {
 		// mcp-go reads a POST body whole before validating it
 		// (CVE-2026-108859): the bound keeps that read to what the REST API accepts.
-		mcpHandler := mcpserver.NewStreamableHTTPServer(mcpSrv, mcpserver.WithStreamableHTTPServer(listener),
-			mcpserver.WithEndpointPath(cfg.MCPPath), mcpserver.WithStateLess(true),
-			mcpserver.WithAllowedHosts(cfg.Origins.AllowedHosts...))
+		options := []mcpserver.StreamableHTTPOption{
+			mcpserver.WithStreamableHTTPServer(listener),
+			mcpserver.WithEndpointPath(cfg.MCPPath),
+			mcpserver.WithAllowedHosts(cfg.Origins.AllowedHosts...),
+		}
+		if cfg.GitHubGrants != nil {
+			options = append(options, urlelicitationmcpgo.CallerBoundLegacySessionOptions(s.oauth.runtime.SessionOwner, time.Hour)...)
+		} else {
+			options = append(options, mcpserver.WithStateLess(true))
+		}
+		mcpHandler := mcpserver.NewStreamableHTTPServer(mcpSrv, options...)
 		protectedMCP, err := protect(mcpHandler)
 		if err != nil {
 			return nil, err

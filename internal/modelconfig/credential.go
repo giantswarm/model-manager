@@ -48,7 +48,7 @@ func (s *Service) createModelWithNewKey(ctx context.Context, place *Place, reque
 		if s.committer == nil {
 			return nil, fmt.Errorf("%w: GitOps commit mode is not configured", backend.ErrUnsupported)
 		}
-		target, err = s.committer.ModelKeyTarget(ctx, place.Namespace, modelKeyGenerateName+"aaaaa", nil)
+		target, err = s.committer.ModelKeyTarget(ctx, place.Namespace, modelKeyGenerateName+"aaaaa", nil, options.target())
 		if err != nil {
 			return nil, err
 		}
