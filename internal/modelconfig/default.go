@@ -67,7 +67,7 @@ func (s *Service) SetDefaultModel(ctx context.Context, place *Place, name string
 			return nil, fmt.Errorf("%w: GitOps commit mode is not configured", backend.ErrUnsupported)
 		}
 		result.Commit, err = s.committer.Commit(ctx, gitops.Request{
-			Namespace: place.Namespace, Existing: target, Write: write, DryRun: options.DryRun,
+			Namespace: place.Namespace, Existing: target, Write: write, DryRun: options.DryRun, Target: options.target(),
 			Verb: "set-default", Subject: name, Tool: "set_default_model",
 			Summary: fmt.Sprintf("Selects ModelConfig %s/%s as the default", place.Namespace, name),
 			ModelWrite: &gitops.ModelWrite{Others: previous, Transform: func(object *unstructured.Unstructured) error {

@@ -41,8 +41,16 @@ type CreateModel struct {
 }
 
 type ModelWriteOptions struct {
-	Mode   string `json:"mode,omitempty" enum:"apply,commit" default:"apply" doc:"Apply directly or propose the change in Git"`
-	DryRun bool   `json:"dryRun,omitempty" doc:"Check the change without writing"`
+	Mode       string `json:"mode,omitempty" enum:"apply,commit" default:"apply" doc:"Apply directly or propose the change in Git"`
+	DryRun     bool   `json:"dryRun,omitempty" doc:"Check the change without writing"`
+	Repository string `json:"repository,omitempty" doc:"mode commit: owner/name where Flux provenance gives none; else it, branch and path must name the target found"`
+	Branch     string `json:"branch,omitempty" doc:"mode commit: the base branch of repository"`
+	Path       string `json:"path,omitempty" doc:"mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under <path>/model-manager/"`
+}
+
+// target is the explicit commit target of the write.
+func (o ModelWriteOptions) target() gitops.Target {
+	return gitops.Target{Repository: o.Repository, Branch: o.Branch, Path: o.Path}
 }
 
 type ModelCreationResult struct {
@@ -130,7 +138,7 @@ func (s *Service) createModel(ctx context.Context, place *Place, request CreateM
 	}
 	result := &ModelCreationResult{Mode: mode, DryRun: options.DryRun, Model: ptr.To(agentModel(view(admitted)))}
 	if mode == modelModeCommit {
-		result.Commit, err = s.commitModelWrite(ctx, options.DryRun, object, nil, nil, encryptedKey)
+		result.Commit, err = s.commitModelWrite(ctx, options, object, nil, nil, encryptedKey)
 		if err != nil {
 			return nil, err
 		}
@@ -163,7 +171,7 @@ func (s *Service) UpdateModel(ctx context.Context, place *Place, name string, ch
 	}
 	result := &ModelWriteResult{Mode: mode, DryRun: options.DryRun, Model: agentModel(view(desired))}
 	if mode == modelModeCommit {
-		result.Commit, err = s.commitModelWrite(ctx, options.DryRun, desired, existing, func(source *unstructured.Unstructured) error {
+		result.Commit, err = s.commitModelWrite(ctx, options, desired, existing, func(source *unstructured.Unstructured) error {
 			if err := transform(source); err != nil {
 				return err
 			}
@@ -195,7 +203,7 @@ func (s *Service) UpdateModel(ctx context.Context, place *Place, name string, ch
 	return result, nil
 }
 
-func (s *Service) commitModelWrite(ctx context.Context, dryRun bool, desired, existing *unstructured.Unstructured, transform func(*unstructured.Unstructured) error, encryptedKey *gitops.EncryptedModelKey) (*gitops.Result, error) {
+func (s *Service) commitModelWrite(ctx context.Context, options ModelWriteOptions, desired, existing *unstructured.Unstructured, transform func(*unstructured.Unstructured) error, encryptedKey *gitops.EncryptedModelKey) (*gitops.Result, error) {
 	if s.committer == nil {
 		return nil, fmt.Errorf("%w: GitOps commit mode is not configured", backend.ErrUnsupported)
 	}
@@ -205,7 +213,7 @@ func (s *Service) commitModelWrite(ctx context.Context, dryRun bool, desired, ex
 	}
 	return s.committer.Commit(ctx, gitops.Request{
 		Namespace: desired.GetNamespace(), Write: []*unstructured.Unstructured{desired}, Existing: existing,
-		Verb: verb, Subject: desired.GetName(), Tool: verb + "_model", DryRun: dryRun,
+		Target: options.target(), Verb: verb, Subject: desired.GetName(), Tool: verb + "_model", DryRun: options.DryRun,
 		Summary:    fmt.Sprintf("Changes ModelConfig %s/%s", desired.GetNamespace(), desired.GetName()),
 		ModelWrite: &gitops.ModelWrite{Transform: transform, EncryptedKey: encryptedKey},
 	})
