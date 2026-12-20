@@ -6,9 +6,9 @@ import (
 
 	"github.com/giantswarm/mcp-oauth/handler"
 	"github.com/giantswarm/mcp-oauth/providers"
-	"github.com/giantswarm/mcp-toolkit/urlelicitation"
 	urlelicitationmcpgo "github.com/giantswarm/mcp-toolkit/urlelicitation/mcpgo"
 	"github.com/mark3labs/mcp-go/mcp"
+	mcpserver "github.com/mark3labs/mcp-go/server"
 
 	"github.com/giantswarm/model-manager/internal/gitops"
 )
@@ -20,33 +20,27 @@ func WithGitHubElicitor(elicitor *urlelicitationmcpgo.Elicitor[*providers.UserIn
 	return func(o *operations) { o.githubElicitor = elicitor }
 }
 
-func (o *operations) githubConnectRetry(ctx context.Context, request mcp.CallToolRequest) (context.Context, *mcp.CallToolResult, error) {
-	user, ok := handler.UserInfoFromContext(ctx)
-	if o.githubElicitor == nil || request.Params.RequestState == "" || !ok {
-		return ctx, nil, nil
-	}
-	answer, err := o.githubElicitor.Result(ctx, request, user)
-	if err != nil {
-		return ctx, nil, err
-	}
-	if answer == nil || answer.Key != githubConnectInput {
-		return ctx, nil, nil
-	}
-	if answer.Action != mcp.ElicitationResponseActionAccept {
-		return ctx, mcp.NewToolResultError("GitHub consent was declined or cancelled. Retry only if the caller asks."), nil
-	}
-	return gitops.WithGitHubConnectAccepted(ctx), nil, nil
+func (o *operations) withGitHubConnect(tool mcpserver.ToolHandlerFunc) mcpserver.ToolHandlerFunc {
+	connect := urlelicitationmcpgo.URLElicitationRequiredMiddleware(o.githubElicitor, githubConnectInput, handler.UserInfoFromContext,
+		func(err error) (string, string, bool) {
+			required, ok := errors.AsType[*gitops.ErrGitHubConnectRequired](err)
+			if !ok {
+				return "", "", false
+			}
+			return "Connect GitHub to model-manager so it can open a pull request as you.", required.URL, true
+		})
+	return connect(func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if answer, ok := urlelicitationmcpgo.ElicitationResultFromContext(ctx); ok && answer.Key == githubConnectInput {
+			ctx = gitops.WithGitHubConnectAccepted(ctx)
+		}
+		return tool(ctx, request)
+	})
 }
 
-func (o *operations) toolFailure(ctx context.Context, request mcp.CallToolRequest, err error) (*mcp.CallToolResult, error) {
-	connect, required := errors.AsType[*gitops.ErrGitHubConnectRequired](err)
+func (o *operations) toolFailure(ctx context.Context, err error) (*mcp.CallToolResult, error) {
 	user, ok := handler.UserInfoFromContext(ctx)
-	if !required || o.githubElicitor == nil || !ok {
-		return errResult(ctx, err), nil
+	if _, required := errors.AsType[*gitops.ErrGitHubConnectRequired](err); required && o.githubElicitor != nil && ok && user != nil {
+		return nil, err
 	}
-	return o.githubElicitor.Elicit(ctx, request, user, urlelicitation.URLParams{
-		Key:     githubConnectInput,
-		Message: "Connect GitHub to model-manager so it can open a pull request as you.",
-		URL:     connect.URL,
-	}, nil)
+	return errResult(ctx, err), nil
 }

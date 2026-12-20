@@ -272,18 +272,14 @@ func addTool[I, O any](o *operations, s *mcpserver.MCPServer, tool mcp.Tool, run
 	input := schemaOf[I]()
 	mcp.WithRawInputSchema(input.raw)(&tool)
 	mcp.WithRawOutputSchema(schemaOf[O]().raw)(&tool)
-	s.AddTool(tool, func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		ctx, result, err := o.githubConnectRetry(ctx, request)
-		if result != nil || err != nil {
-			return result, err
-		}
+	s.AddTool(tool, o.withGitHubConnect(func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		in, err := bind[I](input, request)
 		if err != nil {
 			return errResult(ctx, err), nil
 		}
 		out, err := run(ctx, in)
 		if err != nil {
-			return o.toolFailure(ctx, request, err)
+			return o.toolFailure(ctx, err)
 		}
 		var inputPage *modelconfig.ModelKeyInput
 		switch result := any(out).(type) {
@@ -299,7 +295,7 @@ func addTool[I, O any](o *operations, s *mcpserver.MCPServer, tool mcp.Tool, run
 			}}}
 		}
 		return mcp.NewToolResultStructuredOnly(out), nil
-	})
+	}))
 }
 
 // statusGrantRequired is muster's provider App contract: a tool result whose
