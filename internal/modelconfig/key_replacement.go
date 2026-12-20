@@ -27,6 +27,9 @@ type ModelKeyReplacementResult struct {
 	Commit   *gitops.Result `json:"commit,omitempty"`
 }
 
+// KeyInputPage is the key form the replacement waits on, nil when none.
+func (r *ModelKeyReplacementResult) KeyInputPage() *ModelKeyInput { return r.KeyInput }
+
 func (s *Service) ReplaceModelKey(ctx context.Context, place *Place, name, requestID string, options ModelWriteOptions) (*ModelKeyReplacementResult, error) {
 	mode, err := modelWriteMode(options.Mode)
 	if err != nil {

@@ -272,30 +272,24 @@ func addTool[I, O any](o *operations, s *mcpserver.MCPServer, tool mcp.Tool, run
 	input := schemaOf[I]()
 	mcp.WithRawInputSchema(input.raw)(&tool)
 	mcp.WithRawOutputSchema(schemaOf[O]().raw)(&tool)
-	s.AddTool(tool, o.withGitHubConnect(func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	handle := o.withGitHubConnect(func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		in, err := bind[I](input, request)
 		if err != nil {
 			return errResult(ctx, err), nil
-		}
-		if refusal, err := o.keyInputRefusal(ctx, request); refusal != nil || err != nil {
-			return refusal, err
 		}
 		out, err := run(ctx, in)
 		if err != nil {
 			return o.toolFailure(ctx, err)
 		}
-		var inputPage *modelconfig.ModelKeyInput
-		switch result := any(out).(type) {
-		case *modelconfig.ModelCreationResult:
-			inputPage = result.KeyInput
-		case *modelconfig.ModelKeyReplacementResult:
-			inputPage = result.KeyInput
-		}
-		if inputPage != nil {
-			return o.askForKey(ctx, request, inputPage, out)
+		if page := keyInputPage(out); page != nil {
+			return nil, &modelconfig.ErrModelKeyInputRequired{Page: page}
 		}
 		return mcp.NewToolResultStructuredOnly(out), nil
-	}))
+	})
+	if asksForKey[O]() {
+		handle = o.withModelKeyInput(handle)
+	}
+	s.AddTool(tool, handle)
 }
 
 // statusGrantRequired is muster's provider App contract: a tool result whose

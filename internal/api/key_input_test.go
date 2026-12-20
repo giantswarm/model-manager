@@ -20,48 +20,49 @@ import (
 
 const keyFormURL = "https://credential-api.example.test/operations/op-1"
 
-type keyFormHarness struct {
+// keyFormServer serves create_model, which waits on the key form until saved
+// is set, behind an elicitor.
+type keyFormServer struct {
 	t       *testing.T
 	server  *mcpserver.MCPServer
 	saved   bool
+	ran     int
 	written int
 }
 
-func newKeyFormHarness(t *testing.T, withElicitor bool) *keyFormHarness {
+func newKeyFormServer(t *testing.T) *keyFormServer {
 	t.Helper()
-	h := &keyFormHarness{t: t, server: mcpserver.NewMCPServer("model-manager", "test", mcpserver.WithToolCapabilities(false))}
-	ops := &operations{}
-	if withElicitor {
-		key := make([]byte, 32)
-		rand.Read(key)
-		t.Setenv("OAUTH_ENCRYPTION_KEY", base64.StdEncoding.EncodeToString(key))
-		sealer, err := oauthconfig.NewRequestStateSealerFromEnv()
-		require.NoError(t, err)
-		ops.elicitor, err = urlelicitationmcpgo.New[*providers.UserInfo](sealer)
-		require.NoError(t, err)
-	}
+	key := make([]byte, 32)
+	rand.Read(key)
+	t.Setenv("OAUTH_ENCRYPTION_KEY", base64.StdEncoding.EncodeToString(key))
+	sealer, err := oauthconfig.NewRequestStateSealerFromEnv()
+	require.NoError(t, err)
+	elicitor, err := urlelicitationmcpgo.New[*providers.UserInfo](sealer)
+	require.NoError(t, err)
+	k := &keyFormServer{t: t, server: mcpserver.NewMCPServer("model-manager", "test", mcpserver.WithToolCapabilities(false))}
 	type input struct{}
-	addTool(ops, h.server, mcp.NewTool(ToolCreateModel), func(context.Context, input) (*modelconfig.ModelCreationResult, error) {
-		if !h.saved {
+	addTool(&operations{elicitor: elicitor}, k.server, mcp.NewTool(ToolCreateModel), func(context.Context, input) (*modelconfig.ModelCreationResult, error) {
+		k.ran++
+		if !k.saved {
 			return &modelconfig.ModelCreationResult{KeyInput: &modelconfig.ModelKeyInput{OperationID: "op-1", URL: keyFormURL}}, nil
 		}
-		h.written++
+		k.written++
 		return &modelconfig.ModelCreationResult{Mode: ModeApply}, nil
 	})
-	return h
+	return k
 }
 
 // call sends create_model as alice at protocol version, declaring URL mode
 // elicitation when urlMode, and answers action to the key form under
 // requestState when it is set.
-func (h *keyFormHarness) call(version string, urlMode bool, requestState string, action mcp.ElicitationResponseAction) string {
-	h.t.Helper()
-	capabilities := map[string]any{}
+func (k *keyFormServer) call(version string, urlMode bool, requestState string, action mcp.ElicitationResponseAction) string {
+	k.t.Helper()
+	capabilities := mcp.ClientCapabilities{}
 	if urlMode {
-		capabilities["elicitation"] = map[string]any{"url": map[string]any{}}
+		capabilities.Elicitation = &mcp.ElicitationCapability{URL: &struct{}{}}
 	}
 	params := map[string]any{"name": ToolCreateModel, "arguments": map[string]any{}}
-	ctx := handler.ContextWithUserInfo(h.t.Context(), &providers.UserInfo{ID: "alice", Issuer: "https://dex.example.test", ClientID: "muster"})
+	ctx := handler.ContextWithUserInfo(k.t.Context(), &providers.UserInfo{ID: "alice", Issuer: "https://dex.example.test", ClientID: "muster"})
 	if version == mcp.LATEST_PROTOCOL_VERSION {
 		params["_meta"] = map[string]any{
 			mcp.MetaKeyProtocolVersion:    version,
@@ -69,27 +70,23 @@ func (h *keyFormHarness) call(version string, urlMode bool, requestState string,
 			mcp.MetaKeyClientCapabilities: capabilities,
 		}
 	} else {
-		session := &legacySession{capabilities: mcp.ClientCapabilities{}}
-		if urlMode {
-			session.capabilities.Elicitation = &mcp.ElicitationCapability{URL: &struct{}{}}
-		}
-		ctx = h.server.WithContext(ctx, session)
+		ctx = k.server.WithContext(ctx, &legacySession{capabilities: capabilities})
 	}
 	if requestState != "" {
 		params["requestState"] = requestState
-		params["inputResponses"] = map[string]any{modelKeyInputPrefix + "op-1": map[string]string{"action": string(action)}}
+		params["inputResponses"] = map[string]any{modelKeyInput: map[string]string{"action": string(action)}}
 	}
 	request, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params})
-	require.NoError(h.t, err)
-	response, err := json.Marshal(h.server.HandleMessage(ctx, request))
-	require.NoError(h.t, err)
+	require.NoError(k.t, err)
+	response, err := json.Marshal(k.server.HandleMessage(ctx, request))
+	require.NoError(k.t, err)
 	return string(response)
 }
 
-func TestKeyFormModernCaller(t *testing.T) {
-	h := newKeyFormHarness(t, true)
+func TestKeyFormAsksAModernCallerWithAnInputRequest(t *testing.T) {
+	k := newKeyFormServer(t)
 
-	first := h.call(mcp.LATEST_PROTOCOL_VERSION, true, "", "")
+	first := k.call(mcp.LATEST_PROTOCOL_VERSION, true, "", "")
 	var challenge struct {
 		Result struct {
 			ResultType   string
@@ -99,53 +96,46 @@ func TestKeyFormModernCaller(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(first), &challenge))
 	require.Equal(t, "input_required", challenge.Result.ResultType, first)
 	require.Contains(t, first, keyFormURL)
-	require.NotContains(t, first, `"code":-32603`)
 	state := challenge.Result.RequestState
 	require.NotEmpty(t, state)
 
-	declined := h.call(mcp.LATEST_PROTOCOL_VERSION, true, state, mcp.ElicitationResponseActionDecline)
+	ran := k.ran
+	declined := k.call(mcp.LATEST_PROTOCOL_VERSION, true, state, mcp.ElicitationResponseActionDecline)
 	require.Contains(t, declined, `"isError":true`)
-	require.Contains(t, declined, "declined")
+	require.Equal(t, ran, k.ran, "a declined form runs nothing")
 
-	pending := h.call(mcp.LATEST_PROTOCOL_VERSION, true, state, mcp.ElicitationResponseActionAccept)
+	pending := k.call(mcp.LATEST_PROTOCOL_VERSION, true, state, mcp.ElicitationResponseActionAccept)
 	require.Contains(t, pending, "input_required", "an accepted form whose key is not saved is asked again")
-	require.Zero(t, h.written)
+	require.Zero(t, k.written)
 
-	h.saved = true
-	done := h.call(mcp.LATEST_PROTOCOL_VERSION, true, state, mcp.ElicitationResponseActionAccept)
+	k.saved = true
+	done := k.call(mcp.LATEST_PROTOCOL_VERSION, true, state, mcp.ElicitationResponseActionAccept)
 	require.NotContains(t, done, "input_required")
 	require.NotContains(t, done, `"isError":true`)
-	require.Equal(t, 1, h.written)
+	require.Equal(t, 1, k.written)
 }
 
-func TestKeyFormLegacyCaller(t *testing.T) {
-	h := newKeyFormHarness(t, true)
-
-	answer := h.call("2025-11-25", true, "", "")
+func TestKeyFormAsksALegacyCallerWithURLElicitationRequired(t *testing.T) {
+	answer := newKeyFormServer(t).call("2025-11-25", true, "", "")
 	require.Contains(t, answer, `"code":-32042`)
 	require.Contains(t, answer, keyFormURL)
 }
 
-func TestKeyFormCallerWithoutURLMode(t *testing.T) {
-	h := newKeyFormHarness(t, true)
-
-	answer := h.call(mcp.LATEST_PROTOCOL_VERSION, false, "", "")
-	require.NotContains(t, answer, "input_required")
-	require.Contains(t, answer, `"keyInput"`)
-	require.Contains(t, answer, keyFormURL)
+func TestKeyFormLeavesTheURLOutForACallerWithoutURLMode(t *testing.T) {
+	for _, version := range []string{mcp.LATEST_PROTOCOL_VERSION, "2025-11-25"} {
+		t.Run(version, func(t *testing.T) {
+			answer := newKeyFormServer(t).call(version, false, "", "")
+			require.Contains(t, answer, `"isError":true`)
+			require.NotContains(t, answer, keyFormURL)
+		})
+	}
 }
 
-func TestKeyFormWithoutElicitor(t *testing.T) {
-	h := newKeyFormHarness(t, false)
-
-	modern := h.call(mcp.LATEST_PROTOCOL_VERSION, true, "", "")
-	require.NotContains(t, modern, `"code":-32603`)
-	require.NotContains(t, modern, `"code":-32042`)
-	require.Contains(t, modern, `"keyInput"`)
-
-	legacy := h.call("2025-11-25", true, "", "")
-	require.Contains(t, legacy, `"code":-32042`)
-	require.Contains(t, legacy, keyFormURL)
+func TestOnlyWritesThatCanWaitOnTheKeyFormAskForIt(t *testing.T) {
+	require.True(t, asksForKey[modelconfig.ModelCreationResult]())
+	require.True(t, asksForKey[modelconfig.ModelKeyReplacementResult]())
+	require.False(t, asksForKey[modelconfig.ModelWriteResult]())
+	require.False(t, asksForKey[modelconfig.DefaultModelResult]())
 }
 
 // legacySession is a 2025-11-25 client session that declared capabilities.

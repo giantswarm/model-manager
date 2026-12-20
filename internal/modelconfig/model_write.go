@@ -61,6 +61,9 @@ type ModelCreationResult struct {
 	Commit   *gitops.Result `json:"commit,omitempty"`
 }
 
+// KeyInputPage is the key form the creation waits on, nil when none.
+func (r *ModelCreationResult) KeyInputPage() *ModelKeyInput { return r.KeyInput }
+
 type ModelWriteResult struct {
 	Model  AgentModel     `json:"model"`
 	Mode   string         `json:"mode"`

@@ -2,6 +2,8 @@ package cmd
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/pem"
 	"log/slog"
 	"net/http"
@@ -124,4 +126,27 @@ func TestWarnDeprecatedOAuthOptions(t *testing.T) {
 			assert.Contains(t, output.String(), tc.wantWarn)
 		})
 	}
+}
+
+// The URL elicitor needs OAuth, which names the caller its requestState is
+// sealed for, and the request state key.
+func TestURLElicitor(t *testing.T) {
+	log := slog.New(slog.DiscardHandler)
+	t.Setenv("OAUTH_ENCRYPTION_KEY", "")
+	t.Setenv("OAUTH_ENCRYPTION_KEY_FILE", "")
+
+	elicitor, err := (&serveOptions{oauthEnabled: true}).urlElicitor(log)
+	require.NoError(t, err)
+	require.Nil(t, elicitor, "no request state key")
+
+	key := make([]byte, 32)
+	rand.Read(key)
+	t.Setenv("OAUTH_ENCRYPTION_KEY", base64.StdEncoding.EncodeToString(key))
+	elicitor, err = (&serveOptions{}).urlElicitor(log)
+	require.NoError(t, err)
+	require.Nil(t, elicitor, "no OAuth")
+
+	elicitor, err = (&serveOptions{oauthEnabled: true}).urlElicitor(log)
+	require.NoError(t, err)
+	require.NotNil(t, elicitor)
 }

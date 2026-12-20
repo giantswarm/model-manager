@@ -492,6 +492,8 @@ func runServe(ctx context.Context, o *serveOptions) error {
 	}
 	if elicitor != nil {
 		mcpOpts = append(mcpOpts, api.WithURLElicitor(elicitor))
+	} else if credentialAPI != nil {
+		return errors.New("credential-api requires OAUTH_ENCRYPTION_KEY or OAUTH_ENCRYPTION_KEY_FILE to ask for a model key")
 	}
 	var githubGrants *server.GitHubGrants
 	grantApp := o.githubExchangeAudience
