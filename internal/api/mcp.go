@@ -277,6 +277,9 @@ func addTool[I, O any](o *operations, s *mcpserver.MCPServer, tool mcp.Tool, run
 		if err != nil {
 			return errResult(ctx, err), nil
 		}
+		if refusal, err := o.keyInputRefusal(ctx, request); refusal != nil || err != nil {
+			return refusal, err
+		}
 		out, err := run(ctx, in)
 		if err != nil {
 			return o.toolFailure(ctx, err)
@@ -288,11 +291,8 @@ func addTool[I, O any](o *operations, s *mcpserver.MCPServer, tool mcp.Tool, run
 		case *modelconfig.ModelKeyReplacementResult:
 			inputPage = result.KeyInput
 		}
-		if inputPage != nil && supportsURLInput(ctx) {
-			return nil, mcp.URLElicitationRequiredError{Elicitations: []mcp.ElicitationParams{{
-				Mode: mcp.ElicitationModeURL, ElicitationID: inputPage.OperationID, URL: inputPage.URL,
-				Message: "Enter the model key on credential-api, then repeat the same model request.",
-			}}}
+		if inputPage != nil {
+			return o.askForKey(ctx, request, inputPage, out)
 		}
 		return mcp.NewToolResultStructuredOnly(out), nil
 	}))
@@ -346,15 +346,4 @@ func withStructured(res *mcp.CallToolResult, structured map[string]any) *mcp.Cal
 	}
 	res.StructuredContent = structured
 	return res
-}
-
-func supportsURLInput(ctx context.Context) bool {
-	var capabilities *mcp.ClientCapabilities
-	if info := mcpserver.RequestProtocolInfoFromContext(ctx); info != nil && info.Modern {
-		capabilities = info.ClientCapabilities
-	} else if session, ok := mcpserver.ClientSessionFromContext(ctx).(mcpserver.SessionWithClientInfo); ok {
-		declared := session.GetClientCapabilities()
-		capabilities = &declared
-	}
-	return capabilities != nil && capabilities.Elicitation != nil && capabilities.Elicitation.URL != nil
 }

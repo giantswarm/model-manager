@@ -15,13 +15,14 @@ import (
 
 const githubConnectInput = "github-connect"
 
-// WithGitHubElicitor handles consent for model-manager's GitHub App.
-func WithGitHubElicitor(elicitor *urlelicitationmcpgo.Elicitor[*providers.UserInfo]) Option {
-	return func(o *operations) { o.githubElicitor = elicitor }
+// WithURLElicitor asks the caller to open model-manager's pages: the GitHub
+// App's consent and credential-api's model key form.
+func WithURLElicitor(elicitor *urlelicitationmcpgo.Elicitor[*providers.UserInfo]) Option {
+	return func(o *operations) { o.elicitor = elicitor }
 }
 
 func (o *operations) withGitHubConnect(tool mcpserver.ToolHandlerFunc) mcpserver.ToolHandlerFunc {
-	connect := urlelicitationmcpgo.URLElicitationRequiredMiddleware(o.githubElicitor, githubConnectInput, handler.UserInfoFromContext,
+	connect := urlelicitationmcpgo.URLElicitationRequiredMiddleware(o.elicitor, githubConnectInput, handler.UserInfoFromContext,
 		func(err error) (string, string, bool) {
 			required, ok := errors.AsType[*gitops.ErrGitHubConnectRequired](err)
 			if !ok {
@@ -39,7 +40,7 @@ func (o *operations) withGitHubConnect(tool mcpserver.ToolHandlerFunc) mcpserver
 
 func (o *operations) toolFailure(ctx context.Context, err error) (*mcp.CallToolResult, error) {
 	user, ok := handler.UserInfoFromContext(ctx)
-	if _, required := errors.AsType[*gitops.ErrGitHubConnectRequired](err); required && o.githubElicitor != nil && ok && user != nil {
+	if _, required := errors.AsType[*gitops.ErrGitHubConnectRequired](err); required && o.elicitor != nil && ok && user != nil {
 		return nil, err
 	}
 	return errResult(ctx, err), nil

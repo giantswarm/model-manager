@@ -27,7 +27,7 @@ func TestGitHubConnectProtocol(t *testing.T) {
 	elicitor, err := urlelicitationmcpgo.New[*providers.UserInfo](sealer)
 	require.NoError(t, err)
 	server := mcpserver.NewMCPServer("model-manager", "test", mcpserver.WithToolCapabilities(false))
-	operations := &operations{githubElicitor: elicitor}
+	operations := &operations{elicitor: elicitor}
 	type input struct{}
 	type output struct{ Accepted bool }
 	const connectURL = "https://model-manager.example.test/connect/github?link=sealed"
