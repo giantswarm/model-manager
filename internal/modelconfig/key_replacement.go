@@ -60,7 +60,7 @@ func (s *Service) ReplaceModelKey(ctx context.Context, place *Place, name, reque
 		if s.committer == nil {
 			return nil, fmt.Errorf("%w: GitOps commit mode is not configured", backend.ErrUnsupported)
 		}
-		target, err = s.committer.ModelKeyTarget(ctx, place.Namespace, modelKeyGenerateName+"aaaaa", existing)
+		target, err = s.committer.ModelKeyTarget(ctx, place.Namespace, modelKeyGenerateName+"aaaaa", existing, options.target())
 		if err != nil {
 			return nil, err
 		}
@@ -93,7 +93,7 @@ func (s *Service) ReplaceModelKey(ctx context.Context, place *Place, name, reque
 		if mode == modelModeCommit {
 			commit, err := s.committer.Commit(ctx, gitops.Request{
 				Namespace: place.Namespace, Existing: existing, Write: []*unstructured.Unstructured{desired},
-				Verb: "replace-key", Subject: name, Tool: "replace_model_key", DryRun: dryRun,
+				Target: options.target(), Verb: "replace-key", Subject: name, Tool: "replace_model_key", DryRun: dryRun,
 				Summary:    fmt.Sprintf("Replaces the key for ModelConfig %s/%s", place.Namespace, name),
 				ModelWrite: &gitops.ModelWrite{Transform: change, EncryptedKey: encrypted},
 			})

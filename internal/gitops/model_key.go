@@ -26,8 +26,11 @@ type EncryptedModelKey struct {
 	File   []byte
 }
 
-func (c *Committer) ModelKeyTarget(ctx context.Context, namespace, exampleSecret string, existing *unstructured.Unstructured) (ModelKeyTarget, error) {
-	loc, err := c.locate(ctx, Part{Namespace: namespace, Existing: existing}, Target{})
+// ModelKeyTarget is where a new model key's encrypted Secret goes and whom it
+// is encrypted for: the location of the namespace's objects, or explicit when
+// their Flux provenance gives none.
+func (c *Committer) ModelKeyTarget(ctx context.Context, namespace, exampleSecret string, existing *unstructured.Unstructured, explicit Target) (ModelKeyTarget, error) {
+	loc, err := c.locate(ctx, Part{Namespace: namespace, Existing: existing}, explicit)
 	if err != nil {
 		return ModelKeyTarget{}, err
 	}

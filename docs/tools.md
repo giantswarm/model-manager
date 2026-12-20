@@ -420,6 +420,10 @@ Select an existing credential reference or a ChatGPT subscription. newKeyRequest
 {
   "additionalProperties": false,
   "properties": {
+    "branch": {
+      "description": "mode commit: the base branch of repository",
+      "type": "string"
+    },
     "cacheTTL": {
       "description": "Prompt cache lifetime. Empty removes the override",
       "type": "string"
@@ -487,6 +491,10 @@ Select an existing credential reference or a ChatGPT subscription. newKeyRequest
       "description": "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's",
       "type": "string"
     },
+    "path": {
+      "description": "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under <path>/model-manager/",
+      "type": "string"
+    },
     "projectID": {
       "description": "Google project ID for Vertex AI",
       "type": "string"
@@ -502,6 +510,10 @@ Select an existing credential reference or a ChatGPT subscription. newKeyRequest
     "public": {
       "description": "With organization: its public namespace, the models it shares with every person on the installation",
       "type": "boolean"
+    },
+    "repository": {
+      "description": "mode commit: owner/name where Flux provenance gives none; else it, branch and path must name the target found",
+      "type": "string"
     },
     "subscription": {
       "description": "Use the session owner's ChatGPT subscription with OpenAI",
@@ -1225,6 +1237,10 @@ Enter the new key on credential-api, then repeat the same request. The model use
 {
   "additionalProperties": false,
   "properties": {
+    "branch": {
+      "description": "mode commit: the base branch of repository",
+      "type": "string"
+    },
     "dryRun": {
       "description": "Check the change without writing",
       "type": "boolean"
@@ -1251,9 +1267,17 @@ Enter the new key on credential-api, then repeat the same request. The model use
       "description": "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's",
       "type": "string"
     },
+    "path": {
+      "description": "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under <path>/model-manager/",
+      "type": "string"
+    },
     "public": {
       "description": "With organization: its public namespace, the models it shares with every person on the installation",
       "type": "boolean"
+    },
+    "repository": {
+      "description": "mode commit: owner/name where Flux provenance gives none; else it, branch and path must name the target found",
+      "type": "string"
     }
   },
   "required": [
@@ -1423,6 +1447,10 @@ Selects an existing ModelConfig and clears any other default marks in that names
 {
   "additionalProperties": false,
   "properties": {
+    "branch": {
+      "description": "mode commit: the base branch of repository",
+      "type": "string"
+    },
     "dryRun": {
       "description": "Check the change without writing",
       "type": "boolean"
@@ -1444,9 +1472,17 @@ Selects an existing ModelConfig and clears any other default marks in that names
       "description": "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's",
       "type": "string"
     },
+    "path": {
+      "description": "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under <path>/model-manager/",
+      "type": "string"
+    },
     "public": {
       "description": "With organization: its public namespace, the models it shares with every person on the installation",
       "type": "boolean"
+    },
+    "repository": {
+      "description": "mode commit: owner/name where Flux provenance gives none; else it, branch and path must name the target found",
+      "type": "string"
     }
   },
   "required": [
@@ -1708,6 +1744,10 @@ Omitted properties keep their current values. Commit changes the manifest in Git
 {
   "additionalProperties": false,
   "properties": {
+    "branch": {
+      "description": "mode commit: the base branch of repository",
+      "type": "string"
+    },
     "cacheTTL": {
       "description": "Prompt cache lifetime. Empty removes the override",
       "type": "string"
@@ -1766,6 +1806,10 @@ Omitted properties keep their current values. Commit changes the manifest in Git
       "description": "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's",
       "type": "string"
     },
+    "path": {
+      "description": "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under <path>/model-manager/",
+      "type": "string"
+    },
     "promptCaching": {
       "description": "Enable prompt caching on a provider that supports it",
       "type": "boolean"
@@ -1773,6 +1817,10 @@ Omitted properties keep their current values. Commit changes the manifest in Git
     "public": {
       "description": "With organization: its public namespace, the models it shares with every person on the installation",
       "type": "boolean"
+    },
+    "repository": {
+      "description": "mode commit: owner/name where Flux provenance gives none; else it, branch and path must name the target found",
+      "type": "string"
     }
   },
   "required": [
