@@ -1,7 +1,10 @@
 package cmd
 
 import (
+	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -18,11 +21,14 @@ import (
 
 	"github.com/giantswarm/mcp-oauth/oauthconfig"
 	"github.com/giantswarm/mcp-oauth/providers"
+	oauthstorage "github.com/giantswarm/mcp-oauth/storage"
+	oauthvalkey "github.com/giantswarm/mcp-oauth/storage/valkey"
 	"github.com/giantswarm/mcp-toolkit/telemetry/metrics"
 	"github.com/giantswarm/mcp-toolkit/telemetry/tracing"
 	"github.com/giantswarm/mcp-toolkit/toolpolicy"
 	urlelicitationmcpgo "github.com/giantswarm/mcp-toolkit/urlelicitation/mcpgo"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	valkey "github.com/valkey-io/valkey-go"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
@@ -116,9 +122,9 @@ type serveOptions struct {
 	githubExchangeAudience        string
 	githubExchangeCAFile          string
 
-	jobRetention          time.Duration
-	sharedJobs            bool
-	staticBackendRevision string
+	jobRetention       time.Duration
+	sharedJobs         bool
+	staticBackendScope string
 }
 
 // kserveFlags are the kserve driver's settings. Empty serving-layer values are
@@ -167,6 +173,7 @@ func newServeCmd() *cobra.Command {
 environment variable named next to it; flags win over the environment.`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			o.backendNameSet = cmd.Flags().Changed("backend") || os.Getenv("MODEL_MANAGER_BACKEND") != ""
+			o.staticBackendScope = staticBackendScope(cmd.Flags())
 			return runServe(cmd.Context(), o)
 		},
 	}
@@ -262,8 +269,7 @@ environment variable named next to it; flags win over the environment.`,
 	f.StringVar(&o.githubExchangeAudience, "github-token-exchange-audience", envOr("MODEL_MANAGER_GITHUB_TOKEN_EXCHANGE_AUDIENCE", ""), "RFC 8693 audience: the provider App (muster's aggregator.providerApps name) whose grant the broker releases, named in grant_required answers (MODEL_MANAGER_GITHUB_TOKEN_EXCHANGE_AUDIENCE)")
 	f.StringVar(&o.githubExchangeCAFile, "github-token-exchange-ca-file", envOr("MODEL_MANAGER_GITHUB_TOKEN_EXCHANGE_CA_FILE", ""), "Additional CA bundle for token exchange (MODEL_MANAGER_GITHUB_TOKEN_EXCHANGE_CA_FILE)")
 	f.StringVar(&o.githubAPIURL, "github-api-url", envOr("MODEL_MANAGER_GITHUB_API_URL", server.DefaultGitHubAPIURL), "GitHub REST API base URL for GET /user on the fetched user access token and commit mode's pull request (MODEL_MANAGER_GITHUB_API_URL)")
-	f.BoolVar(&o.sharedJobs, "shared-jobs", envBool("MODEL_MANAGER_SHARED_JOBS", false), "Share job state through the configured OAuth Valkey")
-	f.StringVar(&o.staticBackendRevision, "static-backend-revision", envOr("MODEL_MANAGER_STATIC_BACKEND_REVISION", ""), "Stable revision of the static backends across model-manager replicas")
+	f.BoolVar(&o.sharedJobs, "shared-jobs", envBool("MODEL_MANAGER_SHARED_JOBS", false), "Keep jobs in the Valkey of the OAuth storage, so every replica reads and cancels them (MODEL_MANAGER_SHARED_JOBS)")
 	f.DurationVar(&o.jobRetention, "job-retention", envDuration("MODEL_MANAGER_JOB_RETENTION", 24*time.Hour), "How long finished jobs stay listed (MODEL_MANAGER_JOB_RETENTION)")
 	return cmd
 }
@@ -345,13 +351,8 @@ func runServe(ctx context.Context, o *serveOptions) error {
 	if err != nil {
 		return err
 	}
-	if o.sharedJobs {
-		if oauthSettings.Valkey == nil || oauthSettings.Valkey.Username == "" || oauthSettings.Valkey.KeyPrefix == "" {
-			return errors.New("shared jobs require OAuth Valkey storage with an explicit ACL user and key prefix")
-		}
-		if len(names) != 0 && o.staticBackendRevision == "" {
-			return errors.New("shared jobs with static backends require --static-backend-revision")
-		}
+	if o.sharedJobs && (oauthSettings.Valkey == nil || oauthSettings.Valkey.Username == "" || oauthSettings.Valkey.KeyPrefix == "") {
+		return errors.New("--shared-jobs requires Valkey OAuth storage with its own ACL user and key prefix")
 	}
 	hasKServe := slices.Contains(names, backend.NameKServe)
 	ollamaThink, err := ollama.ParseThink(o.ollamaThink)
@@ -407,9 +408,7 @@ func runServe(ctx context.Context, o *serveOptions) error {
 		}
 	}
 	staticOptions := opts
-	if o.sharedJobs && o.staticBackendRevision != "" {
-		staticOptions.JobScope = "static:" + o.staticBackendRevision
-	}
+	staticOptions.JobScope = o.staticBackendScope
 	backends := make([]backend.Backend, 0, len(names))
 	for _, name := range names {
 		b, err := backend.New(name, staticOptions)
@@ -475,17 +474,12 @@ func runServe(ctx context.Context, o *serveOptions) error {
 
 	jobOptions := []jobs.Option{jobs.WithRetention(o.jobRetention), jobs.WithLifetime(ctx), jobs.WithAnonymousAccess(!o.oauthEnabled)}
 	if o.sharedJobs {
-		valkeyConfig := oauthSettings.Valkey
-		jobClient, err := valkey.NewClient(valkey.ClientOption{
-			InitAddress: []string{valkeyConfig.Address}, Username: valkeyConfig.Username, Password: valkeyConfig.Password,
-			SelectDB: valkeyConfig.DB, TLSConfig: valkeyConfig.TLS, DisableCache: true,
-			Dialer: net.Dialer{Timeout: 2 * time.Second, KeepAlive: valkey.DefaultTCPKeepAlive}, ConnWriteTimeout: 2 * time.Second,
-		})
+		store, closeStore, err := newJobStore(oauthSettings.Valkey)
 		if err != nil {
-			return fmt.Errorf("connecting shared job state: %w", err)
+			return err
 		}
-		defer jobClient.Close()
-		jobOptions = append(jobOptions, jobs.WithValkey(jobs.NewValkeyStore(jobClient, valkeyConfig.KeyPrefix)))
+		defer closeStore()
+		jobOptions = append(jobOptions, jobs.WithValkey(store))
 	}
 	jm := jobs.NewManager(jobOptions...)
 	defer func() {
@@ -870,4 +864,32 @@ func (o *serveOptions) urlElicitor(log *slog.Logger) (*urlelicitationmcpgo.Elici
 		return nil, nil
 	}
 	return urlelicitationmcpgo.New[*providers.UserInfo](sealer, urlelicitationmcpgo.WithLogger(log))
+}
+
+// staticBackendScope identifies the configuration of the backends the flags
+// define: equal on every replica of one configuration, so a job started on one
+// is the same backend instance's job on the others, and changed by any flag
+// change, so a job never outlives the configuration it ran under.
+func staticBackendScope(flags *pflag.FlagSet) string {
+	hash := sha256.New()
+	flags.VisitAll(func(f *pflag.Flag) {
+		_, _ = fmt.Fprintf(hash, "%s=%s\n", f.Name, f.Value.String())
+	})
+	return "static:" + hex.EncodeToString(hash.Sum(nil))
+}
+
+// newJobStore connects to the Valkey of the OAuth storage with the same client
+// settings mcp-oauth's own store uses, and keeps jobs under its key prefix.
+func newJobStore(settings *oauthvalkey.Config) (*jobs.ValkeyStore, func(), error) {
+	timeout := cmp.Or(settings.OperationTimeout, oauthstorage.DefaultOperationTimeout)
+	client, err := valkey.NewClient(valkey.ClientOption{
+		InitAddress: []string{settings.Address}, Username: settings.Username, Password: settings.Password,
+		SelectDB: settings.DB, TLSConfig: settings.TLS, DisableCache: true,
+		Dialer:           net.Dialer{Timeout: timeout, KeepAlive: valkey.DefaultTCPKeepAlive},
+		ConnWriteTimeout: timeout,
+	})
+	if err != nil {
+		return nil, nil, fmt.Errorf("connecting the job store: %w", err)
+	}
+	return jobs.NewValkeyStore(client, settings.KeyPrefix), client.Close, nil
 }

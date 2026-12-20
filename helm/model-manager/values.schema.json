@@ -5788,7 +5788,7 @@
             "properties": {
                 "shared": {
                     "type": "boolean",
-                    "description": "Store job progress and cancellation in the configured OAuth Valkey."
+                    "description": "Keep hosting jobs in the Valkey of `oauth.storage` (type valkey, with its own username and keyPrefix), so every replica reports and cancels them. Off: each replica knows only the jobs it started."
                 }
             }
         },

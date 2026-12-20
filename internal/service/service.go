@@ -1680,7 +1680,7 @@ func thinkString(think *bool) string {
 // about to remove.
 func (s *Service) endLoadJob(ctx context.Context, b backend.Backend, model string) error {
 	scope := b.JobScope(ctx)
-	active, err := s.jobs.CoordinationJobs(ctx)
+	active, err := s.jobs.ListAll(ctx)
 	if err != nil {
 		return err
 	}
@@ -1688,7 +1688,7 @@ func (s *Service) endLoadJob(ctx context.Context, b backend.Backend, model strin
 		if job.Type != jobs.TypeLoad || job.Backend != b.Name() || job.Scope != scope || job.Model != model || job.Done() {
 			continue
 		}
-		if _, err := s.jobs.CancelContext(ctx, job.ID); err != nil {
+		if _, err := s.jobs.Cancel(ctx, job.ID); err != nil {
 			if errors.Is(err, jobs.ErrNotFound) {
 				continue
 			}
@@ -1703,7 +1703,7 @@ func (s *Service) endLoadJob(ctx context.Context, b backend.Backend, model strin
 
 func (s *Service) hasActiveJob(ctx context.Context, t jobs.Type, b backend.Backend, model string) bool {
 	scope := b.JobScope(ctx)
-	active, err := s.jobs.CoordinationJobs(ctx)
+	active, err := s.jobs.ListAll(ctx)
 	if err != nil {
 		s.log.WarnContext(ctx, "cannot check for active serving jobs", "error", err)
 		return true

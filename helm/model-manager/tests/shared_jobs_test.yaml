@@ -13,28 +13,30 @@ set:
         client:
           id: manager
           secretKeyRef: {name: manager-dex, key: secret}
-      storage:
-        type: valkey
-        valkey:
-          address: muster-valkey:6379
-          username: model-manager
-          keyPrefix: "agent-platform:model-manager:"
+    storage:
+      type: valkey
+      valkey:
+        address: valkey.platform.svc:6379
+        username: model-manager
+        keyPrefix: "agent-platform:model-manager:"
 tests:
-  - it: configures shared jobs and the static backend revision
+  - it: keeps jobs in the OAuth storage's Valkey
     asserts:
       - contains:
           path: spec.template.spec.containers[0].args
           content: --shared-jobs
       - contains:
           path: spec.template.spec.containers[0].env
-          content:
-            name: MODEL_MANAGER_STATIC_BACKEND_REVISION
-            valueFrom:
-              fieldRef:
-                fieldPath: metadata.labels['pod-template-hash']
-  - it: requires a dedicated Valkey identity
+          content: {name: OAUTH_VALKEY_USERNAME, value: model-manager}
+  - it: requires a Valkey user of its own
     set:
-      oauth.authorizationServer.storage.valkey.username: ""
+      oauth.storage.valkey.username: ""
     asserts:
       - failedTemplate:
-          errorMessage: jobs.shared requires OAuth Valkey storage with a username and keyPrefix
+          errorMessage: jobs.shared requires oauth.storage of type valkey with its own username and keyPrefix
+  - it: requires Valkey storage
+    set:
+      oauth.storage.type: memory
+    asserts:
+      - failedTemplate:
+          errorMessage: jobs.shared requires oauth.storage of type valkey with its own username and keyPrefix

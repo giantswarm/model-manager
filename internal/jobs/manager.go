@@ -116,7 +116,7 @@ type Manager struct {
 	lifetime        context.Context
 	stopping        bool
 	allowAnonymous  bool
-	shared          *ValkeyStore
+	store           *ValkeyStore
 	sharedAuthorize func(context.Context, Job) error
 }
 
@@ -135,10 +135,13 @@ func WithLifetime(ctx context.Context) Option { return func(m *Manager) { m.life
 // WithAnonymousAccess enables the explicit single-user development mode.
 func WithAnonymousAccess(allowed bool) Option { return func(m *Manager) { m.allowAnonymous = allowed } }
 
-// WithValkey coordinates jobs across replicas through store.
-func WithValkey(store *ValkeyStore) Option { return func(m *Manager) { m.shared = store } }
+// WithValkey keeps jobs in store, so every replica reads and cancels them.
+func WithValkey(store *ValkeyStore) Option { return func(m *Manager) { m.store = store } }
 
-// SetSharedAuthorizer installs the current-backend check before serving requests.
+// SetSharedAuthorizer installs the check a caller passes before reading or
+// cancelling a stored job: its backend instance is still the current one and
+// the caller may access its object. It replaces StartRequest.Authorize, which
+// another replica cannot run. Set it before serving requests.
 func (m *Manager) SetSharedAuthorizer(authorize func(context.Context, Job) error) {
 	m.sharedAuthorize = authorize
 }
@@ -216,22 +219,27 @@ func (m *Manager) Start(req StartRequest, fn RunFunc) (job Job, created bool, er
 			return Job{}, false, err
 		}
 	}
+	if m.store != nil && req.Scope == "" {
+		return Job{}, false, errors.New("shared jobs require a backend instance scope")
+	}
 	m.mu.Lock()
 	if m.stopping || m.lifetime.Err() != nil {
 		m.mu.Unlock()
 		return Job{}, false, ErrShuttingDown
 	}
 	m.pruneLocked()
-	for _, e := range m.jobs {
-		if m.shared == nil && e.key == key && !e.job.Done() {
-			existing, authorize := snapshot(e.job), e.authorize
-			m.mu.Unlock()
-			if authorize != nil {
-				if err := authorize(parent, existing); err != nil {
-					return Job{}, false, err
+	if m.store == nil {
+		for _, e := range m.jobs {
+			if e.key == key && !e.job.Done() {
+				existing, authorize := snapshot(e.job), e.authorize
+				m.mu.Unlock()
+				if authorize != nil {
+					if err := authorize(parent, existing); err != nil {
+						return Job{}, false, err
+					}
 				}
+				return existing, false, nil
 			}
-			return existing, false, nil
 		}
 	}
 	ctx, cancel := context.WithCancel(context.WithoutCancel(parent))
@@ -256,41 +264,42 @@ func (m *Manager) Start(req StartRequest, fn RunFunc) (job Job, created bool, er
 		cancel: cancel,
 		done:   make(chan struct{}),
 	}
-	operation := ""
-	if m.shared != nil {
-		if req.Scope == "" {
-			m.mu.Unlock()
-			stopLifetime()
-			cancel()
-			return Job{}, false, errors.New("shared jobs require a backend revision")
-		}
-		operation = digest(key)
-		storageContext, stopStorage := sharedContext(parent)
-		existing, err := m.shared.start(storageContext, jobRecord{Job: e.job, Scope: e.job.Scope, Owner: digest(owner)}, operation)
-		stopStorage()
-		if err != nil || existing != e.job.ID {
-			m.mu.Unlock()
-			stopLifetime()
-			cancel()
-			if err != nil {
-				return Job{}, false, sharedError(err)
-			}
-			current, err := m.GetFor(parent, existing)
-			return current, false, err
-		}
-	}
+	// The entry is reserved before the store is asked, so Shutdown cancels and
+	// waits for it, and the lock is not held across the store call.
 	m.jobs[e.job.ID] = e
 	createdJob := snapshot(e.job)
 	m.mu.Unlock()
+	operation, storedOwner := digest(key), digest(owner)
+	if m.store != nil {
+		callContext, stopCall := storeContext(parent)
+		running, err := m.store.start(callContext, jobRecord{Job: createdJob, Scope: createdJob.Scope, Owner: storedOwner}, operation)
+		stopCall()
+		if err != nil || running != createdJob.ID {
+			m.mu.Lock()
+			delete(m.jobs, createdJob.ID)
+			m.mu.Unlock()
+			stopLifetime()
+			cancel()
+			close(e.done)
+			if err != nil {
+				return Job{}, false, storeError(err)
+			}
+			if req.ApplicationOwned {
+				return m.lookupStored(parent, running)
+			}
+			current, err := m.GetFor(parent, running)
+			return current, false, err
+		}
+	}
 	go func() {
 		defer close(e.done)
 		defer stopLifetime()
 		defer cancel()
-		if m.shared == nil {
+		if m.store == nil {
 			m.run(ctx, e.job.ID, fn)
 			return
 		}
-		m.runShared(ctx, e.job.ID, digest(owner), operation, cancel, fn)
+		m.runShared(ctx, e.job.ID, storedOwner, operation, cancel, fn)
 	}()
 	return createdJob, true, nil
 }
@@ -399,8 +408,13 @@ func jobBefore(first, second Job) bool {
 	return first.CreatedAt.After(second.CreatedAt)
 }
 
-// Cancel stops a pending/running job. Cancelling a finished job is a no-op.
-func (m *Manager) Cancel(id string) (Job, error) {
+// Cancel stops a pending or running job, on whichever replica runs it,
+// without an ownership check: CancelFor is the caller's. Cancelling a finished
+// job is a no-op.
+func (m *Manager) Cancel(ctx context.Context, id string) (Job, error) {
+	if m.store != nil {
+		return m.cancelShared(ctx, id)
+	}
 	m.mu.Lock()
 	e, ok := m.jobs[id]
 	if !ok {
@@ -418,7 +432,7 @@ func (m *Manager) Cancel(id string) (Job, error) {
 
 // Await blocks until the job reached a terminal phase, or ctx ends.
 func (m *Manager) Await(ctx context.Context, id string) (Job, error) {
-	if m.shared != nil {
+	if m.store != nil {
 		return m.awaitShared(ctx, id)
 	}
 	m.mu.Lock()

@@ -3,11 +3,9 @@ package api
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -16,11 +14,11 @@ import (
 	"github.com/giantswarm/mcp-oauth/providers"
 	mcpserver "github.com/mark3labs/mcp-go/server"
 	"github.com/stretchr/testify/require"
-	valkey "github.com/valkey-io/valkey-go"
 
 	"github.com/giantswarm/model-manager/internal/backend"
 	"github.com/giantswarm/model-manager/internal/buildinfo"
 	"github.com/giantswarm/model-manager/internal/jobs"
+	"github.com/giantswarm/model-manager/internal/jobs/valkeytest"
 	"github.com/giantswarm/model-manager/internal/service"
 )
 
@@ -40,15 +38,9 @@ func (b *sharedTestBackend) CheckJobAccess(context.Context, *backend.JobObject) 
 }
 
 func TestMCPJobsAcrossValkeyReplicas(t *testing.T) {
-	address := os.Getenv("MODEL_MANAGER_TEST_VALKEY")
-	if address == "" {
-		t.Skip("MODEL_MANAGER_TEST_VALKEY is unset")
-	}
-	prefix := "model-manager-test:" + rand.Text() + ":"
+	prefix := valkeytest.Prefix()
 	replica := func(revision string) (*httptest.Server, *sharedTestBackend) {
-		client, err := valkey.NewClient(valkey.ClientOption{InitAddress: []string{address}, DisableCache: true})
-		require.NoError(t, err)
-		t.Cleanup(client.Close)
+		client := valkeytest.Client(t, prefix)
 		manager := jobs.NewManager(jobs.WithValkey(jobs.NewValkeyStore(client, prefix)), jobs.WithRetention(time.Second))
 		t.Cleanup(func() {
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 5*time.Second)

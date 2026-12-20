@@ -252,18 +252,31 @@ entries as before, and no `mm-scan-*` pods appear in the namespace.
 
 ## Shared hosting jobs
 
-Set `jobs.shared: true` to share hosting job records across model-manager
-replicas. Configure `oauth.authorizationServer.storage` for the platform
-Valkey with a dedicated model-manager ACL user and key prefix. The job store
-uses keys in the `jobs:` sub-prefix and needs `EVAL`, `TIME`, `HGET`, `HSET`,
-`HEXISTS`, `GET`, `SET`, `DEL`, `EXISTS`, `PEXPIRE`, `ZADD`, `ZCARD`,
-`ZRANGE` and `ZREMRANGEBYSCORE` in addition to the OAuth storage commands.
+With `jobs.shared: true` model-manager keeps hosting jobs in Valkey, so every
+replica reports a job's progress and cancels it, whichever replica runs it. It
+uses the Valkey of `oauth.storage`, which must be of type `valkey` with a
+username and key prefix of model-manager's own; jobs live under
+`<keyPrefix>jobs:{jobs}:`, in one hash slot.
 
-Any replica can read a job or record a cancellation for its running
-replica. Inactive running records expire after one minute without a
-heartbeat. Finished jobs use the configured job retention. The shared store
-admits at most 1,024 unexpired records per model-manager installation.
+The job store needs only `GET`, `SET`, `DEL`, `EXISTS`, `ZADD`, `ZCARD`,
+`ZRANGE`, `ZREM`, `ZREMRANGEBYSCORE` and `EVAL`, all within the command list
+agent-platform grants each manager's Valkey user.
 
-To exercise cross-replica MCP reads and cancellation locally, set
-`MODEL_MANAGER_TEST_VALKEY` to the address of a disposable Valkey instance and
-run `go test ./internal/api -run TestMCPJobsAcrossValkeyReplicas`.
+The replica that runs a job writes its state on every change and at least
+every 15 seconds. A running job's record expires one minute after its last
+write, and the replica cancels a job it could not write for 30 seconds. A
+cancellation from another replica reaches the running one within a second.
+Finished jobs follow `MODEL_MANAGER_JOB_RETENTION`, and the 200 newest are
+kept, as without the store.
+
+A job belongs to one backend instance: a static backend's is its serve flags,
+a registered backend's its ConfigMap's UID and resourceVersion. A job of
+another instance, such as one started before the flags or the ConfigMap
+changed, is not reported.
+
+To run the cross-replica tests, point `VALKEY_TEST_ADDR` at a disposable
+Valkey whose default user may run `ACL SETUSER`:
+
+```sh
+VALKEY_TEST_ADDR=127.0.0.1:6379 go test ./internal/api ./internal/jobs -run Valkey
+```

@@ -123,12 +123,12 @@ func TestFailureAndCancel(t *testing.T) {
 		return nil, ctx.Err()
 	})
 	<-started
-	j, err := m.Cancel(running.ID)
+	j, err := m.Cancel(t.Context(), running.ID)
 	require.NoError(t, err)
 	j = waitDone(t, m, j.ID)
 	assert.Equal(t, PhaseCancelled, j.Phase)
 
-	_, err = m.Cancel("missing")
+	_, err = m.Cancel(t.Context(), "missing")
 	require.ErrorIs(t, err, ErrNotFound)
 	_, err = m.Get("missing")
 	require.ErrorIs(t, err, ErrNotFound)

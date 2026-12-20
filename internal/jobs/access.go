@@ -116,12 +116,12 @@ func (m *Manager) GetFor(ctx context.Context, id string) (Job, error) {
 	if owner == (taskOwner{}) && !m.allowAnonymous {
 		return Job{}, ErrIdentityRequired
 	}
-	if m.shared != nil {
-		storageContext, stop := sharedContext(ctx)
-		record, err := m.shared.lookup(storageContext, id)
+	if m.store != nil {
+		storageContext, stop := storeContext(ctx)
+		record, err := m.store.lookup(storageContext, id)
 		stop()
 		if err != nil {
-			return Job{}, sharedError(err)
+			return Job{}, storeError(err)
 		}
 		return m.sharedVisible(ctx, record, digest(owner))
 	}
@@ -161,12 +161,12 @@ func (m *Manager) ListFor(ctx context.Context, backendName backend.Name) ([]Job,
 	if owner == (taskOwner{}) && !m.allowAnonymous {
 		return nil, ErrIdentityRequired
 	}
-	if m.shared != nil {
-		storageContext, stop := sharedContext(ctx)
-		records, err := m.shared.list(storageContext)
+	if m.store != nil {
+		storageContext, stop := storeContext(ctx)
+		records, err := m.store.list(storageContext)
 		stop()
 		if err != nil {
-			return nil, sharedError(err)
+			return nil, storeError(err)
 		}
 		sort.Slice(records, func(i, j int) bool { return jobBefore(records[i].Job, records[j].Job) })
 		out := make([]Job, 0)
@@ -217,7 +217,7 @@ func (m *Manager) CancelFor(ctx context.Context, id string) (Job, error) {
 	if _, err := m.GetFor(ctx, id); err != nil {
 		return Job{}, err
 	}
-	return m.CancelContext(ctx, id)
+	return m.Cancel(ctx, id)
 }
 
 func cloneObject(object *backend.JobObject) *backend.JobObject {
