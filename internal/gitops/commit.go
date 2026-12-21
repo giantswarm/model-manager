@@ -104,6 +104,11 @@ type Committer struct {
 	grantApp  string
 	dyn       func(ctx context.Context) (dynamic.Interface, error)
 	discovery func(ctx context.Context) (discovery.DiscoveryInterface, error)
+	// own is model-manager's own client on its cluster, which reads the
+	// Kustomizations of fluxNamespace and their GitRepositories
+	// (WithOrganizationsFluxNamespace); nil, or fluxNamespace empty: none.
+	own           dynamic.Interface
+	fluxNamespace string
 }
 
 // NewCommitter builds a Committer; dyn and disc are the Kubernetes clients of
@@ -121,6 +126,28 @@ func NewCommitter(remote RemoteFor, dyn func(ctx context.Context) (dynamic.Inter
 func (c *Committer) WithGitHubUser(app string, user GitHubUser) *Committer {
 	c.grantApp, c.user = app, user
 	return c
+}
+
+// WithOrganizationsFluxNamespace has commit mode follow a namespace on
+// model-manager's own cluster that carries no Flux labels, such as an
+// organization namespace, to the one Kustomization of namespace whose
+// spec.targetNamespace names it (gitops-commit's
+// flux.WithKustomizationNamespaces). An organization's members may not read
+// those Kustomizations, so own, model-manager's own client, reads them, and
+// reads the Kustomization of namespace that an existing object's labels name
+// where the caller's read is refused; its inventory still has to list the
+// object. Every other read, and the dry run, stays the caller's. An empty
+// namespace changes nothing.
+func (c *Committer) WithOrganizationsFluxNamespace(own dynamic.Interface, namespace string) *Committer {
+	c.own, c.fluxNamespace = own, namespace
+	return c
+}
+
+// organizations reports whether r, a reader of the cluster a part lands on,
+// is one that WithOrganizationsFluxNamespace applies to: model-manager's own
+// cluster, with a Flux namespace and model-manager's own client.
+func (c *Committer) organizations(r reader) bool {
+	return c.own != nil && c.fluxNamespace != "" && r.kubeConfig == nil
 }
 
 // Result is the pull request a commit opened — or, dry run, would open —
@@ -772,7 +799,7 @@ func (c *Committer) find(ctx context.Context, part Part) (location, resolved, er
 	}
 	var existing resolved
 	if part.Existing != nil {
-		if existing, err = resolve(ctx, r, part.Existing); err != nil {
+		if r, existing, err = c.resolveExisting(ctx, r, part.Existing); err != nil {
 			return location{}, resolved{}, err
 		}
 	}
@@ -786,6 +813,26 @@ func (c *Committer) find(ctx context.Context, part Part) (location, resolved, er
 		loc, err = c.namespaceLocation(ctx, r, part)
 	}
 	return loc, existing, err
+}
+
+// resolveExisting is resolve for obj, a part's existing object, with r, and
+// the reader that answered. Where the caller may not read the Kustomization
+// that obj's labels name, or its GitRepository, and that Kustomization is in
+// the organizations' Flux namespace (WithOrganizationsFluxNamespace),
+// model-manager's own client reads them instead.
+func (c *Committer) resolveExisting(ctx context.Context, r reader, obj *unstructured.Unstructured) (reader, resolved, error) {
+	res, err := resolve(ctx, r, obj)
+	refused := errors.Is(err, backend.ErrForbidden) || (err == nil && errors.Is(res.noTarget, backend.ErrForbidden))
+	if !refused || !c.organizations(r) {
+		return r, res, err
+	}
+	labelled := OwnerOf(obj.GetLabels())
+	if labelled == nil || labelled.Kind != KindKustomization || labelled.Namespace != c.fluxNamespace {
+		return r, res, err
+	}
+	own := localReader(c.own)
+	res, err = resolve(ctx, own, obj)
+	return own, res, err
 }
 
 // reader is the Flux provenance reader of the cluster the part lands on
@@ -906,6 +953,8 @@ func targetLocation(t target.Target, part Part) (location, error) {
 func (c *Committer) namespaceLocation(ctx context.Context, r reader, part Part) (location, error) {
 	owner, err := namespaceOwner(ctx, r, part)
 	switch {
+	case errors.As(err, new(unlabelledError)) && c.organizations(r):
+		return c.organizationLocation(ctx, part)
 	case errors.Is(err, backend.ErrInvalid), apierrors.IsForbidden(err), apierrors.IsNotFound(err):
 		return location{}, noTargetError{err}
 	case err != nil:
@@ -972,9 +1021,37 @@ func namespaceOwner(ctx context.Context, r reader, part Part) (*Owner, error) {
 	}
 	owner := OwnerOf(ns.GetLabels())
 	if owner == nil {
-		return nil, fmt.Errorf("%w: namespace %s on %s is not applied by Flux (no %s label): commit mode needs the repository — pass repository, branch and path, or use mode apply", backend.ErrInvalid, part.Namespace, part.on(), LabelKustomizeName)
+		return nil, unlabelledError{fmt.Errorf("%w: namespace %s on %s is not applied by Flux (no %s label): commit mode needs the repository — pass repository, branch and path, or use mode apply", backend.ErrInvalid, part.Namespace, part.on(), LabelKustomizeName)}
 	}
 	return owner, nil
+}
+
+// unlabelledError is namespaceOwner's answer for a namespace that carries
+// no Flux labels.
+type unlabelledError struct{ error }
+
+func (e unlabelledError) Unwrap() error { return e.error }
+
+// organizationLocation is where a new object of the part's namespace, which
+// carries no Flux labels, goes on model-manager's own cluster: the directory
+// of the one Kustomization of the organizations' Flux namespace whose
+// spec.targetNamespace names it (WithOrganizationsFluxNamespace), read with
+// model-manager's own client. None finds no target; several are a conflict,
+// as a second Kustomization never redirects a commit.
+func (c *Committer) organizationLocation(ctx context.Context, part Part) (location, error) {
+	t, err := fluxtarget.NewResolver(c.own, fluxtarget.WithKustomizationNamespaces(c.fluxNamespace)).ForNamespace(ctx, part.Namespace)
+	switch {
+	case err == nil:
+		return targetLocation(t, part)
+	case errors.Is(err, target.ErrNotApplied):
+		return location{}, noTargetError{fmt.Errorf("%w: %v: commit mode needs the repository — pass repository, branch and path, or use mode apply", backend.ErrInvalid, err)}
+	case errors.Is(err, target.ErrAmbiguous):
+		return location{}, fmt.Errorf("%w: %v: commit mode has no single directory for namespace %s — use mode apply", backend.ErrConflict, err, part.Namespace)
+	case sourceError(err):
+		return location{}, noTargetError{fmt.Errorf("%w: namespace %s: no commit target: %v", backend.ErrInvalid, part.Namespace, err)}
+	default:
+		return location{}, fmt.Errorf("find the commit target of namespace %s through the Kustomizations of %s: %w", part.Namespace, c.fluxNamespace, err)
+	}
 }
 
 // releaseLocation is where a new object goes in a namespace on a remote

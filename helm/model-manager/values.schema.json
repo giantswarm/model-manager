@@ -6183,6 +6183,16 @@
                 }
             }
         },
+        "organizations": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "fluxNamespace": {
+                    "type": "string",
+                    "description": "The namespace whose Flux Kustomizations commit mode follows into a namespace without Flux labels, by `spec.targetNamespace`: agent-platform-operator's Kustomizations of the organization namespaces (the agent-platform chart's `agentPlatformOrganizations.fluxNamespace`). A new object there goes to the directory of the one Kustomization here that applies into its namespace. An organization's members may not read those Kustomizations, so the ServiceAccount reads them: the chart grants `get` and `list` on Kustomizations and `get` on GitRepositories in this namespace only. Name one that only the platform writes. Empty: such a namespace has no commit target."
+                }
+            }
+        },
         "provider": {
             "type": "string"
         },
