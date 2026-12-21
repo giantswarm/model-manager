@@ -2,15 +2,19 @@ package cmd
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/pem"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	oauthvalkey "github.com/giantswarm/mcp-oauth/storage/valkey"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -20,6 +24,22 @@ import (
 	"github.com/giantswarm/model-manager/internal/backend"
 	"github.com/giantswarm/model-manager/internal/backend/kserve"
 )
+
+func TestNewJobStoreBoundsStartupRetries(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	address := listener.Addr().String()
+	require.NoError(t, listener.Close())
+
+	store, closeStore, err := newJobStore(t.Context(), &oauthvalkey.Config{
+		Address:          address,
+		OperationTimeout: 25 * time.Millisecond,
+		StartupTimeout:   50 * time.Millisecond,
+	})
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.Nil(t, store)
+	require.Nil(t, closeStore)
+}
 
 // remoteKServeDocument is a kserve document whose target is a workload
 // cluster, with a CA that parses (the apiserver is never dialled here).

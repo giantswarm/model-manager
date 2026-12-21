@@ -18,7 +18,7 @@ type scopedBackend struct {
 }
 
 func (b scopedBackend) Name() backend.Name              { return backend.NameKServe }
-func (b scopedBackend) JobScope(context.Context) string { return b.scope }
+func (b scopedBackend) Instance(context.Context) string { return b.scope }
 
 func TestApplicationCoordinationCannotCancelAnotherBackendInstance(t *testing.T) {
 	manager := jobs.NewManager()
@@ -31,7 +31,7 @@ func TestApplicationCoordinationCannotCancelAnotherBackendInstance(t *testing.T)
 	old, current := scopedBackend{scope: "old-target"}, scopedBackend{scope: "current-target"}
 	start := func(driver scopedBackend) jobs.Job {
 		t.Helper()
-		job, _, err := manager.Start(jobs.StartRequest{Type: jobs.TypeLoad, Backend: driver.Name(), Model: "model", Scope: driver.JobScope(t.Context()), ApplicationOwned: true}, func(ctx context.Context, _ func(backend.Progress)) (any, error) {
+		job, _, err := manager.Start(jobs.StartRequest{Type: jobs.TypeLoad, Backend: driver.Name(), Model: "model", Scope: driver.Instance(t.Context()), ApplicationOwned: true}, func(ctx context.Context, _ func(backend.Progress)) (any, error) {
 			<-ctx.Done()
 			return nil, ctx.Err()
 		})

@@ -14,11 +14,11 @@ import (
 // storeTimeout bounds one call to the shared store.
 const storeTimeout = 2 * time.Second
 
-func storeContext(ctx context.Context) (context.Context, context.CancelFunc) {
+func sharedContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(ctx, storeTimeout)
 }
 
-func storeError(err error) error {
+func sharedError(err error) error {
 	switch {
 	case err == nil, errors.Is(err, ErrNotFound), errors.Is(err, context.Canceled):
 		return err
@@ -52,7 +52,7 @@ func (m *Manager) runShared(ctx context.Context, id, owner, operation string, ca
 				return
 			}
 			current := digest(job)
-			callContext, stopCall := storeContext(watchContext)
+			callContext, stopCall := sharedContext(watchContext)
 			var cancelled bool
 			if current != lastSnapshot || time.Since(lastSaved) >= jobHeartbeat {
 				cancelled, err = m.store.save(callContext, jobRecord{Job: job, Scope: job.Scope, Owner: owner}, operation, m.retention, m.maxJobs)
@@ -98,7 +98,7 @@ func (m *Manager) publish(ctx context.Context, id, owner, operation string) erro
 	if err != nil {
 		return err
 	}
-	ctx, cancel := storeContext(ctx)
+	ctx, cancel := sharedContext(ctx)
 	defer cancel()
 	_, err = m.store.save(ctx, jobRecord{Job: job, Scope: job.Scope, Owner: owner}, operation, m.retention, m.maxJobs)
 	return err
@@ -110,11 +110,11 @@ func (m *Manager) ListAll(ctx context.Context) ([]Job, error) {
 	if m.store == nil {
 		return m.List(), nil
 	}
-	ctx, cancel := storeContext(ctx)
+	ctx, cancel := sharedContext(ctx)
 	defer cancel()
 	records, err := m.store.list(ctx)
 	if err != nil {
-		return nil, storeError(err)
+		return nil, sharedError(err)
 	}
 	result := make([]Job, 0, len(records))
 	for _, record := range records {
@@ -124,31 +124,31 @@ func (m *Manager) ListAll(ctx context.Context) ([]Job, error) {
 	return result, nil
 }
 
-// lookupStored answers the application's own duplicate start, which has no
+// lookupShared answers the application's own duplicate start, which has no
 // caller whose access GetFor could check.
-func (m *Manager) lookupStored(ctx context.Context, id string) (Job, bool, error) {
-	ctx, stop := storeContext(ctx)
+func (m *Manager) lookupShared(ctx context.Context, id string) (Job, bool, error) {
+	ctx, stop := sharedContext(ctx)
 	defer stop()
 	record, err := m.store.lookup(ctx, id)
 	if err != nil {
-		return Job{}, false, storeError(err)
+		return Job{}, false, sharedError(err)
 	}
 	return record.snapshot(), false, nil
 }
 
 func (m *Manager) cancelShared(ctx context.Context, id string) (Job, error) {
-	ctx, stop := storeContext(ctx)
+	ctx, stop := sharedContext(ctx)
 	defer stop()
 	record, err := m.store.lookup(ctx, id)
 	if err != nil {
-		return Job{}, storeError(err)
+		return Job{}, sharedError(err)
 	}
 	job := record.snapshot()
 	if job.Done() {
 		return job, nil
 	}
 	if err := m.store.requestCancellation(ctx, id); err != nil {
-		return Job{}, storeError(err)
+		return Job{}, sharedError(err)
 	}
 	m.mu.Lock()
 	running := m.jobs[id]
@@ -163,11 +163,11 @@ func (m *Manager) awaitShared(ctx context.Context, id string) (Job, error) {
 	ticker := time.NewTicker(jobPollInterval)
 	defer ticker.Stop()
 	for {
-		callContext, stop := storeContext(ctx)
+		callContext, stop := sharedContext(ctx)
 		record, err := m.store.lookup(callContext, id)
 		stop()
 		if err != nil {
-			return Job{}, storeError(err)
+			return Job{}, sharedError(err)
 		}
 		if job := record.snapshot(); job.Done() {
 			return job, nil

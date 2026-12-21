@@ -28,7 +28,7 @@ type sharedTestBackend struct {
 	restricted atomic.Bool
 }
 
-func (b *sharedTestBackend) JobScope(context.Context) string { return b.revision }
+func (b *sharedTestBackend) Instance(context.Context) string { return b.revision }
 
 func (b *sharedTestBackend) CheckJobAccess(context.Context, *backend.JobObject) error {
 	if b.restricted.Load() {
