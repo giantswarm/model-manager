@@ -123,6 +123,10 @@ kagent:
   # the ServiceAccount only reads backend configuration.
   disableWiring: false
 
+jobs:
+  # -- Keep hosting jobs in the Valkey of `oauth.storage` (type valkey, with its own username and keyPrefix), so every replica reports and cancels them. Off: each replica knows only the jobs it started.
+  shared: false
+
 # -- OAuth is off only for local development. With OAuth enabled, Kubernetes
 # requests use the caller's credentials; the ServiceAccount watches backend configuration.
 oauth:  # @schema hidden: true

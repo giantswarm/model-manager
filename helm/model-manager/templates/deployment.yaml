@@ -36,4 +36,11 @@ namespace, and the kserve backend works through the Kubernetes API.
 {{- $token := dict "audience" (required "credentials.audience is required" $.Values.credentials.audience) "path" "token" "expirationSeconds" 3600 }}
 {{- $volumes = append $volumes (dict "name" "credential-api" "projected" (dict "sources" (list (dict "serviceAccountToken" $token)))) }}
 {{- end }}
+{{- if .Values.jobs.shared }}
+{{- $storage := include "helm-mcp-lib.oauth.storage" . | fromJson }}
+{{- if not (and $oauth.enabled (eq $storage.type "valkey") $storage.valkey.username $storage.valkey.keyPrefix) }}
+{{- fail "jobs.shared requires oauth.storage of type valkey with its own username and keyPrefix" }}
+{{- end }}
+{{- $args = append $args "--shared-jobs" }}
+{{- end }}
 {{ include "helm-mcp-lib.deployment" (dict "ctx" . "args" $args "volumeMounts" $volumeMounts "volumes" $volumes) }}

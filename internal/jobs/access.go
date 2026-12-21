@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"sort"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
@@ -16,12 +17,8 @@ import (
 	"github.com/giantswarm/model-manager/internal/idtoken"
 )
 
-// taskOwner is who a task belongs to: the user by issuer and subject (OpenID
-// Connect Core 5.7), the actor of a delegated call (RFC 8693 4.1) and the
-// OAuth client.
-type taskOwner struct{ Issuer, Subject, ActorIssuer, ActorSubject, ClientID string }
 type operationKey struct {
-	Owner                                                           taskOwner
+	Owner                                                           string
 	Type                                                            Type
 	Backend                                                         backend.Name
 	Model, Node, Preset, Resource, Parameters, Authorization, Scope string
@@ -29,23 +26,24 @@ type operationKey struct {
 	Object                                                          backend.JobObject
 }
 
-// ownerFrom is the owner of a task the request starts or reads. mcp-oauth
-// guarantees the issuer and subject of a validated user. A delegated actor
-// has a subject and an optional issuer; a task also needs the client.
-// A request without a user owns nothing, unless it carries an ID token,
-// which only a validated user can.
-func ownerFrom(ctx context.Context) (taskOwner, error) {
+// ownerFrom is the owner of a task the request starts or reads: the
+// validated token's authorization context (handler.AuthorizationContextID),
+// which MCP binds sessions and tasks to. A task also needs the client. A
+// request without a user owns nothing, unless it carries an ID token, which
+// only a validated user can.
+func ownerFrom(ctx context.Context) (string, error) {
 	user, ok := handler.UserInfoFromContext(ctx)
 	if !ok || user == nil {
 		if _, hasToken := idtoken.FromContext(ctx); hasToken {
-			return taskOwner{}, ErrIdentityRequired
+			return "", ErrIdentityRequired
 		}
-		return taskOwner{}, nil
+		return "", nil
 	}
-	if user.ClientID == "" {
-		return taskOwner{}, ErrIdentityRequired
+	id, ok := handler.AuthorizationContextID(ctx)
+	if !ok || user.ClientID == "" {
+		return "", ErrIdentityRequired
 	}
-	return taskOwner{Issuer: user.Issuer, Subject: user.ID, ActorIssuer: user.ActorIssuer, ActorSubject: user.ActorSubject, ClientID: user.ClientID}, nil
+	return id, nil
 }
 
 // authorizationKey digests what the request is authorized with: its scopes
@@ -100,7 +98,7 @@ func (m *Manager) CheckUser(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if owner == (taskOwner{}) && !m.allowAnonymous {
+	if owner == "" && !m.allowAnonymous {
 		return ErrIdentityRequired
 	}
 	return ctx.Err()
@@ -112,8 +110,17 @@ func (m *Manager) GetFor(ctx context.Context, id string) (Job, error) {
 	if err != nil {
 		return Job{}, err
 	}
-	if owner == (taskOwner{}) && !m.allowAnonymous {
+	if owner == "" && !m.allowAnonymous {
 		return Job{}, ErrIdentityRequired
+	}
+	if m.store != nil {
+		storageContext, stop := storeContext(ctx)
+		record, err := m.store.lookup(storageContext, id)
+		stop()
+		if err != nil {
+			return Job{}, storeError(err)
+		}
+		return m.sharedVisible(ctx, record, digest(owner))
 	}
 	m.mu.Lock()
 	entry, ok := m.jobs[id]
@@ -131,14 +138,51 @@ func (m *Manager) GetFor(ctx context.Context, id string) (Job, error) {
 	return job, nil
 }
 
+func (m *Manager) sharedVisible(ctx context.Context, record jobRecord, owner string) (Job, error) {
+	if record.Owner != owner || m.sharedAuthorize == nil {
+		return Job{}, ErrNotFound
+	}
+	job := record.snapshot()
+	if err := m.sharedAuthorize(ctx, job); err != nil {
+		return Job{}, err
+	}
+	return job, nil
+}
+
 // ListFor omits tasks the user does not own or cannot currently access.
 func (m *Manager) ListFor(ctx context.Context, backendName backend.Name) ([]Job, error) {
 	owner, err := ownerFrom(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if owner == (taskOwner{}) && !m.allowAnonymous {
+	if owner == "" && !m.allowAnonymous {
 		return nil, ErrIdentityRequired
+	}
+	if m.store != nil {
+		storageContext, stop := storeContext(ctx)
+		records, err := m.store.list(storageContext)
+		stop()
+		if err != nil {
+			return nil, storeError(err)
+		}
+		sort.Slice(records, func(i, j int) bool { return jobBefore(records[i].Job, records[j].Job) })
+		out := make([]Job, 0)
+		digestOwner := digest(owner)
+		for _, record := range records {
+			if backendName != "" && record.Job.Backend != backendName {
+				continue
+			}
+			visible, err := m.sharedVisible(ctx, record, digestOwner)
+			if err == nil {
+				out = append(out, visible)
+			} else if !hiddenFromList(err) {
+				return nil, err
+			}
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+		}
+		return out, nil
 	}
 	all := m.List()
 	out := make([]Job, 0, len(all))
@@ -170,7 +214,7 @@ func (m *Manager) CancelFor(ctx context.Context, id string) (Job, error) {
 	if _, err := m.GetFor(ctx, id); err != nil {
 		return Job{}, err
 	}
-	return m.Cancel(id)
+	return m.Cancel(ctx, id)
 }
 
 func cloneObject(object *backend.JobObject) *backend.JobObject {

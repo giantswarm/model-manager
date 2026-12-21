@@ -5782,6 +5782,16 @@
             "type": "object",
             "additionalProperties": true
         },
+        "jobs": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "shared": {
+                    "type": "boolean",
+                    "description": "Keep hosting jobs in the Valkey of `oauth.storage` (type valkey, with its own username and keyPrefix), so every replica reports and cancels them. Off: each replica knows only the jobs it started."
+                }
+            }
+        },
         "kagent": {
             "type": "object",
             "additionalProperties": false,

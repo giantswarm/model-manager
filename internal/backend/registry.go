@@ -14,6 +14,11 @@ import (
 
 // Options carries per-driver configuration. Each driver reads its own block.
 type Options struct {
+	// JobScope identifies the backend instance a job runs on, the same on
+	// every replica: the serve flags' configuration for a static backend, the
+	// ConfigMap's UID and resourceVersion for a registered one. Empty: a value
+	// of the driver's own, unique to the process.
+	JobScope string
 	Ollama   OllamaOptions
 	KServe   KServeOptions
 	Lemonade LemonadeOptions

@@ -1,0 +1,42 @@
+suite: Shared model-manager jobs
+templates:
+  - templates/deployment.yaml
+set:
+  jobs.shared: true
+  oauth:
+    enabled: true
+    authorizationServer:
+      issuer: https://manager.example.test
+      openIDProvider:
+        type: dex
+        issuer: https://dex.example.test
+        client:
+          id: manager
+          secretKeyRef: {name: manager-dex, key: secret}
+    storage:
+      type: valkey
+      valkey:
+        address: valkey.platform.svc:6379
+        username: model-manager
+        keyPrefix: "agent-platform:model-manager:"
+tests:
+  - it: keeps jobs in the OAuth storage's Valkey
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --shared-jobs
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: OAUTH_VALKEY_USERNAME, value: model-manager}
+  - it: requires a Valkey user of its own
+    set:
+      oauth.storage.valkey.username: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: jobs.shared requires oauth.storage of type valkey with its own username and keyPrefix
+  - it: requires Valkey storage
+    set:
+      oauth.storage.type: memory
+    asserts:
+      - failedTemplate:
+          errorMessage: jobs.shared requires oauth.storage of type valkey with its own username and keyPrefix
