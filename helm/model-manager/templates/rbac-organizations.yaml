@@ -3,9 +3,10 @@ A call naming an organization is resolved as model-manager: it reads the
 Organization and the namespace it reports, then asks as the caller whether
 the caller is admitted there. A person who uses an organization's public
 namespace holds no right on the cluster-scoped Organization. Reads only;
-every ModelConfig read or write is the caller's own.
+every ModelConfig read or write is the caller's own. The namespace read also
+serves organizations.fluxNamespace below.
 */}}
-{{- if and .Values.rbac.create (not .Values.kagent.disableWiring) }}
+{{- if and .Values.rbac.create (or (not .Values.kagent.disableWiring) (dig "fluxNamespace" "" (.Values.organizations | default dict))) }}
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -34,4 +35,46 @@ subjects:
   - kind: ServiceAccount
     name: {{ include "helm-mcp-lib.serviceAccountName" . }}
     namespace: {{ .Release.Namespace }}
+{{- end }}
+{{- /*
+Commit mode follows a namespace without Flux labels, an organization
+namespace, to the one Kustomization of organizations.fluxNamespace whose
+spec.targetNamespace names it, and reads there the Kustomization an existing
+object's labels name where the caller may not, with its GitRepository. Reads
+only, in that namespace only.
+*/}}
+{{- with dig "fluxNamespace" "" (.Values.organizations | default dict) }}
+{{- if $.Values.rbac.create }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "helm-mcp-lib.fullname" $ }}-organizations-flux
+  namespace: {{ . | quote }}
+  labels:
+    {{- include "helm-mcp-lib.labels" $ | nindent 4 }}
+rules:
+  - apiGroups: ["kustomize.toolkit.fluxcd.io"]
+    resources: ["kustomizations"]
+    verbs: ["get", "list"]
+  - apiGroups: ["source.toolkit.fluxcd.io"]
+    resources: ["gitrepositories"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "helm-mcp-lib.fullname" $ }}-organizations-flux
+  namespace: {{ . | quote }}
+  labels:
+    {{- include "helm-mcp-lib.labels" $ | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "helm-mcp-lib.fullname" $ }}-organizations-flux
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "helm-mcp-lib.serviceAccountName" $ }}
+    namespace: {{ $.Release.Namespace | quote }}
+{{- end }}
 {{- end }}

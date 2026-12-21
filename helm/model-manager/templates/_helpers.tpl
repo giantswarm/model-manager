@@ -228,6 +228,9 @@ driver's flags follow), else the single backend.
 - --modelconfig-prefix={{ $root.Values.kagent.modelConfigPrefix }}
 {{- end }}
 {{- end }}
+{{- with dig "fluxNamespace" "" ($root.Values.organizations | default dict) }}
+- --organizations-flux-namespace={{ . }}
+{{- end }}
 - --mcp-enabled=true
 - --mcp-path={{ .mcp.path }}
 {{- if .oauth.enabled }}

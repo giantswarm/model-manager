@@ -29,3 +29,66 @@ tests:
     asserts:
       - hasDocuments:
           count: 0
+  - it: reads Kustomizations and GitRepositories in organizations.fluxNamespace only
+    set:
+      oauth:
+        enabled: true
+      organizations:
+        fluxNamespace: flux-giantswarm
+    documentSelector:
+      path: kind
+      value: Role
+    asserts:
+      - equal:
+          path: metadata.namespace
+          value: flux-giantswarm
+      - equal:
+          path: rules
+          value:
+            - apiGroups: ["kustomize.toolkit.fluxcd.io"]
+              resources: ["kustomizations"]
+              verbs: ["get", "list"]
+            - apiGroups: ["source.toolkit.fluxcd.io"]
+              resources: ["gitrepositories"]
+              verbs: ["get"]
+  - it: binds the Role to the ServiceAccount in organizations.fluxNamespace
+    release:
+      namespace: agent-platform
+    set:
+      organizations:
+        fluxNamespace: flux-giantswarm
+    documentSelector:
+      path: kind
+      value: RoleBinding
+    asserts:
+      - equal:
+          path: metadata.namespace
+          value: flux-giantswarm
+      - equal:
+          path: subjects[0].namespace
+          value: agent-platform
+  - it: keeps the namespace read for organizations.fluxNamespace without agent wiring
+    set:
+      kagent:
+        disableWiring: true
+      organizations:
+        fluxNamespace: flux-giantswarm
+    asserts:
+      - hasDocuments:
+          count: 4
+      - contains:
+          path: rules
+          content:
+            apiGroups: [""]
+            resources: ["namespaces"]
+            verbs: ["get"]
+        documentIndex: 0
+  - it: renders nothing with rbac.create off
+    set:
+      rbac:
+        create: false
+      organizations:
+        fluxNamespace: flux-giantswarm
+    asserts:
+      - hasDocuments:
+          count: 0

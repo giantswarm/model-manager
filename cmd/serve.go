@@ -114,6 +114,7 @@ type serveOptions struct {
 	credentialAPIURL              string
 	credentialAPITokenFile        string
 	githubAPIURL                  string
+	orgsFluxNamespace             string
 	githubOAuthClientID           string
 	githubOAuthClientIDFile       string
 	githubOAuthClientSecretFile   string
@@ -272,6 +273,7 @@ environment variable named next to it; flags win over the environment.`,
 	f.StringVar(&o.githubExchangeCAFile, "github-token-exchange-ca-file", envOr("MODEL_MANAGER_GITHUB_TOKEN_EXCHANGE_CA_FILE", ""), "Additional CA bundle for token exchange (MODEL_MANAGER_GITHUB_TOKEN_EXCHANGE_CA_FILE)")
 	f.StringVar(&o.githubAPIURL, "github-api-url", envOr("MODEL_MANAGER_GITHUB_API_URL", server.DefaultGitHubAPIURL), "GitHub REST API base URL for GET /user on the fetched user access token and commit mode's pull request (MODEL_MANAGER_GITHUB_API_URL)")
 	f.BoolVar(&o.sharedJobs, "shared-jobs", envBool("MODEL_MANAGER_SHARED_JOBS", false), "Keep jobs in the Valkey of the OAuth storage, so every replica reads and cancels them (MODEL_MANAGER_SHARED_JOBS)")
+	f.StringVar(&o.orgsFluxNamespace, "organizations-flux-namespace", envOr("MODEL_MANAGER_ORGANIZATIONS_FLUX_NAMESPACE", ""), "The namespace whose Flux Kustomizations commit mode follows into a namespace without Flux labels, such as an organization namespace, by spec.targetNamespace: agent-platform-operator's Kustomizations of the organization namespaces. model-manager's ServiceAccount lists them there only, and reads there the Kustomization an existing object's labels name where the caller may not. Empty: such a namespace has no commit target (MODEL_MANAGER_ORGANIZATIONS_FLUX_NAMESPACE)")
 	f.DurationVar(&o.jobRetention, "job-retention", envDuration("MODEL_MANAGER_JOB_RETENTION", 24*time.Hour), "How long finished jobs stay listed (MODEL_MANAGER_JOB_RETENTION)")
 	return cmd
 }
@@ -567,7 +569,7 @@ func runServe(ctx context.Context, o *serveOptions) error {
 				return nil, err
 			}
 			return caller.Discovery, nil
-		}).WithGitHubUser(grantApp, githubUser)
+		}).WithGitHubUser(grantApp, githubUser).WithOrganizationsFluxNamespace(clients.Dynamic, o.orgsFluxNamespace)
 		svc.WithCommitter(committer)
 		if modelConfigs != nil {
 			modelConfigs.WithCommitter(committer)
@@ -611,7 +613,7 @@ func runServe(ctx context.Context, o *serveOptions) error {
 	if err != nil {
 		return err
 	}
-	log.Info("model-manager starting", "version", build.Version, "commit", build.Commit, "listen", o.listen, "rest", api.Prefix, "mcp", o.mcpPath, "mcpEnabled", o.mcpEnabled, "oauth", o.oauthEnabled, "downstreamOAuth", o.downstreamOAuth, "commit", githubUser != nil && clients != nil && wirer != nil)
+	log.Info("model-manager starting", "version", build.Version, "commit", build.Commit, "listen", o.listen, "rest", api.Prefix, "mcp", o.mcpPath, "mcpEnabled", o.mcpEnabled, "oauth", o.oauthEnabled, "downstreamOAuth", o.downstreamOAuth, "commit", githubUser != nil && clients != nil && wirer != nil, "organizationsFluxNamespace", o.orgsFluxNamespace)
 
 	serviceDone := make(chan struct{})
 	backgroundDone := []<-chan struct{}{serviceDone}
