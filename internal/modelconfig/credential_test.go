@@ -3,11 +3,15 @@ package modelconfig
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/giantswarm/credential-api/client"
+	"github.com/giantswarm/gitops-commit/dryrun/dryruntest"
+	"github.com/giantswarm/gitops-commit/forge"
+	"github.com/giantswarm/gitops-commit/forge/forgetest"
 	"github.com/giantswarm/mcp-oauth/handler"
 	"github.com/giantswarm/mcp-oauth/providers"
 	"github.com/golang-jwt/jwt/v5"
@@ -16,10 +20,13 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/dynamic"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	k8stesting "k8s.io/client-go/testing"
 	"k8s.io/utils/ptr"
 
+	"github.com/giantswarm/model-manager/internal/gitops"
+	"github.com/giantswarm/model-manager/internal/gitops/gitopstest"
 	"github.com/giantswarm/model-manager/internal/idtoken"
 )
 
@@ -80,4 +87,49 @@ func TestCreateModelWithNewKeyUsesTheSameCredentialOperation(t *testing.T) {
 	secret, _, err := unstructured.NestedString(model.Object, "spec", "apiKeySecret")
 	require.NoError(t, err)
 	require.Equal(t, "tenant-credential-model-abcde", secret)
+}
+
+func TestCreateModelWithNewKeyPreviewsExplicitCommitTarget(t *testing.T) {
+	const recipient = "age1paesmz4xmxqzl2yjdrvz782r94grfrn56l4pxu9ec4hr9dd0p9fq7ppm2l"
+	const issuer = "https://identity.example"
+	namespace := &unstructured.Unstructured{Object: map[string]any{"kind": "Namespace", "apiVersion": "v1"}}
+	namespace.SetName(installation)
+	s := service(t, everything, namespace)
+	var err error
+	s.cfg.CredentialAPI, err = client.New("https://credentials.example", func(context.Context) (string, error) {
+		t.Fatal("dry run contacted credential-api")
+		return "", nil
+	}, nil)
+	require.NoError(t, err)
+	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"sub": "person", "iss": issuer}).SignedString([]byte("test-signing-key"))
+	require.NoError(t, err)
+	ctx := idtoken.ContextWith(handler.ContextWithUserInfo(t.Context(), &providers.UserInfo{Issuer: issuer, ID: "person", ClientID: "client"}), token)
+	place, err := s.Place(ctx, Owner{})
+	require.NoError(t, err)
+	dyn := place.caller.Dynamic.(*dynamicfake.FakeDynamicClient)
+	dryruntest.Answer(dyn)
+
+	repository := forge.Repository{Owner: "example", Name: "fleet"}
+	remote := forgetest.NewRemote()
+	remote.AddBranch(repository, "test", map[string][]byte{
+		".sops.yaml":                  []byte(fmt.Sprintf("creation_rules:\n- path_regex: platform/model-manager/.*-secret[.]enc[.]yaml$\n  age: %s\n", recipient)),
+		"platform/kustomization.yaml": []byte("resources: []\n"),
+	})
+	s.committer = gitops.NewCommitter(func(string) (gitops.Remote, error) {
+		return remote, nil
+	}, func(context.Context) (dynamic.Interface, error) {
+		return dyn, nil
+	}, gitopstest.DiscoveryFor).WithGitHubUser("github", func(context.Context) (*gitops.GitHubUserAccessToken, error) {
+		return &gitops.GitHubUserAccessToken{Login: "person", Token: "test-user-token"}, nil
+	})
+
+	preview, err := s.CreateModel(ctx, place, CreateModel{
+		Name: "example", Provider: "OpenAI", NewKeyRequestID: "request", ModelChanges: ModelChanges{Model: ptr.To("test-model")},
+	}, ModelWriteOptions{Mode: "commit", DryRun: true, Repository: repository.String(), Branch: "test", Path: "platform"})
+	require.NoError(t, err)
+	require.NotNil(t, preview.Commit)
+	require.Equal(t, repository.String(), preview.Commit.Repository)
+	require.Equal(t, "test", preview.Commit.Base)
+	require.Equal(t, "platform/model-manager", preview.Commit.Directory)
+	require.Empty(t, remote.PullRequests())
 }
