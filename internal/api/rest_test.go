@@ -72,7 +72,7 @@ func newFakeBackend() *fakeBackend {
 // the API reports.
 const fakeDriverKeepAlive = "1m"
 
-func (f *fakeBackend) JobScope(context.Context) string { return fmt.Sprintf("%p", f) }
+func (f *fakeBackend) Instance(context.Context) string { return fmt.Sprintf("%p", f) }
 
 func (f *fakeBackend) Name() backend.Name {
 	if f.name != "" {

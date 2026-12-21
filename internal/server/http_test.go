@@ -25,7 +25,7 @@ import (
 // downBackend is a backend whose upstream never answers.
 type downBackend struct{}
 
-func (downBackend) JobScope(context.Context) string { return "unavailable-backend" }
+func (downBackend) Instance(context.Context) string { return "unavailable-backend" }
 
 func (downBackend) Name() backend.Name                 { return backend.NameOllama }
 func (downBackend) Capabilities() backend.Capabilities { return backend.Capabilities{} }

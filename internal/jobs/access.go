@@ -114,11 +114,11 @@ func (m *Manager) GetFor(ctx context.Context, id string) (Job, error) {
 		return Job{}, ErrIdentityRequired
 	}
 	if m.store != nil {
-		storageContext, stop := storeContext(ctx)
+		storageContext, stop := sharedContext(ctx)
 		record, err := m.store.lookup(storageContext, id)
 		stop()
 		if err != nil {
-			return Job{}, storeError(err)
+			return Job{}, sharedError(err)
 		}
 		return m.sharedVisible(ctx, record, digest(owner))
 	}
@@ -159,11 +159,11 @@ func (m *Manager) ListFor(ctx context.Context, backendName backend.Name) ([]Job,
 		return nil, ErrIdentityRequired
 	}
 	if m.store != nil {
-		storageContext, stop := storeContext(ctx)
+		storageContext, stop := sharedContext(ctx)
 		records, err := m.store.list(storageContext)
 		stop()
 		if err != nil {
-			return nil, storeError(err)
+			return nil, sharedError(err)
 		}
 		sort.Slice(records, func(i, j int) bool { return jobBefore(records[i].Job, records[j].Job) })
 		out := make([]Job, 0)

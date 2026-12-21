@@ -14,11 +14,11 @@ import (
 
 // Options carries per-driver configuration. Each driver reads its own block.
 type Options struct {
-	// JobScope identifies the backend instance a job runs on, the same on
+	// Instance identifies the backend instance a job runs on, the same on
 	// every replica: the serve flags' configuration for a static backend, the
 	// ConfigMap's UID and resourceVersion for a registered one. Empty: a value
 	// of the driver's own, unique to the process.
-	JobScope string
+	Instance string
 	Ollama   OllamaOptions
 	KServe   KServeOptions
 	Lemonade LemonadeOptions
@@ -29,6 +29,7 @@ type Options struct {
 // from the platform's discovery ConfigMap" (kind ModelServingConfig) where
 // one exists; explicit values win over discovery.
 type KServeOptions struct {
+	Instance string
 	// Name is the name the backend registers under (default kserve): a
 	// cluster's backend document names it, kserve-<cluster> for a workload
 	// cluster's (DocumentMeta).
@@ -174,6 +175,7 @@ type KServeOptions struct {
 
 // OllamaOptions configures the ollama driver.
 type OllamaOptions struct {
+	Instance string
 	// Endpoint is the Ollama API base URL as reached by model-manager.
 	Endpoint string
 	// AgentHost is the Ollama host written into kagent ModelConfigs (as
@@ -203,6 +205,7 @@ type OllamaOptions struct {
 
 // LemonadeOptions configures the lemonade driver.
 type LemonadeOptions struct {
+	Instance string
 	// Endpoint is the Lemonade Server base URL as reached by model-manager
 	// (its API lives under /api/v1).
 	Endpoint string
@@ -219,6 +222,7 @@ type LemonadeOptions struct {
 
 // LMStudioOptions configures the lmstudio driver.
 type LMStudioOptions struct {
+	Instance string
 	// Endpoint is the LM Studio base URL as reached by model-manager (its
 	// API lives under /api/v1).
 	Endpoint string

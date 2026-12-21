@@ -13,9 +13,9 @@ import (
 
 var downloadJobGVR = schema.GroupVersionResource{Group: "batch", Version: "v1", Resource: "jobs"}
 
-// JobScope separates this backend instance and its selected serving namespace.
-func (b *Backend) JobScope(ctx context.Context) string {
-	return b.jobScope + "/" + b.cfg.settings(ctx).Namespace
+// Instance separates this backend instance and its selected serving namespace.
+func (b *Backend) Instance(ctx context.Context) string {
+	return b.opts.Instance + "/" + b.cfg.settings(ctx).Namespace
 }
 
 // CheckJobAccess reads the original backing object as the current caller.
