@@ -25,21 +25,6 @@ import (
 	"github.com/giantswarm/model-manager/internal/gitops"
 )
 
-// Owner names a place: the installation (no organization), an organization's
-// namespace, or with Public its public namespace.
-type Owner struct {
-	Organization string
-	Public       bool
-}
-
-// Validate refuses public without an organization.
-func (o Owner) Validate() error {
-	if o.Public && o.Organization == "" {
-		return fmt.Errorf("%w: public names an organization's public namespace and needs organization", organization.ErrInvalid)
-	}
-	return nil
-}
-
 // Config is what the Service needs.
 type Config struct {
 	CredentialAPI *client.Client
@@ -97,7 +82,7 @@ func (s *Service) gvr() schema.GroupVersionResource {
 
 // Place is a resolved owner: its namespace and the caller's clients.
 type Place struct {
-	Owner     Owner
+	Owner     organization.Owner
 	Namespace string
 	caller    *toolkitk8s.Clients
 }
@@ -105,7 +90,7 @@ type Place struct {
 var errCallerUnauthorized = errors.New("caller access review unauthorized")
 
 // Place resolves o for the caller of ctx.
-func (s *Service) Place(ctx context.Context, o Owner) (*Place, error) {
+func (s *Service) Place(ctx context.Context, o organization.Owner) (*Place, error) {
 	if err := o.Validate(); err != nil {
 		return nil, kind(err)
 	}
@@ -113,7 +98,7 @@ func (s *Service) Place(ctx context.Context, o Owner) (*Place, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", backend.ErrUnavailable, err)
 	}
-	if o.Organization == "" {
+	if o.IsPlatform() {
 		return &Place{Owner: o, Namespace: s.cfg.InstallationNamespace, caller: caller}, nil
 	}
 	callerAuthorizer := caller.Authorizer()
@@ -124,7 +109,7 @@ func (s *Service) Place(ctx context.Context, o Owner) (*Place, error) {
 		}
 		return decision, reason, err
 	})
-	ns, err := s.resolver().Resolve(ctx, review, o.Organization, o.Public)
+	ns, err := s.resolver().Resolve(ctx, review, o)
 	if err != nil {
 		if errors.Is(err, errCallerUnauthorized) {
 			return nil, err

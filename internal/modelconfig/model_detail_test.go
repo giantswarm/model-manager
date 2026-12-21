@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/giantswarm/mcp-toolkit/k8s/organization"
+
 	"github.com/stretchr/testify/require"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -29,7 +31,7 @@ func TestGetModelSeparatesAcceptanceFromServing(t *testing.T) {
 	}, nil, map[string]any{"type": "Accepted", "status": "True"})
 	m.SetLabels(map[string]string{wiring.BackendLabel: "kserve"})
 	s := service(t, everything, acmeOrganization(), m)
-	place, err := s.Place(t.Context(), Owner{Organization: acme})
+	place, err := s.Place(t.Context(), organization.Owner{Organization: acme})
 	require.NoError(t, err)
 
 	lookup := lookupServingFunc(func(_ context.Context, backendName, name, model, address string) string {
@@ -73,7 +75,7 @@ func TestSubscriptionRequiresItsCredentialShape(t *testing.T) {
 
 func TestGetModelPreservesCallerDenial(t *testing.T) {
 	s := service(t, everything)
-	place, err := s.Place(t.Context(), Owner{})
+	place, err := s.Place(t.Context(), organization.Owner{})
 	require.NoError(t, err)
 	caller := place.caller.Dynamic.(*dynamicfake.FakeDynamicClient)
 	caller.PrependReactor("get", "modelconfigs", func(k8stesting.Action) (bool, runtime.Object, error) {
@@ -97,7 +99,7 @@ func TestAgentModelsReportHelmAndFluxOwnership(t *testing.T) {
 	fluxModel := modelConfig(acmeNS, "flux-model", map[string]any{"provider": "OpenAI", "model": "model-id"}, nil)
 	fluxModel.SetLabels(fluxLabels)
 	s := service(t, everything, acmeOrganization(), model, fluxModel)
-	place, err := s.Place(t.Context(), Owner{Organization: acme})
+	place, err := s.Place(t.Context(), organization.Owner{Organization: acme})
 	require.NoError(t, err)
 
 	list, err := s.ListAgentModels(t.Context(), place)

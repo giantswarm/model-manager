@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/giantswarm/mcp-toolkit/k8s/organization"
+
 	"github.com/giantswarm/mcp-oauth/providers"
 	"github.com/giantswarm/mcp-toolkit/toolpolicy"
 	urlelicitationmcpgo "github.com/giantswarm/mcp-toolkit/urlelicitation/mcpgo"
@@ -157,14 +159,16 @@ type ListDownloadedModelsInput struct {
 	Backend string `json:"backend,omitempty" query:"backend" doc:"Backend to list, as list_serving_backends names it; optional with one backend"`
 }
 
-// Owner names whose ModelConfigs a call acts on.
+// Owner names whose ModelConfigs a call acts on, as mcp-toolkit's
+// organization.Owner with its shared descriptions: the input schema reads
+// these tags, which Go keeps literal.
 type Owner struct {
-	Organization string `json:"organization,omitempty" query:"organization" doc:"Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's"`
-	Public       bool   `json:"public,omitempty" query:"public" doc:"With organization: its public namespace, the models it shares with every person on the installation"`
+	Organization string `json:"organization,omitempty" query:"organization" doc:"The organization's name (its Organization). Omit for the platform. Its ModelConfigs; without it, the platform's."`
+	Public       bool   `json:"public,omitempty" query:"public" doc:"With organization: its public namespace, shared with every person on the installation, in place of its own (default false)."`
 }
 
-func (w Owner) owner() modelconfig.Owner {
-	return modelconfig.Owner{Organization: w.Organization, Public: w.Public}
+func (w Owner) owner() organization.Owner {
+	return organization.Owner{Organization: w.Organization, Public: w.Public}
 }
 
 type ListDownloadedModelsOutput struct {

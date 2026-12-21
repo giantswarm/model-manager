@@ -488,7 +488,7 @@ Select an existing credential reference or a ChatGPT subscription. newKeyRequest
       "type": "string"
     },
     "organization": {
-      "description": "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's",
+      "description": "The organization's name (its Organization). Omit for the platform. Its ModelConfigs; without it, the platform's.",
       "type": "string"
     },
     "path": {
@@ -508,7 +508,7 @@ Select an existing credential reference or a ChatGPT subscription. newKeyRequest
       "type": "string"
     },
     "public": {
-      "description": "With organization: its public namespace, the models it shares with every person on the installation",
+      "description": "With organization: its public namespace, shared with every person on the installation, in place of its own (default false).",
       "type": "boolean"
     },
     "repository": {
@@ -603,11 +603,11 @@ Apply deletes a model as the caller. Commit proposes the removal in the owning G
       "type": "string"
     },
     "organization": {
-      "description": "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's",
+      "description": "The organization's name (its Organization). Omit for the platform. Its ModelConfigs; without it, the platform's.",
       "type": "string"
     },
     "public": {
-      "description": "With organization: its public namespace, the models it shares with every person on the installation",
+      "description": "With organization: its public namespace, shared with every person on the installation, in place of its own (default false).",
       "type": "boolean"
     }
   },
@@ -771,11 +771,11 @@ Configuration acceptance is independent of the serving workload. Serving status 
       "type": "string"
     },
     "organization": {
-      "description": "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's",
+      "description": "The organization's name (its Organization). Omit for the platform. Its ModelConfigs; without it, the platform's.",
       "type": "string"
     },
     "public": {
-      "description": "With organization: its public namespace, the models it shares with every person on the installation",
+      "description": "With organization: its public namespace, shared with every person on the installation, in place of its own (default false).",
       "type": "boolean"
     }
   },
@@ -894,11 +894,11 @@ Set public to list the organization's public models. The caller's Kubernetes per
   "additionalProperties": false,
   "properties": {
     "organization": {
-      "description": "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's",
+      "description": "The organization's name (its Organization). Omit for the platform. Its ModelConfigs; without it, the platform's.",
       "type": "string"
     },
     "public": {
-      "description": "With organization: its public namespace, the models it shares with every person on the installation",
+      "description": "With organization: its public namespace, shared with every person on the installation, in place of its own (default false).",
       "type": "boolean"
     }
   },
@@ -1268,7 +1268,7 @@ Enter the new key on credential-api, then repeat the same request. The model use
       "type": "string"
     },
     "organization": {
-      "description": "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's",
+      "description": "The organization's name (its Organization). Omit for the platform. Its ModelConfigs; without it, the platform's.",
       "type": "string"
     },
     "path": {
@@ -1276,7 +1276,7 @@ Enter the new key on credential-api, then repeat the same request. The model use
       "type": "string"
     },
     "public": {
-      "description": "With organization: its public namespace, the models it shares with every person on the installation",
+      "description": "With organization: its public namespace, shared with every person on the installation, in place of its own (default false).",
       "type": "boolean"
     },
     "repository": {
@@ -1477,7 +1477,7 @@ Selects an existing ModelConfig and clears any other default marks in that names
       "type": "string"
     },
     "organization": {
-      "description": "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's",
+      "description": "The organization's name (its Organization). Omit for the platform. Its ModelConfigs; without it, the platform's.",
       "type": "string"
     },
     "path": {
@@ -1485,7 +1485,7 @@ Selects an existing ModelConfig and clears any other default marks in that names
       "type": "string"
     },
     "public": {
-      "description": "With organization: its public namespace, the models it shares with every person on the installation",
+      "description": "With organization: its public namespace, shared with every person on the installation, in place of its own (default false).",
       "type": "boolean"
     },
     "repository": {
@@ -1815,7 +1815,7 @@ Omitted properties keep their current values. Commit changes the manifest in Git
       "type": "string"
     },
     "organization": {
-      "description": "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's",
+      "description": "The organization's name (its Organization). Omit for the platform. Its ModelConfigs; without it, the platform's.",
       "type": "string"
     },
     "path": {
@@ -1827,7 +1827,7 @@ Omitted properties keep their current values. Commit changes the manifest in Git
       "type": "boolean"
     },
     "public": {
-      "description": "With organization: its public namespace, the models it shares with every person on the installation",
+      "description": "With organization: its public namespace, shared with every person on the installation, in place of its own (default false).",
       "type": "boolean"
     },
     "repository": {

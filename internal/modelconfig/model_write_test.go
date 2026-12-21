@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/giantswarm/mcp-toolkit/k8s/organization"
+
 	"github.com/giantswarm/gitops-commit/dryrun/dryruntest"
 	"github.com/stretchr/testify/require"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -19,7 +21,7 @@ import (
 
 func TestCreateAndUpdateModelWithAnExistingCredential(t *testing.T) {
 	s := service(t, everything, acmeOrganization())
-	place, err := s.Place(t.Context(), Owner{Organization: acme})
+	place, err := s.Place(t.Context(), organization.Owner{Organization: acme})
 	require.NoError(t, err)
 	caller := place.caller.Dynamic.(*dynamicfake.FakeDynamicClient)
 	dryruntest.Answer(caller)
@@ -72,7 +74,7 @@ func TestCreateAndUpdateModelWithAnExistingCredential(t *testing.T) {
 
 func TestCreateSubscriptionModelAndRejectAKey(t *testing.T) {
 	s := service(t, everything, acmeOrganization())
-	place, err := s.Place(t.Context(), Owner{Organization: acme})
+	place, err := s.Place(t.Context(), organization.Owner{Organization: acme})
 	require.NoError(t, err)
 	result, err := s.CreateModel(t.Context(), place, CreateModel{
 		Name: "subscription", Provider: "OpenAI", Subscription: true,
@@ -93,7 +95,7 @@ func TestUpdateModelRefusesHelmOwnership(t *testing.T) {
 		"meta.helm.sh/release-name": "platform-models", "meta.helm.sh/release-namespace": "flux-system",
 	})
 	s := service(t, everything, model)
-	place, err := s.Place(t.Context(), Owner{})
+	place, err := s.Place(t.Context(), organization.Owner{})
 	require.NoError(t, err)
 
 	for _, mode := range []string{"apply", "commit"} {
