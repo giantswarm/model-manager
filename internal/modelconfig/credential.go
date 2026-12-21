@@ -82,7 +82,9 @@ func (s *Service) createModelWithNewKey(ctx context.Context, place *Place, reque
 
 	request.NewKeyRequestID = ""
 	request.Credential = &ModelSecretRef{Name: modelKeyGenerateName + "pending", Key: key}
-	preview, err := s.createModel(ctx, place, request, ModelWriteOptions{DryRun: true}, mode, nil)
+	previewOptions := options
+	previewOptions.DryRun = true
+	preview, err := s.createModel(ctx, place, request, previewOptions, mode, nil)
 	if err != nil {
 		return nil, err
 	}
