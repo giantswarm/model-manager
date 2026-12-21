@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/giantswarm/mcp-toolkit/k8s/organization"
+
 	"github.com/giantswarm/credential-api/client"
 	"github.com/giantswarm/mcp-oauth/handler"
 	"github.com/giantswarm/mcp-oauth/providers"
@@ -51,7 +53,7 @@ func TestReplaceModelKeyLeavesOtherConsumersOnTheOriginalSecret(t *testing.T) {
 	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"sub": "person", "iss": issuer}).SignedString([]byte("test-signing-key"))
 	require.NoError(t, err)
 	ctx := idtoken.ContextWith(handler.ContextWithUserInfo(t.Context(), &providers.UserInfo{Issuer: issuer, ID: "person", ClientID: "client"}), token)
-	place, err := s.Place(ctx, Owner{})
+	place, err := s.Place(ctx, organization.Owner{})
 	require.NoError(t, err)
 	caller := place.caller.Dynamic.(*dynamicfake.FakeDynamicClient)
 	caller.PrependReactor("update", "modelconfigs", func(action k8stesting.Action) (bool, runtime.Object, error) {

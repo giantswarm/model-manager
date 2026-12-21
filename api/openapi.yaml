@@ -422,7 +422,7 @@ components:
           maxLength: 128
           type: string
         organization:
-          description: "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's"
+          description: The organization's name (its Organization). Omit for the platform. Its ModelConfigs; without it, the platform's.
           type: string
         path:
           description: "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under <path>/model-manager/"
@@ -437,7 +437,7 @@ components:
           description: Kagent ModelConfig provider, such as Anthropic or OpenAI
           type: string
         public:
-          description: "With organization: its public namespace, the models it shares with every person on the installation"
+          description: "With organization: its public namespace, shared with every person on the installation, in place of its own (default false)."
           type: boolean
         repository:
           description: "mode commit: owner/name where Flux provenance gives none; else it, branch and path must name the target found"
@@ -1999,13 +1999,13 @@ components:
           maxLength: 128
           type: string
         organization:
-          description: "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's"
+          description: The organization's name (its Organization). Omit for the platform. Its ModelConfigs; without it, the platform's.
           type: string
         path:
           description: "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under <path>/model-manager/"
           type: string
         public:
-          description: "With organization: its public namespace, the models it shares with every person on the installation"
+          description: "With organization: its public namespace, shared with every person on the installation, in place of its own (default false)."
           type: boolean
         repository:
           description: "mode commit: owner/name where Flux provenance gives none; else it, branch and path must name the target found"
@@ -2162,13 +2162,13 @@ components:
           description: Name of the existing ModelConfig to select
           type: string
         organization:
-          description: "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's"
+          description: The organization's name (its Organization). Omit for the platform. Its ModelConfigs; without it, the platform's.
           type: string
         path:
           description: "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under <path>/model-manager/"
           type: string
         public:
-          description: "With organization: its public namespace, the models it shares with every person on the installation"
+          description: "With organization: its public namespace, shared with every person on the installation, in place of its own (default false)."
           type: boolean
         repository:
           description: "mode commit: owner/name where Flux provenance gives none; else it, branch and path must name the target found"
@@ -2485,7 +2485,7 @@ components:
           description: Name of the model agents call
           type: string
         organization:
-          description: "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's"
+          description: The organization's name (its Organization). Omit for the platform. Its ModelConfigs; without it, the platform's.
           type: string
         path:
           description: "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under <path>/model-manager/"
@@ -2494,7 +2494,7 @@ components:
           description: Enable prompt caching on a provider that supports it
           type: boolean
         public:
-          description: "With organization: its public namespace, the models it shares with every person on the installation"
+          description: "With organization: its public namespace, shared with every person on the installation, in place of its own (default false)."
           type: boolean
         repository:
           description: "mode commit: owner/name where Flux provenance gives none; else it, branch and path must name the target found"
@@ -2889,19 +2889,19 @@ paths:
       description: Set public to list the organization's public models. The caller's Kubernetes permissions decide access.
       operationId: list_models
       parameters:
-        - description: "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's"
+        - description: The organization's name (its Organization). Omit for the platform. Its ModelConfigs; without it, the platform's.
           explode: false
           in: query
           name: organization
           schema:
-            description: "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's"
+            description: The organization's name (its Organization). Omit for the platform. Its ModelConfigs; without it, the platform's.
             type: string
-        - description: "With organization: its public namespace, the models it shares with every person on the installation"
+        - description: "With organization: its public namespace, shared with every person on the installation, in place of its own (default false)."
           explode: false
           in: query
           name: public
           schema:
-            description: "With organization: its public namespace, the models it shares with every person on the installation"
+            description: "With organization: its public namespace, shared with every person on the installation, in place of its own (default false)."
             type: boolean
       responses:
         "200":
@@ -3002,19 +3002,19 @@ paths:
       description: Apply deletes a model as the caller. Commit proposes the removal in the owning Git repository. This leaves credential Secrets and model weights in place.
       operationId: delete_model
       parameters:
-        - description: "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's"
+        - description: The organization's name (its Organization). Omit for the platform. Its ModelConfigs; without it, the platform's.
           explode: false
           in: query
           name: organization
           schema:
-            description: "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's"
+            description: The organization's name (its Organization). Omit for the platform. Its ModelConfigs; without it, the platform's.
             type: string
-        - description: "With organization: its public namespace, the models it shares with every person on the installation"
+        - description: "With organization: its public namespace, shared with every person on the installation, in place of its own (default false)."
           explode: false
           in: query
           name: public
           schema:
-            description: "With organization: its public namespace, the models it shares with every person on the installation"
+            description: "With organization: its public namespace, shared with every person on the installation, in place of its own (default false)."
             type: boolean
         - description: Name of the model agents call
           in: path
@@ -3056,19 +3056,19 @@ paths:
       description: Configuration acceptance is independent of the serving workload. Serving status is Unknown if the target cannot be identified or read.
       operationId: get_model
       parameters:
-        - description: "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's"
+        - description: The organization's name (its Organization). Omit for the platform. Its ModelConfigs; without it, the platform's.
           explode: false
           in: query
           name: organization
           schema:
-            description: "Name of an organization (its Organization): act on its ModelConfigs. Without it, the installation's"
+            description: The organization's name (its Organization). Omit for the platform. Its ModelConfigs; without it, the platform's.
             type: string
-        - description: "With organization: its public namespace, the models it shares with every person on the installation"
+        - description: "With organization: its public namespace, shared with every person on the installation, in place of its own (default false)."
           explode: false
           in: query
           name: public
           schema:
-            description: "With organization: its public namespace, the models it shares with every person on the installation"
+            description: "With organization: its public namespace, shared with every person on the installation, in place of its own (default false)."
             type: boolean
         - description: Name of the model agents call
           in: path

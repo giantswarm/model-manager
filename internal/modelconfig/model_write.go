@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/giantswarm/mcp-toolkit/k8s/organization"
+
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/util/validation"
@@ -269,7 +271,7 @@ func configureVertex(spec map[string]any, provider, project, location string) er
 	return nil
 }
 
-func applyModelChanges(object *unstructured.Unstructured, owner Owner, changes ModelChanges) error {
+func applyModelChanges(object *unstructured.Unstructured, owner organization.Owner, changes ModelChanges) error {
 	if changes.Model != nil {
 		if strings.TrimSpace(*changes.Model) == "" {
 			return fmt.Errorf("%w: model identifier cannot be empty", backend.ErrInvalid)
@@ -287,7 +289,7 @@ func applyModelChanges(object *unstructured.Unstructured, owner Owner, changes M
 	return writeModelSettings(object, changes)
 }
 
-func setModelSecret(object *unstructured.Unstructured, owner Owner, ref ModelSecretRef) error {
+func setModelSecret(object *unstructured.Unstructured, owner organization.Owner, ref ModelSecretRef) error {
 	if IsSubscription(object) {
 		return fmt.Errorf("%w: a subscription model uses the session owner's ChatGPT connection", backend.ErrInvalid)
 	}

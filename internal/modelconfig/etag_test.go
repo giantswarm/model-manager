@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/giantswarm/mcp-toolkit/k8s/organization"
+
 	"github.com/giantswarm/credential-api/client"
 	"github.com/giantswarm/mcp-oauth/handler"
 	"github.com/giantswarm/mcp-oauth/providers"
@@ -44,7 +46,7 @@ func TestETagChangesWithTheDisplayNameOnly(t *testing.T) {
 func TestUpdateModelChecksTheETag(t *testing.T) {
 	model := modelConfig(installation, "example", map[string]any{"provider": "Anthropic", "model": "first-model"}, map[string]string{toolkitk8s.DisplayNameAnnotation: "Sonnet"})
 	s := service(t, everything, model)
-	place, err := s.Place(t.Context(), Owner{})
+	place, err := s.Place(t.Context(), organization.Owner{})
 	require.NoError(t, err)
 
 	read, err := s.GetModel(t.Context(), place, "example", servingUnknown{})
@@ -75,7 +77,7 @@ func TestUpdateModelChecksTheETag(t *testing.T) {
 func TestUpdateModelTrimsTheDisplayNameAndRemovesABlankOne(t *testing.T) {
 	model := modelConfig(installation, "example", map[string]any{"provider": "Anthropic", "model": "first-model"}, map[string]string{toolkitk8s.DisplayNameAnnotation: "Sonnet"})
 	s := service(t, everything, model)
-	place, err := s.Place(t.Context(), Owner{})
+	place, err := s.Place(t.Context(), organization.Owner{})
 	require.NoError(t, err)
 
 	updated, err := s.UpdateModel(t.Context(), place, "example", ModelChanges{DisplayName: ptr.To("  Opus ")}, "", ModelWriteOptions{})
@@ -90,7 +92,7 @@ func TestUpdateModelTrimsTheDisplayNameAndRemovesABlankOne(t *testing.T) {
 func TestADryRunUpdateAnswersNoETag(t *testing.T) {
 	model := modelConfig(installation, "example", map[string]any{"provider": "Anthropic", "model": "first-model"}, nil)
 	s := service(t, everything, model)
-	place, err := s.Place(t.Context(), Owner{})
+	place, err := s.Place(t.Context(), organization.Owner{})
 	require.NoError(t, err)
 
 	updated, err := s.UpdateModel(t.Context(), place, "example", ModelChanges{DisplayName: ptr.To("Opus")}, "", ModelWriteOptions{DryRun: true})
@@ -120,7 +122,7 @@ func TestSetDefaultModelChecksTheETagAndMovesBothEtags(t *testing.T) {
 		modelConfig(installation, "old", nil, map[string]string{DefaultAnnotation: "true"}),
 		modelConfig(installation, "new", nil, nil),
 	)
-	place, err := s.Place(t.Context(), Owner{})
+	place, err := s.Place(t.Context(), organization.Owner{})
 	require.NoError(t, err)
 	oldRead, err := s.GetModel(t.Context(), place, "old", servingUnknown{})
 	require.NoError(t, err)
@@ -162,7 +164,7 @@ func TestReplaceModelKeyRefusesAStaleETagBeforeAskingForAKey(t *testing.T) {
 	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"sub": "person", "iss": issuer}).SignedString([]byte("test-signing-key"))
 	require.NoError(t, err)
 	ctx := idtoken.ContextWith(handler.ContextWithUserInfo(t.Context(), &providers.UserInfo{Issuer: issuer, ID: "person", ClientID: "client"}), token)
-	place, err := s.Place(ctx, Owner{})
+	place, err := s.Place(ctx, organization.Owner{})
 	require.NoError(t, err)
 	read, err := s.GetModel(ctx, place, "first", servingUnknown{})
 	require.NoError(t, err)

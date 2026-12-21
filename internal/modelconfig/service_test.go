@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/giantswarm/mcp-toolkit/k8s/organization"
+
 	"github.com/stretchr/testify/require"
 	authorizationv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -105,7 +107,7 @@ func TestListInstallation(t *testing.T) {
 		}, nil),
 		modelConfig(acmeNS, "elsewhere", map[string]any{"provider": "OpenAI"}, nil),
 	)
-	place, err := s.Place(t.Context(), Owner{})
+	place, err := s.Place(t.Context(), organization.Owner{})
 	require.NoError(t, err)
 	require.Equal(t, installation, place.Namespace)
 
@@ -143,7 +145,7 @@ func TestListNoDefaultWhenSeveralMarked(t *testing.T) {
 		modelConfig(installation, "a", map[string]any{"provider": "OpenAI"}, marked),
 		modelConfig(installation, "b", map[string]any{"provider": "OpenAI"}, marked),
 	)
-	place, err := s.Place(t.Context(), Owner{})
+	place, err := s.Place(t.Context(), organization.Owner{})
 	require.NoError(t, err)
 	list, err := s.ListModelConfigs(t.Context(), place)
 	require.NoError(t, err)
@@ -158,7 +160,7 @@ func TestListOrganization(t *testing.T) {
 		modelConfig(acmeNS, "gemini", map[string]any{"provider": "Gemini", "model": "gemini-3"}, nil),
 		modelConfig(installation, "sonnet", map[string]any{"provider": "Anthropic"}, nil),
 	)
-	place, err := s.Place(t.Context(), Owner{Organization: acme})
+	place, err := s.Place(t.Context(), organization.Owner{Organization: acme})
 	require.NoError(t, err)
 	require.Equal(t, acmeNS, place.Namespace)
 
@@ -173,7 +175,7 @@ func TestListOrganization(t *testing.T) {
 
 func TestListOrganizationPreservesARefusedCallerToken(t *testing.T) {
 	service := service(t, everything, acmeOrganization())
-	place, err := service.Place(t.Context(), Owner{Organization: acme})
+	place, err := service.Place(t.Context(), organization.Owner{Organization: acme})
 	require.NoError(t, err)
 	caller := place.caller.Dynamic.(*dynamicfake.FakeDynamicClient)
 	caller.PrependReactor("list", "modelconfigs", func(k8stesting.Action) (bool, runtime.Object, error) {
@@ -191,7 +193,7 @@ func TestPlacePreservesOnlyCallerUnauthorizedErrors(t *testing.T) {
 		manager.cfg.Own.Dynamic.(*dynamicfake.FakeDynamicClient).PrependReactor("get", "organizations", func(k8stesting.Action) (bool, runtime.Object, error) {
 			return true, nil, apierrors.NewUnauthorized("service account credential expired")
 		})
-		_, err := manager.Place(t.Context(), Owner{Organization: acme})
+		_, err := manager.Place(t.Context(), organization.Owner{Organization: acme})
 		require.ErrorIs(t, err, backend.ErrUnavailable)
 		require.False(t, apierrors.IsUnauthorized(err), "%v", err)
 	})
@@ -202,7 +204,7 @@ func TestPlacePreservesOnlyCallerUnauthorizedErrors(t *testing.T) {
 		caller.Clientset.(*fake.Clientset).PrependReactor("create", "selfsubjectaccessreviews", func(k8stesting.Action) (bool, runtime.Object, error) {
 			return true, nil, apierrors.NewUnauthorized("caller credential expired")
 		})
-		_, err = manager.Place(t.Context(), Owner{Organization: acme})
+		_, err = manager.Place(t.Context(), organization.Owner{Organization: acme})
 		require.True(t, apierrors.IsUnauthorized(err), "%v", err)
 	})
 }
@@ -210,12 +212,12 @@ func TestPlaceRefusals(t *testing.T) {
 	nobody := func(*authorizationv1.ResourceAttributes) bool { return false }
 	s := service(t, nobody, acmeOrganization())
 
-	_, err := s.Place(t.Context(), Owner{Public: true})
+	_, err := s.Place(t.Context(), organization.Owner{Public: true})
 	require.ErrorIs(t, err, backend.ErrInvalid)
 
-	_, err = s.Place(t.Context(), Owner{Organization: acme})
+	_, err = s.Place(t.Context(), organization.Owner{Organization: acme})
 	require.ErrorIs(t, err, backend.ErrNotFound, "an organization the caller is not admitted to is not found")
 
-	_, err = s.Place(t.Context(), Owner{Organization: "other"})
+	_, err = s.Place(t.Context(), organization.Owner{Organization: "other"})
 	require.ErrorIs(t, err, backend.ErrNotFound)
 }

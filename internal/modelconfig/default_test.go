@@ -3,6 +3,8 @@ package modelconfig
 import (
 	"testing"
 
+	"github.com/giantswarm/mcp-toolkit/k8s/organization"
+
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -19,7 +21,7 @@ func TestSetDefaultModelMovesOnlyTheNamespaceMark(t *testing.T) {
 		modelConfig(installation, "new", nil, nil),
 		modelConfig(acmeNS, "other", nil, marked),
 	)
-	place, err := s.Place(t.Context(), Owner{})
+	place, err := s.Place(t.Context(), organization.Owner{})
 	require.NoError(t, err)
 	caller := place.caller.Dynamic.(*dynamicfake.FakeDynamicClient)
 	caller.PrependReactor("update", "modelconfigs", func(action k8stesting.Action) (bool, runtime.Object, error) {
@@ -52,7 +54,7 @@ func TestSetDefaultModelRefusesToClearHelmDefault(t *testing.T) {
 		}),
 		modelConfig(installation, "new", nil, nil),
 	)
-	place, err := s.Place(t.Context(), Owner{})
+	place, err := s.Place(t.Context(), organization.Owner{})
 	require.NoError(t, err)
 	_, err = s.SetDefaultModel(t.Context(), place, "new", "", ModelWriteOptions{})
 	require.ErrorIs(t, err, backend.ErrGitOpsOwned)

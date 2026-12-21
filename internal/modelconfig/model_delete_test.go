@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/giantswarm/mcp-toolkit/k8s/organization"
+
 	"github.com/giantswarm/gitops-commit/dryrun/dryruntest"
 	"github.com/giantswarm/gitops-commit/forge"
 	"github.com/giantswarm/gitops-commit/forge/forgetest"
@@ -25,7 +27,7 @@ func TestDeleteModelAppliesOnlyInTheResolvedNamespace(t *testing.T) {
 	model.SetUID("model-uid")
 	model.SetResourceVersion("27")
 	s := service(t, everything, acmeOrganization(), model, modelConfig(installation, model.GetName(), nil, nil))
-	place, err := s.Place(t.Context(), Owner{Organization: acme})
+	place, err := s.Place(t.Context(), organization.Owner{Organization: acme})
 	require.NoError(t, err)
 	caller := place.caller.Dynamic.(*dynamicfake.FakeDynamicClient)
 	dryruntest.Answer(caller)
@@ -62,7 +64,7 @@ func TestDeleteModelRefusesHelmOwnershipInBothModes(t *testing.T) {
 		"meta.helm.sh/release-name": "platform-models", "meta.helm.sh/release-namespace": "flux-system",
 	})
 	s := service(t, everything, model)
-	place, err := s.Place(t.Context(), Owner{})
+	place, err := s.Place(t.Context(), organization.Owner{})
 	require.NoError(t, err)
 
 	for _, mode := range []string{"apply", "commit"} {
@@ -87,7 +89,7 @@ func TestDeleteModelProposesFluxRemovalWithoutDeletingLive(t *testing.T) {
 		"spec":     map[string]any{"url": "https://github.com/example/platform", "ref": map[string]any{"branch": "main"}},
 	}}
 	s := service(t, everything, acmeOrganization(), model, kustomization, source)
-	place, err := s.Place(t.Context(), Owner{Organization: acme})
+	place, err := s.Place(t.Context(), organization.Owner{Organization: acme})
 	require.NoError(t, err)
 	caller := place.caller.Dynamic.(*dynamicfake.FakeDynamicClient)
 	dryruntest.Answer(caller)
