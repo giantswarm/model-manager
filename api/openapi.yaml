@@ -121,6 +121,9 @@ components:
           type: boolean
         displayName:
           type: string
+        etag:
+          description: Send it back as the etag of update_model, set_default_model or replace_model_key to refuse the write when the model changed since; left out of a dry run's or a commit's answer
+          type: string
         keyState:
           type: string
         managedBy:
@@ -388,7 +391,7 @@ components:
           $ref: "#/components/schemas/ModelSecretRef"
           description: Existing Secret reference. Omit to keep the current reference on update
         displayName:
-          description: Display name. Empty removes it
+          description: Display name, trimmed. Empty or blank removes it
           type: string
         dryRun:
           description: Check the change without writing
@@ -1372,6 +1375,9 @@ components:
           type: boolean
         displayName:
           type: string
+        etag:
+          description: Send it back as the etag of update_model, set_default_model or replace_model_key to refuse the write when the model changed since; left out of a dry run's or a commit's answer
+          type: string
         keyState:
           type: string
         managedBy:
@@ -1975,6 +1981,9 @@ components:
         dryRun:
           description: Check the change without writing
           type: boolean
+        etag:
+          description: "The etag get_model or list_models answered: refused (conflict) when the model changed since; read it again with get_model"
+          type: string
         mode:
           default: apply
           description: Apply directly or propose the change in Git
@@ -2139,6 +2148,9 @@ components:
         dryRun:
           description: Check the change without writing
           type: boolean
+        etag:
+          description: "The etag get_model or list_models answered: refused (conflict) when the model changed since; read it again with get_model"
+          type: string
         mode:
           default: apply
           description: Apply directly or propose the change in Git
@@ -2446,11 +2458,14 @@ components:
           $ref: "#/components/schemas/ModelSecretRef"
           description: Existing Secret reference. Omit to keep the current reference on update
         displayName:
-          description: Display name. Empty removes it
+          description: Display name, trimmed. Empty or blank removes it
           type: string
         dryRun:
           description: Check the change without writing
           type: boolean
+        etag:
+          description: "The etag get_model or list_models answered: refused (conflict) when the model changed since; read it again with get_model"
+          type: string
         maxTokens:
           description: Maximum output tokens. Zero uses the provider default
           format: int64

@@ -58,7 +58,7 @@ func TestCreateAndUpdateModelWithAnExistingCredential(t *testing.T) {
 
 	updated, err := s.UpdateModel(t.Context(), place, request.Name, ModelChanges{
 		Model: ptr.To("second-model"), DisplayName: ptr.To("New display name"),
-	}, ModelWriteOptions{})
+	}, "", ModelWriteOptions{})
 	require.NoError(t, err)
 	require.Equal(t, "second-model", updated.Model.Model)
 	require.Equal(t, "New display name", updated.Model.DisplayName)
@@ -84,7 +84,7 @@ func TestCreateSubscriptionModelAndRejectAKey(t *testing.T) {
 
 	_, err = s.UpdateModel(t.Context(), place, "subscription", ModelChanges{
 		Credential: &ModelSecretRef{Name: "tenant-credential-model-example", Key: "apiKey"},
-	}, ModelWriteOptions{})
+	}, "", ModelWriteOptions{})
 	require.ErrorIs(t, err, backend.ErrInvalid)
 }
 
@@ -97,7 +97,7 @@ func TestUpdateModelRefusesHelmOwnership(t *testing.T) {
 	require.NoError(t, err)
 
 	for _, mode := range []string{"apply", "commit"} {
-		_, err = s.UpdateModel(t.Context(), place, "example", ModelChanges{Model: ptr.To("other-model")}, ModelWriteOptions{Mode: mode})
+		_, err = s.UpdateModel(t.Context(), place, "example", ModelChanges{Model: ptr.To("other-model")}, "", ModelWriteOptions{Mode: mode})
 		require.ErrorIs(t, err, backend.ErrGitOpsOwned)
 	}
 }

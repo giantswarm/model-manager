@@ -30,7 +30,7 @@ type ModelKeyReplacementResult struct {
 // KeyInputPage is the key form the replacement waits on, nil when none.
 func (r *ModelKeyReplacementResult) KeyInputPage() *ModelKeyInput { return r.KeyInput }
 
-func (s *Service) ReplaceModelKey(ctx context.Context, place *Place, name, requestID string, options ModelWriteOptions) (*ModelKeyReplacementResult, error) {
+func (s *Service) ReplaceModelKey(ctx context.Context, place *Place, name, requestID, etag string, options ModelWriteOptions) (*ModelKeyReplacementResult, error) {
 	mode, err := modelWriteMode(options.Mode)
 	if err != nil {
 		return nil, err
@@ -51,6 +51,9 @@ func (s *Service) ReplaceModelKey(ctx context.Context, place *Place, name, reque
 		return nil, kubeError(err, "get ModelConfig "+place.Namespace+"/"+name)
 	}
 	if err := requireEditableModel(existing); err != nil {
+		return nil, err
+	}
+	if err := s.checkETag(place, existing, etag); err != nil {
 		return nil, err
 	}
 	current := view(existing)
@@ -119,6 +122,9 @@ func (s *Service) ReplaceModelKey(ctx context.Context, place *Place, name, reque
 			desired = admitted
 		}
 		result.Model = ptr.To(agentModel(view(desired)))
+		if dryRun || mode == modelModeCommit {
+			result.Model.ETag = ""
+		}
 		return nil
 	}
 	if err := write(reference, true, nil); err != nil {

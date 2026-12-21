@@ -11,6 +11,8 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/utils/ptr"
 
+	toolkitk8s "github.com/giantswarm/mcp-toolkit/k8s"
+
 	"github.com/giantswarm/model-manager/internal/backend"
 	"github.com/giantswarm/model-manager/internal/gitops"
 	"github.com/giantswarm/model-manager/internal/wiring"
@@ -23,7 +25,7 @@ type ModelSecretRef struct {
 
 type ModelChanges struct {
 	Model         *string         `json:"model,omitempty" doc:"Provider's model identifier"`
-	DisplayName   *string         `json:"displayName,omitempty" doc:"Display name. Empty removes it"`
+	DisplayName   *string         `json:"displayName,omitempty" doc:"Display name, trimmed. Empty or blank removes it"`
 	MaxTokens     *int64          `json:"maxTokens,omitempty" minimum:"0" doc:"Maximum output tokens. Zero uses the provider default"`
 	PromptCaching *bool           `json:"promptCaching,omitempty" doc:"Enable prompt caching on a provider that supports it"`
 	CacheTTL      *string         `json:"cacheTTL,omitempty" doc:"Prompt cache lifetime. Empty removes the override"`
@@ -140,6 +142,9 @@ func (s *Service) createModel(ctx context.Context, place *Place, request CreateM
 		return nil, kubeError(err, "create ModelConfig "+place.Namespace+"/"+request.Name)
 	}
 	result := &ModelCreationResult{Mode: mode, DryRun: options.DryRun, Model: ptr.To(agentModel(view(admitted)))}
+	if create.DryRun != nil {
+		result.Model.ETag = ""
+	}
 	if mode == modelModeCommit {
 		result.Commit, err = s.commitModelWrite(ctx, options, object, nil, nil, encryptedKey)
 		if err != nil {
@@ -149,7 +154,9 @@ func (s *Service) createModel(ctx context.Context, place *Place, request CreateM
 	return result, nil
 }
 
-func (s *Service) UpdateModel(ctx context.Context, place *Place, name string, changes ModelChanges, options ModelWriteOptions) (*ModelWriteResult, error) {
+// UpdateModel changes the fields changes sends. A nonempty etag that is not
+// the stored ModelConfig's (ETag) refuses the update as a conflict.
+func (s *Service) UpdateModel(ctx context.Context, place *Place, name string, changes ModelChanges, etag string, options ModelWriteOptions) (*ModelWriteResult, error) {
 	mode, err := modelWriteMode(options.Mode)
 	if err != nil {
 		return nil, err
@@ -163,6 +170,9 @@ func (s *Service) UpdateModel(ctx context.Context, place *Place, name string, ch
 		return nil, kubeError(err, "get ModelConfig "+place.Namespace+"/"+name)
 	}
 	if err := requireEditableModel(existing); err != nil {
+		return nil, err
+	}
+	if err := s.checkETag(place, existing, etag); err != nil {
 		return nil, err
 	}
 	transform := func(object *unstructured.Unstructured) error {
@@ -184,6 +194,7 @@ func (s *Service) UpdateModel(ctx context.Context, place *Place, name string, ch
 		if err != nil {
 			return nil, err
 		}
+		result.Model.ETag = ""
 		return result, nil
 	}
 
@@ -203,6 +214,9 @@ func (s *Service) UpdateModel(ctx context.Context, place *Place, name string, ch
 		return nil, kubeError(err, "update ModelConfig "+place.Namespace+"/"+name)
 	}
 	result.Model = agentModel(view(admitted))
+	if options.DryRun {
+		result.Model.ETag = ""
+	}
 	return result, nil
 }
 
@@ -264,18 +278,7 @@ func applyModelChanges(object *unstructured.Unstructured, owner Owner, changes M
 			return err
 		}
 	}
-	if changes.DisplayName != nil {
-		annotations := object.GetAnnotations()
-		if annotations == nil {
-			annotations = map[string]string{}
-		}
-		if *changes.DisplayName == "" {
-			delete(annotations, DisplayNameAnnotation)
-		} else {
-			annotations[DisplayNameAnnotation] = *changes.DisplayName
-		}
-		object.SetAnnotations(annotations)
-	}
+	toolkitk8s.SetDisplayName(object, changes.DisplayName)
 	if changes.Credential != nil {
 		if err := setModelSecret(object, owner, *changes.Credential); err != nil {
 			return err

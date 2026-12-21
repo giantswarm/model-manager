@@ -30,6 +30,11 @@ type AgentModel struct {
 	Ready         bool                    `json:"ready"`
 	Message       string                  `json:"message"`
 	Permissions   *ModelConfigPermissions `json:"permissions,omitempty"`
+	// ETag is the stored ModelConfig's etag, for the etag of update_model,
+	// set_default_model and replace_model_key. A
+	// write's answer leaves it out unless the write took place: a dry run's or
+	// a commit's object is not the stored one.
+	ETag string `json:"etag,omitempty" doc:"Send it back as the etag of update_model, set_default_model or replace_model_key to refuse the write when the model changed since; left out of a dry run's or a commit's answer"`
 }
 
 type ModelDetail struct {
@@ -82,7 +87,7 @@ func agentModel(config ModelConfig) AgentModel {
 		Name: config.Name, Namespace: config.Namespace, DisplayName: config.DisplayName,
 		ManagedBy: config.ManagedBy,
 		Provider:  config.Provider, Model: config.Model, Subscription: config.Subscription,
-		Default: config.Default, Accepted: config.Accepted, Permissions: config.Permissions,
+		Default: config.Default, Accepted: config.Accepted, Permissions: config.Permissions, ETag: config.ETag,
 		MaxTokens: config.MaxTokens, PromptCaching: config.PromptCaching, CacheTTL: config.CacheTTL,
 	}
 	switch {

@@ -97,7 +97,7 @@ func TestListInstallation(t *testing.T) {
 		modelConfig(installation, "sonnet", map[string]any{ // #nosec G101 -- Secret and key names, no secret value
 			"provider": "Anthropic", "model": "claude-sonnet", "apiKeySecret": "anthropic-key", "apiKeySecretKey": "API_KEY",
 			"anthropic": map[string]any{"maxTokens": int64(8192), "promptCaching": true, "cacheTTL": "5m"},
-		}, map[string]string{DefaultAnnotation: "true", DisplayNameAnnotation: "Sonnet"},
+		}, map[string]string{DefaultAnnotation: "true", toolkitk8s.DisplayNameAnnotation: "Sonnet"},
 			map[string]any{"type": "Accepted", "status": "True", "message": "ok"},
 			map[string]any{"type": "ResolvedRefs", "status": "False"}),
 		modelConfig(installation, "codex", map[string]any{
