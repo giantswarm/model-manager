@@ -771,7 +771,7 @@ func (s *Service) Pull(ctx context.Context, opts PullOptions) (jobs.Job, bool, e
 }
 
 func (s *Service) startPull(ctx context.Context, b backend.Backend, req backend.PullRequest, doWire, applicationOwned bool) (jobs.Job, bool, error) {
-	return s.jobs.Start(jobs.StartRequest{Type: jobs.TypePull, Backend: b.Name(), Model: req.Ref, Wire: doWire, Node: req.Node, Preset: req.Preset, Context: ctx, Authorize: jobAuthorizer(b), ApplicationOwned: applicationOwned, Scope: b.JobScope(ctx)},
+	return s.jobs.Start(jobs.StartRequest{Type: jobs.TypePull, Backend: b.Name(), Model: req.Ref, Wire: doWire, Node: req.Node, Preset: req.Preset, Context: ctx, Authorize: jobAuthorizer(b), ApplicationOwned: applicationOwned, Scope: b.Instance(ctx)},
 		func(jobCtx context.Context, report func(backend.Progress)) (any, error) {
 			if err := b.Pull(jobCtx, req, report); err != nil {
 				return nil, err
@@ -957,7 +957,7 @@ func (s *Service) loadedView(ctx context.Context, b backend.Backend, m *backend.
 // the wiring resolves the endpoint by (servedRef).
 func (s *Service) startLoadJob(ctx context.Context, b backend.Backend, sl backend.ServeLifecycle, model, ref string, running *backend.LoadedModel, request backend.LoadRequest) error {
 	parameters, _ := json.Marshal(request)
-	start := jobs.StartRequest{Type: jobs.TypeLoad, Backend: b.Name(), Model: model, Wire: true, Context: ctx, Authorize: jobAuthorizer(b), Scope: b.JobScope(ctx), Parameters: string(parameters)}
+	start := jobs.StartRequest{Type: jobs.TypeLoad, Backend: b.Name(), Model: model, Wire: true, Context: ctx, Authorize: jobAuthorizer(b), Scope: b.Instance(ctx), Parameters: string(parameters)}
 	object := model
 	if running != nil {
 		start.Resource, start.Preset = running.Resource, running.Preset
@@ -1679,7 +1679,7 @@ func thinkString(think *bool) string {
 // unload deleted it would otherwise re-wire the ModelConfig the unload is
 // about to remove.
 func (s *Service) endLoadJob(ctx context.Context, b backend.Backend, model string) error {
-	scope := b.JobScope(ctx)
+	scope := b.Instance(ctx)
 	active, err := s.jobs.ListAll(ctx)
 	if err != nil {
 		return err
@@ -1702,7 +1702,7 @@ func (s *Service) endLoadJob(ctx context.Context, b backend.Backend, model strin
 }
 
 func (s *Service) hasActiveJob(ctx context.Context, t jobs.Type, b backend.Backend, model string) bool {
-	scope := b.JobScope(ctx)
+	scope := b.Instance(ctx)
 	active, err := s.jobs.ListAll(ctx)
 	if err != nil {
 		s.log.WarnContext(ctx, "cannot check for active serving jobs", "error", err)

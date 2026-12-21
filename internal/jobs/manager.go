@@ -271,7 +271,7 @@ func (m *Manager) Start(req StartRequest, fn RunFunc) (job Job, created bool, er
 	m.mu.Unlock()
 	operation, storedOwner := digest(key), digest(owner)
 	if m.store != nil {
-		callContext, stopCall := storeContext(parent)
+		callContext, stopCall := sharedContext(parent)
 		running, err := m.store.start(callContext, jobRecord{Job: createdJob, Scope: createdJob.Scope, Owner: storedOwner}, operation)
 		stopCall()
 		if err != nil || running != createdJob.ID {
@@ -282,10 +282,10 @@ func (m *Manager) Start(req StartRequest, fn RunFunc) (job Job, created bool, er
 			cancel()
 			close(e.done)
 			if err != nil {
-				return Job{}, false, storeError(err)
+				return Job{}, false, sharedError(err)
 			}
 			if req.ApplicationOwned {
-				return m.lookupStored(parent, running)
+				return m.lookupShared(parent, running)
 			}
 			current, err := m.GetFor(parent, running)
 			return current, false, err

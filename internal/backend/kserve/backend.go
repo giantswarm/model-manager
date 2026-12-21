@@ -48,14 +48,13 @@ type logReader func(ctx context.Context, namespace, name string, opts corev1.Pod
 
 // Backend is the kserve driver.
 type Backend struct {
-	jobScope string
-	opts     backend.KServeOptions
-	cfg      *config
-	cs       kubernetes.Interface
-	dyn      dynamic.Interface
-	hub      *hubClient
-	inv      *inventory
-	log      *slog.Logger
+	opts backend.KServeOptions
+	cfg  *config
+	cs   kubernetes.Interface
+	dyn  dynamic.Interface
+	hub  *hubClient
+	inv  *inventory
+	log  *slog.Logger
 
 	// callerlessLog: the first detached work skipped for want of a caller
 	// on a remote target is logged (target.go).
@@ -135,15 +134,15 @@ func (b *Backend) dynamic(ctx context.Context) (dynamic.Interface, error) {
 
 // Factory builds the driver from backend.Options.
 func Factory(opts backend.Options) (backend.Backend, error) {
-	driver, err := New(opts.KServe)
-	if err == nil && opts.JobScope != "" {
-		driver.jobScope = opts.JobScope
-	}
-	return driver, err
+	opts.KServe.Instance = opts.Instance
+	return New(opts.KServe)
 }
 
 // New builds the driver.
 func New(opts backend.KServeOptions) (*Backend, error) {
+	if opts.Instance == "" {
+		opts.Instance = rand.Text()
+	}
 	if opts.Clientset == nil || opts.Dynamic == nil {
 		return nil, fmt.Errorf("kserve backend needs Kubernetes access")
 	}
@@ -167,13 +166,12 @@ func New(opts backend.KServeOptions) (*Backend, error) {
 	}
 	log := slog.Default().With("backend", "kserve")
 	b := &Backend{
-		jobScope: rand.Text(),
-		opts:     opts,
-		cfg:      newConfig(opts, log),
-		cs:       opts.Clientset,
-		dyn:      opts.Dynamic,
-		inv:      newInventory(),
-		log:      log,
+		opts: opts,
+		cfg:  newConfig(opts, log),
+		cs:   opts.Clientset,
+		dyn:  opts.Dynamic,
+		inv:  newInventory(),
+		log:  log,
 
 		webhookWait: DefaultWebhookStartWait,
 	}

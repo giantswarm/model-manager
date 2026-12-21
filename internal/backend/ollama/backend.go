@@ -69,10 +69,10 @@ var loading = backend.Loading{
 
 // Backend is the ollama driver.
 type Backend struct {
-	jobScope  string
-	client    *Client
-	endpoint  string
-	agentHost string
+	backendInstance string
+	client          *Client
+	endpoint        string
+	agentHost       string
 	// meminfoPath is the /proc/meminfo the host node's budget is read from.
 	meminfoPath string
 	// memoryBudgetGiB is the operator's budget override for the host node
@@ -88,15 +88,15 @@ type Backend struct {
 
 // Factory builds the driver from backend.Options.
 func Factory(opts backend.Options) (backend.Backend, error) {
-	driver, err := New(opts.Ollama)
-	if err == nil && opts.JobScope != "" {
-		driver.jobScope = opts.JobScope
-	}
-	return driver, err
+	opts.Ollama.Instance = opts.Instance
+	return New(opts.Ollama)
 }
 
 // New builds the driver. AgentHost defaults to Endpoint.
 func New(opts backend.OllamaOptions) (*Backend, error) {
+	if opts.Instance == "" {
+		opts.Instance = rand.Text()
+	}
 	if opts.ContextLength < 0 {
 		return nil, fmt.Errorf("ollama context length %d must not be negative (0 leaves it to the server)", opts.ContextLength)
 	}
@@ -117,7 +117,7 @@ func New(opts backend.OllamaOptions) (*Backend, error) {
 		timeout = 60 * time.Second
 	}
 	hc := &http.Client{Timeout: timeout, Transport: otelhttp.NewTransport(http.DefaultTransport.(*http.Transport).Clone())}
-	return &Backend{jobScope: rand.Text(), client: NewClient(endpoint, hc), endpoint: endpoint, agentHost: agentHost, meminfoPath: procMeminfo, memoryBudgetGiB: opts.MemoryBudgetGiB, contextLength: opts.ContextLength, think: opts.Think}, nil
+	return &Backend{backendInstance: opts.Instance, client: NewClient(endpoint, hc), endpoint: endpoint, agentHost: agentHost, meminfoPath: procMeminfo, memoryBudgetGiB: opts.MemoryBudgetGiB, contextLength: opts.ContextLength, think: opts.Think}, nil
 }
 
 // NewWithClient builds the driver around an existing client (tests).
@@ -125,11 +125,11 @@ func NewWithClient(c *Client, endpoint, agentHost string) *Backend {
 	if agentHost == "" {
 		agentHost = endpoint
 	}
-	return &Backend{jobScope: rand.Text(), client: c, endpoint: endpoint, agentHost: agentHost, meminfoPath: procMeminfo}
+	return &Backend{backendInstance: rand.Text(), client: c, endpoint: endpoint, agentHost: agentHost, meminfoPath: procMeminfo}
 }
 
-// JobScope identifies this configured backend instance.
-func (b *Backend) JobScope(context.Context) string { return b.jobScope }
+// Instance identifies this configured backend instance.
+func (b *Backend) Instance(context.Context) string { return b.backendInstance }
 
 // Name implements backend.Backend.
 func (b *Backend) Name() backend.Name { return backend.NameOllama }

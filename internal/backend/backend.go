@@ -1150,8 +1150,8 @@ func (o WireOptions) Apply(ep AgentEndpoint) AgentEndpoint {
 // Job, Load/Unload create and delete LLMInferenceServices, LoadRequest.Preset
 // selects a serving preset.
 type Backend interface {
-	// JobScope separates configured backend instances for operation deduplication.
-	JobScope(context.Context) string
+	// Instance separates configured backend instances for operation deduplication.
+	Instance(context.Context) string
 	Name() Name
 	Capabilities() Capabilities
 	Info(ctx context.Context) Info

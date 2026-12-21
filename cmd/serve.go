@@ -4,9 +4,11 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"os"
@@ -123,9 +125,9 @@ type serveOptions struct {
 	githubExchangeAudience        string
 	githubExchangeCAFile          string
 
-	jobRetention       time.Duration
-	sharedJobs         bool
-	staticBackendScope string
+	jobRetention          time.Duration
+	sharedJobs            bool
+	staticBackendInstance string
 }
 
 // kserveFlags are the kserve driver's settings. Empty serving-layer values are
@@ -174,7 +176,7 @@ func newServeCmd() *cobra.Command {
 environment variable named next to it; flags win over the environment.`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			o.backendNameSet = cmd.Flags().Changed("backend") || os.Getenv("MODEL_MANAGER_BACKEND") != ""
-			o.staticBackendScope = staticBackendScope(cmd.Flags())
+			o.staticBackendInstance = staticBackendInstance(cmd.Flags())
 			return runServe(cmd.Context(), o)
 		},
 	}
@@ -410,7 +412,7 @@ func runServe(ctx context.Context, o *serveOptions) error {
 		}
 	}
 	staticOptions := opts
-	staticOptions.JobScope = o.staticBackendScope
+	staticOptions.Instance = o.staticBackendInstance
 	backends := make([]backend.Backend, 0, len(names))
 	for _, name := range names {
 		b, err := backend.New(name, staticOptions)
@@ -476,7 +478,7 @@ func runServe(ctx context.Context, o *serveOptions) error {
 
 	jobOptions := []jobs.Option{jobs.WithRetention(o.jobRetention), jobs.WithLifetime(ctx), jobs.WithAnonymousAccess(!o.oauthEnabled)}
 	if o.sharedJobs {
-		store, closeStore, err := newJobStore(oauthSettings.Valkey)
+		store, closeStore, err := newJobStore(ctx, oauthSettings.Valkey)
 		if err != nil {
 			return err
 		}
@@ -803,9 +805,9 @@ func envFloat(key string, def float64) float64 {
 // document's build error: a new document is reported and not loaded, a
 // registered one edited into it is dropped and reported in one step.
 func backendBuilder(base backend.Options, callerOnly bool, log *slog.Logger) registry.Builder {
-	return func(doc *backend.Document, scope string) (backend.Backend, error) {
+	return func(doc *backend.Document, instance string) (backend.Backend, error) {
 		opts := doc.Options(base)
-		opts.JobScope = scope
+		opts.Instance = instance
 		if doc.Spec.Kind == backend.NameKServe {
 			if t := doc.Spec.KServe.Target; !t.Local() {
 				if !callerOnly {
@@ -868,11 +870,11 @@ func (o *serveOptions) urlElicitor(log *slog.Logger) (*urlelicitationmcpgo.Elici
 	return urlelicitationmcpgo.New[*providers.UserInfo](sealer, urlelicitationmcpgo.WithLogger(log))
 }
 
-// staticBackendScope identifies the configuration of the backends the flags
+// staticBackendInstance identifies the configuration of the backends the flags
 // define: equal on every replica of one configuration, so a job started on one
 // is the same backend instance's job on the others, and changed by any flag
 // change, so a job never outlives the configuration it ran under.
-func staticBackendScope(flags *pflag.FlagSet) string {
+func staticBackendInstance(flags *pflag.FlagSet) string {
 	hash := sha256.New()
 	flags.VisitAll(func(f *pflag.Flag) {
 		_, _ = fmt.Fprintf(hash, "%s=%s\n", f.Name, f.Value.String())
@@ -882,16 +884,57 @@ func staticBackendScope(flags *pflag.FlagSet) string {
 
 // newJobStore connects to the Valkey of the OAuth storage with the same client
 // settings mcp-oauth's own store uses, and keeps jobs under its key prefix.
-func newJobStore(settings *oauthvalkey.Config) (*jobs.ValkeyStore, func(), error) {
+func newJobStore(ctx context.Context, settings *oauthvalkey.Config) (*jobs.ValkeyStore, func(), error) {
 	timeout := cmp.Or(settings.OperationTimeout, oauthstorage.DefaultOperationTimeout)
-	client, err := valkey.NewClient(valkey.ClientOption{
+	startupTimeout := cmp.Or(settings.StartupTimeout, oauthvalkey.DefaultStartupTimeout)
+	if startupTimeout < 0 {
+		return nil, nil, fmt.Errorf("job store startup timeout must be non-negative")
+	}
+	startupCtx, cancel := context.WithTimeout(ctx, startupTimeout)
+	defer cancel()
+	options := valkey.ClientOption{
 		InitAddress: []string{settings.Address}, Username: settings.Username, Password: settings.Password,
 		SelectDB: settings.DB, TLSConfig: settings.TLS, DisableCache: true,
 		Dialer:           net.Dialer{Timeout: timeout, KeepAlive: valkey.DefaultTCPKeepAlive},
 		ConnWriteTimeout: timeout,
-	})
-	if err != nil {
-		return nil, nil, fmt.Errorf("connecting the job store: %w", err)
 	}
-	return jobs.NewValkeyStore(client, settings.KeyPrefix), client.Close, nil
+	for backoff := 100 * time.Millisecond; ; backoff = min(backoff*2, 2*time.Second) {
+		if err := startupCtx.Err(); err != nil {
+			return nil, nil, fmt.Errorf("connecting the job store: %w", err)
+		}
+		client, err := valkey.NewClient(options)
+		if err == nil {
+			pingCtx, cancelPing := context.WithTimeout(startupCtx, timeout)
+			err = client.Do(pingCtx, client.B().Ping().Build()).Error()
+			cancelPing()
+			if err == nil {
+				return jobs.NewValkeyStore(client, settings.KeyPrefix), client.Close, nil
+			}
+			client.Close()
+		}
+		if !retryJobStoreStartup(err) {
+			return nil, nil, fmt.Errorf("connecting the job store: %w", err)
+		}
+		timer := time.NewTimer(backoff)
+		select {
+		case <-timer.C:
+		case <-startupCtx.Done():
+			timer.Stop()
+			return nil, nil, fmt.Errorf("connecting the job store: %w", errors.Join(startupCtx.Err(), err))
+		}
+	}
+}
+
+func retryJobStoreStartup(err error) bool {
+	if reply, ok := errors.AsType[*valkey.ValkeyError](err); ok {
+		return reply.IsLoading() || reply.IsTryAgain() || reply.IsClusterDown()
+	}
+	if _, ok := errors.AsType[*net.AddrError](err); ok {
+		return false
+	}
+	if _, ok := errors.AsType[*tls.CertificateVerificationError](err); ok {
+		return false
+	}
+	_, networkError := errors.AsType[net.Error](err)
+	return networkError || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }

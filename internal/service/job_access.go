@@ -17,7 +17,7 @@ func jobAuthorizer(driver backend.Backend) func(context.Context, jobs.Job) error
 
 func (s *Service) authorizeSharedJob(ctx context.Context, job jobs.Job) error {
 	driver, err := s.named(string(job.Backend))
-	if err != nil || driver.JobScope(ctx) != job.Scope {
+	if err != nil || driver.Instance(ctx) != job.Scope {
 		return jobs.ErrNotFound
 	}
 	if authorize := jobAuthorizer(driver); authorize != nil {

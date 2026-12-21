@@ -53,24 +53,24 @@ var loading = backend.Loading{OnDemand: true, IdleEviction: false}
 
 // Backend is the lemonade driver.
 type Backend struct {
-	jobScope  string
-	client    *Client
-	endpoint  string
-	agentHost string
-	now       func() time.Time
+	backendInstance string
+	client          *Client
+	endpoint        string
+	agentHost       string
+	now             func() time.Time
 }
 
 // Factory builds the driver from backend.Options.
 func Factory(opts backend.Options) (backend.Backend, error) {
-	driver, err := New(opts.Lemonade)
-	if err == nil && opts.JobScope != "" {
-		driver.jobScope = opts.JobScope
-	}
-	return driver, err
+	opts.Lemonade.Instance = opts.Instance
+	return New(opts.Lemonade)
 }
 
 // New builds the driver. AgentHost defaults to Endpoint.
 func New(opts backend.LemonadeOptions) (*Backend, error) {
+	if opts.Instance == "" {
+		opts.Instance = rand.Text()
+	}
 	endpoint := strings.TrimRight(strings.TrimSpace(opts.Endpoint), "/")
 	if endpoint == "" {
 		return nil, fmt.Errorf("lemonade endpoint is required")
@@ -88,7 +88,7 @@ func New(opts backend.LemonadeOptions) (*Backend, error) {
 		timeout = 60 * time.Second
 	}
 	hc := &http.Client{Timeout: timeout, Transport: otelhttp.NewTransport(http.DefaultTransport.(*http.Transport).Clone())}
-	return &Backend{jobScope: rand.Text(), client: NewClient(endpoint, hc, opts.LoadTimeout), endpoint: endpoint, agentHost: agentHost, now: time.Now}, nil
+	return &Backend{backendInstance: opts.Instance, client: NewClient(endpoint, hc, opts.LoadTimeout), endpoint: endpoint, agentHost: agentHost, now: time.Now}, nil
 }
 
 // NewWithClient builds the driver around an existing client (tests).
@@ -96,11 +96,11 @@ func NewWithClient(c *Client, endpoint, agentHost string) *Backend {
 	if agentHost == "" {
 		agentHost = endpoint
 	}
-	return &Backend{jobScope: rand.Text(), client: c, endpoint: endpoint, agentHost: agentHost, now: time.Now}
+	return &Backend{backendInstance: rand.Text(), client: c, endpoint: endpoint, agentHost: agentHost, now: time.Now}
 }
 
-// JobScope identifies this configured backend instance.
-func (b *Backend) JobScope(context.Context) string { return b.jobScope }
+// Instance identifies this configured backend instance.
+func (b *Backend) Instance(context.Context) string { return b.backendInstance }
 
 // Name implements backend.Backend.
 func (b *Backend) Name() backend.Name { return backend.NameLemonade }

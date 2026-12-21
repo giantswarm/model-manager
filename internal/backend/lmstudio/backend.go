@@ -65,10 +65,10 @@ var loading = backend.Loading{OnDemand: true, IdleEviction: false}
 
 // Backend is the lmstudio driver.
 type Backend struct {
-	jobScope  string
-	client    *Client
-	endpoint  string
-	agentHost string
+	backendInstance string
+	client          *Client
+	endpoint        string
+	agentHost       string
 	// pollInterval paces the progress reads of a running download; tests
 	// shorten it.
 	pollInterval time.Duration
@@ -76,15 +76,15 @@ type Backend struct {
 
 // Factory builds the driver from backend.Options.
 func Factory(opts backend.Options) (backend.Backend, error) {
-	driver, err := New(opts.LMStudio)
-	if err == nil && opts.JobScope != "" {
-		driver.jobScope = opts.JobScope
-	}
-	return driver, err
+	opts.LMStudio.Instance = opts.Instance
+	return New(opts.LMStudio)
 }
 
 // New builds the driver. AgentHost defaults to Endpoint.
 func New(opts backend.LMStudioOptions) (*Backend, error) {
+	if opts.Instance == "" {
+		opts.Instance = rand.Text()
+	}
 	endpoint := strings.TrimRight(strings.TrimSpace(opts.Endpoint), "/")
 	if endpoint == "" {
 		return nil, fmt.Errorf("lmstudio endpoint is required")
@@ -102,7 +102,7 @@ func New(opts backend.LMStudioOptions) (*Backend, error) {
 		timeout = 60 * time.Second
 	}
 	hc := &http.Client{Timeout: timeout, Transport: otelhttp.NewTransport(http.DefaultTransport.(*http.Transport).Clone())}
-	return &Backend{jobScope: rand.Text(), client: NewClient(endpoint, hc, opts.LoadTimeout), endpoint: endpoint, agentHost: agentHost,
+	return &Backend{backendInstance: opts.Instance, client: NewClient(endpoint, hc, opts.LoadTimeout), endpoint: endpoint, agentHost: agentHost,
 		pollInterval: defaultPollInterval}, nil
 }
 
@@ -111,11 +111,11 @@ func NewWithClient(c *Client, endpoint, agentHost string) *Backend {
 	if agentHost == "" {
 		agentHost = endpoint
 	}
-	return &Backend{jobScope: rand.Text(), client: c, endpoint: endpoint, agentHost: agentHost, pollInterval: defaultPollInterval}
+	return &Backend{backendInstance: rand.Text(), client: c, endpoint: endpoint, agentHost: agentHost, pollInterval: defaultPollInterval}
 }
 
-// JobScope identifies this configured backend instance.
-func (b *Backend) JobScope(context.Context) string { return b.jobScope }
+// Instance identifies this configured backend instance.
+func (b *Backend) Instance(context.Context) string { return b.backendInstance }
 
 // Name implements backend.Backend.
 func (b *Backend) Name() backend.Name { return backend.NameLMStudio }
