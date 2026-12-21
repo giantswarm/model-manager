@@ -119,6 +119,9 @@ func (s *Service) ReplaceModelKey(ctx context.Context, place *Place, name, reque
 			desired = admitted
 		}
 		result.Model = ptr.To(agentModel(view(desired)))
+		if dryRun || mode == modelModeCommit {
+			result.Model.ETag = ""
+		}
 		return nil
 	}
 	if err := write(reference, true, nil); err != nil {

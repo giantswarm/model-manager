@@ -448,7 +448,7 @@ Select an existing credential reference or a ChatGPT subscription. newKeyRequest
       "type": "object"
     },
     "displayName": {
-      "description": "Display name. Empty removes it",
+      "description": "Display name, trimmed. Empty or blank removes it",
       "type": "string"
     },
     "dryRun": {
@@ -1772,12 +1772,16 @@ Omitted properties keep their current values. Commit changes the manifest in Git
       "type": "object"
     },
     "displayName": {
-      "description": "Display name. Empty removes it",
+      "description": "Display name, trimmed. Empty or blank removes it",
       "type": "string"
     },
     "dryRun": {
       "description": "Check the change without writing",
       "type": "boolean"
+    },
+    "etag": {
+      "description": "The etag get_model or list_models answered: refused (conflict) when the model changed since; read it again with get_model",
+      "type": "string"
     },
     "maxTokens": {
       "description": "Maximum output tokens. Zero uses the provider default",

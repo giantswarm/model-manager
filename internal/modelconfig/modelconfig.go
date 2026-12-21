@@ -11,6 +11,8 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apiserver/pkg/authorization/authorizer"
 
+	toolkitk8s "github.com/giantswarm/mcp-toolkit/k8s"
+
 	"github.com/giantswarm/model-manager/internal/backend"
 )
 
@@ -20,8 +22,6 @@ const (
 	// namespace, makes it the model an agent created there without one
 	// takes (agent-platform-operator's DefaultModelConfigAnnotation).
 	DefaultAnnotation = "agent-platform.giantswarm.io/is-default-model-config"
-	// DisplayNameAnnotation is the name people see.
-	DisplayNameAnnotation = "ui.giantswarm.io/display-name"
 	// ManagedByLabel names the writer of a ModelConfig.
 	ManagedByLabel = "app.kubernetes.io/managed-by"
 )
@@ -64,6 +64,8 @@ type ModelConfig struct {
 	CredentialKey    string `json:"credentialKey,omitempty"`
 	// Permissions are what the caller may do with this ModelConfig.
 	Permissions *ModelConfigPermissions `json:"permissions,omitempty"`
+	// ETag is the ModelConfig's etag (ETag), for update_model's etag.
+	ETag string `json:"etag,omitempty"`
 }
 
 // ModelConfigPermissions says what the caller may do with a ModelConfig, each
@@ -149,10 +151,23 @@ func view(item *unstructured.Unstructured) ModelConfig {
 	mc.Accepted, mc.Message = condition(conds, conditionAccepted)
 	mc.ResolvedRefs, _ = condition(conds, conditionResolvedRefs)
 	mc.ManagedBy = modelManagedBy(item)
-	mc.DisplayName = item.GetAnnotations()[DisplayNameAnnotation]
+	mc.DisplayName = toolkitk8s.DisplayName(item)
+	mc.ETag = ETag(item)
 	mc.Subscription = IsSubscription(item)
 	settings(item, &mc)
 	return mc
+}
+
+// ETag is a ModelConfig's etag, as get_model and list_models answer it and
+// update_model checks it: its uid and generation, which track the spec, and
+// its display name, which does not raise the generation. A ModelConfig
+// without a display name has k8s.ETag's etag of its uid and generation alone.
+func ETag(item *unstructured.Unstructured) string {
+	name := toolkitk8s.DisplayName(item)
+	if name == "" {
+		return toolkitk8s.ETag(item)
+	}
+	return toolkitk8s.ETag(item, name)
 }
 
 func modelManagedBy(item *unstructured.Unstructured) string {

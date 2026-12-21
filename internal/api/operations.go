@@ -240,6 +240,7 @@ func (o *operations) createAgentModel(ctx context.Context, in CreateAgentModelIn
 type UpdateAgentModelInput struct {
 	Owner
 	Name string `json:"name" doc:"Name of the model agents call"`
+	ETag string `json:"etag,omitempty" doc:"The etag get_model or list_models answered: refused (conflict) when the model changed since; read it again with get_model"`
 	modelconfig.ModelChanges
 	modelconfig.ModelWriteOptions
 }
@@ -249,7 +250,7 @@ func (o *operations) updateAgentModel(ctx context.Context, in UpdateAgentModelIn
 	if err != nil {
 		return nil, err
 	}
-	return o.modelConfigs.UpdateModel(ctx, place, in.Name, in.ModelChanges, in.ModelWriteOptions)
+	return o.modelConfigs.UpdateModel(ctx, place, in.Name, in.ModelChanges, in.ETag, in.ModelWriteOptions)
 }
 
 type DeleteAgentModelInput struct {
