@@ -59,7 +59,7 @@ func TestReplaceModelKeyLeavesOtherConsumersOnTheOriginalSecret(t *testing.T) {
 		return len(update.UpdateOptions.DryRun) != 0, update.GetObject(), nil
 	})
 	models := caller.Resource(mcGVR).Namespace(installation)
-	pending, err := s.ReplaceModelKey(ctx, place, "first", "request", ModelWriteOptions{})
+	pending, err := s.ReplaceModelKey(ctx, place, "first", "request", "", ModelWriteOptions{})
 	require.NoError(t, err)
 	require.NotNil(t, pending.KeyInput)
 	first := <-requests
@@ -69,7 +69,7 @@ func TestReplaceModelKeyLeavesOtherConsumersOnTheOriginalSecret(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "shared-key", view(before).CredentialSecret)
 
-	replaced, err := s.ReplaceModelKey(ctx, place, "first", "request", ModelWriteOptions{})
+	replaced, err := s.ReplaceModelKey(ctx, place, "first", "request", "", ModelWriteOptions{})
 	require.NoError(t, err)
 	require.Nil(t, replaced.KeyInput)
 	require.Equal(t, first, <-requests)

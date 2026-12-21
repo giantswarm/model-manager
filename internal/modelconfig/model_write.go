@@ -172,8 +172,8 @@ func (s *Service) UpdateModel(ctx context.Context, place *Place, name string, ch
 	if err := requireEditableModel(existing); err != nil {
 		return nil, err
 	}
-	if err := toolkitk8s.CheckETagValue(s.gvr().GroupResource(), name, ETag(existing), etag); err != nil {
-		return nil, fmt.Errorf("%w: ModelConfig %s/%s has changed since you read it (etag is not its etag now): read it again with get_model and make your change on what it holds now", backend.ErrConflict, place.Namespace, name)
+	if err := s.checkETag(place, existing, etag); err != nil {
+		return nil, err
 	}
 	transform := func(object *unstructured.Unstructured) error {
 		return applyModelChanges(object, place.Owner, changes)

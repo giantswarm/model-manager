@@ -122,7 +122,7 @@ components:
         displayName:
           type: string
         etag:
-          description: Send it back as update_model's etag to refuse the update when the model changed since; left out of a dry run's or a commit's answer
+          description: Send it back as the etag of update_model, set_default_model or replace_model_key to refuse the write when the model changed since; left out of a dry run's or a commit's answer
           type: string
         keyState:
           type: string
@@ -1376,7 +1376,7 @@ components:
         displayName:
           type: string
         etag:
-          description: Send it back as update_model's etag to refuse the update when the model changed since; left out of a dry run's or a commit's answer
+          description: Send it back as the etag of update_model, set_default_model or replace_model_key to refuse the write when the model changed since; left out of a dry run's or a commit's answer
           type: string
         keyState:
           type: string
@@ -1981,6 +1981,9 @@ components:
         dryRun:
           description: Check the change without writing
           type: boolean
+        etag:
+          description: "The etag get_model or list_models answered: refused (conflict) when the model changed since; read it again with get_model"
+          type: string
         mode:
           default: apply
           description: Apply directly or propose the change in Git
@@ -2145,6 +2148,9 @@ components:
         dryRun:
           description: Check the change without writing
           type: boolean
+        etag:
+          description: "The etag get_model or list_models answered: refused (conflict) when the model changed since; read it again with get_model"
+          type: string
         mode:
           default: apply
           description: Apply directly or propose the change in Git

@@ -27,14 +27,14 @@ func TestSetDefaultModelMovesOnlyTheNamespaceMark(t *testing.T) {
 		return len(update.UpdateOptions.DryRun) != 0, update.GetObject(), nil
 	})
 
-	_, err = s.SetDefaultModel(t.Context(), place, "new", ModelWriteOptions{DryRun: true})
+	_, err = s.SetDefaultModel(t.Context(), place, "new", "", ModelWriteOptions{DryRun: true})
 	require.NoError(t, err)
 	models := caller.Resource(mcGVR).Namespace(installation)
 	old, err := models.Get(t.Context(), "old", metav1.GetOptions{})
 	require.NoError(t, err)
 	require.Equal(t, "true", old.GetAnnotations()[DefaultAnnotation])
 
-	_, err = s.SetDefaultModel(t.Context(), place, "new", ModelWriteOptions{})
+	_, err = s.SetDefaultModel(t.Context(), place, "new", "", ModelWriteOptions{})
 	require.NoError(t, err)
 	list, err := models.List(t.Context(), metav1.ListOptions{})
 	require.NoError(t, err)
@@ -54,7 +54,7 @@ func TestSetDefaultModelRefusesToClearHelmDefault(t *testing.T) {
 	)
 	place, err := s.Place(t.Context(), Owner{})
 	require.NoError(t, err)
-	_, err = s.SetDefaultModel(t.Context(), place, "new", ModelWriteOptions{})
+	_, err = s.SetDefaultModel(t.Context(), place, "new", "", ModelWriteOptions{})
 	require.ErrorIs(t, err, backend.ErrGitOpsOwned)
 	newModel, err := place.caller.Dynamic.Resource(mcGVR).Namespace(installation).Get(t.Context(), "new", metav1.GetOptions{})
 	require.NoError(t, err)

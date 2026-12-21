@@ -1245,6 +1245,10 @@ Enter the new key on credential-api, then repeat the same request. The model use
       "description": "Check the change without writing",
       "type": "boolean"
     },
+    "etag": {
+      "description": "The etag get_model or list_models answered: refused (conflict) when the model changed since; read it again with get_model",
+      "type": "string"
+    },
     "mode": {
       "default": "apply",
       "description": "Apply directly or propose the change in Git",
@@ -1454,6 +1458,10 @@ Selects an existing ModelConfig and clears any other default marks in that names
     "dryRun": {
       "description": "Check the change without writing",
       "type": "boolean"
+    },
+    "etag": {
+      "description": "The etag get_model or list_models answered: refused (conflict) when the model changed since; read it again with get_model",
+      "type": "string"
     },
     "mode": {
       "default": "apply",

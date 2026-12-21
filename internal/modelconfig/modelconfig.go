@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -64,7 +65,8 @@ type ModelConfig struct {
 	CredentialKey    string `json:"credentialKey,omitempty"`
 	// Permissions are what the caller may do with this ModelConfig.
 	Permissions *ModelConfigPermissions `json:"permissions,omitempty"`
-	// ETag is the ModelConfig's etag (ETag), for update_model's etag.
+	// ETag is the ModelConfig's etag (ETag), for the etag of the writes that
+	// change it.
 	ETag string `json:"etag,omitempty"`
 }
 
@@ -159,15 +161,25 @@ func view(item *unstructured.Unstructured) ModelConfig {
 }
 
 // ETag is a ModelConfig's etag, as get_model and list_models answer it and
-// update_model checks it: its uid and generation, which track the spec, and
-// its display name, which does not raise the generation. A ModelConfig
-// without a display name has k8s.ETag's etag of its uid and generation alone.
+// update_model, set_default_model and replace_model_key check it: its uid
+// and generation, which track the spec, and its display name and default
+// mark, which do not raise the generation. A ModelConfig with neither has
+// k8s.ETag's etag of its uid and generation alone.
 func ETag(item *unstructured.Unstructured) string {
-	name := toolkitk8s.DisplayName(item)
-	if name == "" {
+	name, marked := toolkitk8s.DisplayName(item), item.GetAnnotations()[DefaultAnnotation] == "true"
+	if name == "" && !marked {
 		return toolkitk8s.ETag(item)
 	}
-	return toolkitk8s.ETag(item, name)
+	return toolkitk8s.ETag(item, name, strconv.FormatBool(marked))
+}
+
+// checkETag refuses a write whose etag is not the stored ModelConfig's
+// (ETag) as a conflict. An empty etag is no check.
+func (s *Service) checkETag(place *Place, stored *unstructured.Unstructured, etag string) error {
+	if err := toolkitk8s.CheckETagValue(s.gvr().GroupResource(), stored.GetName(), ETag(stored), etag); err != nil {
+		return fmt.Errorf("%w: ModelConfig %s/%s has changed since you read it (etag is not its etag now): read it again with get_model and make your change on what it holds now", backend.ErrConflict, place.Namespace, stored.GetName())
+	}
+	return nil
 }
 
 func modelManagedBy(item *unstructured.Unstructured) string {

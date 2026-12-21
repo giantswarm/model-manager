@@ -20,7 +20,10 @@ type DefaultModelResult struct {
 	Commit    *gitops.Result `json:"commit,omitempty"`
 }
 
-func (s *Service) SetDefaultModel(ctx context.Context, place *Place, name string, options ModelWriteOptions) (*DefaultModelResult, error) {
+// SetDefaultModel moves the default mark to the ModelConfig name. A nonempty
+// etag that is not that ModelConfig's (ETag) refuses the move as a conflict;
+// the ModelConfigs that lose the mark are written at the version listed.
+func (s *Service) SetDefaultModel(ctx context.Context, place *Place, name, etag string, options ModelWriteOptions) (*DefaultModelResult, error) {
 	mode, err := modelWriteMode(options.Mode)
 	if err != nil {
 		return nil, err
@@ -46,6 +49,9 @@ func (s *Service) SetDefaultModel(ctx context.Context, place *Place, name string
 	}
 	if target == nil {
 		return nil, fmt.Errorf("%w: ModelConfig %s/%s", backend.ErrNotFound, place.Namespace, name)
+	}
+	if err := s.checkETag(place, target, etag); err != nil {
+		return nil, err
 	}
 	result := &DefaultModelResult{Name: name, Namespace: place.Namespace, Mode: mode, DryRun: options.DryRun}
 	if len(previous) == 0 && target.GetAnnotations()[DefaultAnnotation] == "true" {

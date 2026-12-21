@@ -399,6 +399,7 @@ func (o *operations) getJob(ctx context.Context, in GetJobInput) (*jobs.Job, err
 type SetDefaultAgentModelInput struct {
 	Owner
 	Name string `json:"name" doc:"Name of the existing ModelConfig to select"`
+	ETag string `json:"etag,omitempty" doc:"The etag get_model or list_models answered: refused (conflict) when the model changed since; read it again with get_model"`
 	modelconfig.ModelWriteOptions
 }
 
@@ -407,13 +408,14 @@ func (o *operations) setDefaultAgentModel(ctx context.Context, input SetDefaultA
 	if err != nil {
 		return nil, err
 	}
-	return o.modelConfigs.SetDefaultModel(ctx, place, input.Name, input.ModelWriteOptions)
+	return o.modelConfigs.SetDefaultModel(ctx, place, input.Name, input.ETag, input.ModelWriteOptions)
 }
 
 type ReplaceAgentModelKeyInput struct {
 	Owner
 	Name            string `json:"name" doc:"Name of the existing ModelConfig whose key to replace"`
 	NewKeyRequestID string `json:"newKeyRequestId" maxLength:"128" doc:"Request ID for the key entry form. Repeat the same ID after saving the key"`
+	ETag            string `json:"etag,omitempty" doc:"The etag get_model or list_models answered: refused (conflict) when the model changed since; read it again with get_model"`
 	modelconfig.ModelWriteOptions
 }
 
@@ -422,5 +424,5 @@ func (o *operations) replaceAgentModelKey(ctx context.Context, input ReplaceAgen
 	if err != nil {
 		return nil, err
 	}
-	return o.modelConfigs.ReplaceModelKey(ctx, place, input.Name, input.NewKeyRequestID, input.ModelWriteOptions)
+	return o.modelConfigs.ReplaceModelKey(ctx, place, input.Name, input.NewKeyRequestID, input.ETag, input.ModelWriteOptions)
 }

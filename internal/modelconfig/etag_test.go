@@ -2,15 +2,23 @@ package modelconfig
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
+	"github.com/giantswarm/credential-api/client"
+	"github.com/giantswarm/mcp-oauth/handler"
+	"github.com/giantswarm/mcp-oauth/providers"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/require"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
 
 	toolkitk8s "github.com/giantswarm/mcp-toolkit/k8s"
 
 	"github.com/giantswarm/model-manager/internal/backend"
+	"github.com/giantswarm/model-manager/internal/idtoken"
 )
 
 func TestETagOfAModelWithoutDisplayNameIsToolkitsPlainETag(t *testing.T) {
@@ -94,4 +102,73 @@ type servingUnknown struct{}
 
 func (servingUnknown) ServingStatus(_ context.Context, _, _, _, _ string) string {
 	return backend.ServingUnknown
+}
+
+func TestETagChangesWithTheDefaultMark(t *testing.T) {
+	model := modelConfig(installation, "example", map[string]any{"provider": "Anthropic"}, nil)
+	model.SetUID(types.UID("uid-1"))
+	unmarked := ETag(model)
+	model.SetAnnotations(map[string]string{DefaultAnnotation: "true"})
+	marked := ETag(model)
+	require.NotEqual(t, unmarked, marked)
+	model.SetAnnotations(map[string]string{DefaultAnnotation: "true", toolkitk8s.DisplayNameAnnotation: "Sonnet"})
+	require.NotEqual(t, marked, ETag(model))
+}
+
+func TestSetDefaultModelChecksTheETagAndMovesBothEtags(t *testing.T) {
+	s := service(t, everything,
+		modelConfig(installation, "old", nil, map[string]string{DefaultAnnotation: "true"}),
+		modelConfig(installation, "new", nil, nil),
+	)
+	place, err := s.Place(t.Context(), Owner{})
+	require.NoError(t, err)
+	oldRead, err := s.GetModel(t.Context(), place, "old", servingUnknown{})
+	require.NoError(t, err)
+	newRead, err := s.GetModel(t.Context(), place, "new", servingUnknown{})
+	require.NoError(t, err)
+
+	_, err = s.UpdateModel(t.Context(), place, "new", ModelChanges{DisplayName: new("Renamed")}, "", ModelWriteOptions{})
+	require.NoError(t, err)
+	_, err = s.SetDefaultModel(t.Context(), place, "new", newRead.ETag, ModelWriteOptions{})
+	require.ErrorIs(t, err, backend.ErrConflict, "a model renamed since the read is not made the default")
+	models := place.caller.Dynamic.Resource(mcGVR).Namespace(installation)
+	list, err := models.List(t.Context(), metav1.ListOptions{})
+	require.NoError(t, err)
+	require.Equal(t, []string{"old"}, markedDefaults(list.Items), "a refused move writes nothing")
+
+	current, err := s.GetModel(t.Context(), place, "new", servingUnknown{})
+	require.NoError(t, err)
+	_, err = s.SetDefaultModel(t.Context(), place, "new", current.ETag, ModelWriteOptions{})
+	require.NoError(t, err)
+	oldNow, err := s.GetModel(t.Context(), place, "old", servingUnknown{})
+	require.NoError(t, err)
+	newNow, err := s.GetModel(t.Context(), place, "new", servingUnknown{})
+	require.NoError(t, err)
+	require.NotEqual(t, oldRead.ETag, oldNow.ETag, "losing the mark changes the etag")
+	require.NotEqual(t, current.ETag, newNow.ETag, "gaining the mark changes the etag")
+}
+
+func TestReplaceModelKeyRefusesAStaleETagBeforeAskingForAKey(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("credential-api was asked for a key despite a stale etag")
+	}))
+	t.Cleanup(server.Close)
+	spec := map[string]any{"provider": "OpenAI", "model": "example", "apiKeySecret": "shared-key", "apiKeySecretKey": "apiKey"}
+	s := service(t, everything, modelConfig(installation, "first", spec, nil))
+	var err error
+	s.cfg.CredentialAPI, err = client.New(server.URL, func(context.Context) (string, error) { return "test-service-token", nil }, nil)
+	require.NoError(t, err)
+	const issuer = "https://identity.example"
+	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"sub": "person", "iss": issuer}).SignedString([]byte("test-signing-key"))
+	require.NoError(t, err)
+	ctx := idtoken.ContextWith(handler.ContextWithUserInfo(t.Context(), &providers.UserInfo{Issuer: issuer, ID: "person", ClientID: "client"}), token)
+	place, err := s.Place(ctx, Owner{})
+	require.NoError(t, err)
+	read, err := s.GetModel(ctx, place, "first", servingUnknown{})
+	require.NoError(t, err)
+	_, err = s.UpdateModel(ctx, place, "first", ModelChanges{DisplayName: new("Renamed")}, "", ModelWriteOptions{})
+	require.NoError(t, err)
+
+	_, err = s.ReplaceModelKey(ctx, place, "first", "request", read.ETag, ModelWriteOptions{})
+	require.ErrorIs(t, err, backend.ErrConflict)
 }
