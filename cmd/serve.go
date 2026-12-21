@@ -486,6 +486,15 @@ func runServe(ctx context.Context, o *serveOptions) error {
 		}
 	}
 	var mcpOpts []api.Option
+	elicitor, err := o.urlElicitor(log)
+	if err != nil {
+		return err
+	}
+	if elicitor != nil {
+		mcpOpts = append(mcpOpts, api.WithURLElicitor(elicitor))
+	} else if credentialAPI != nil {
+		return errors.New("credential-api requires OAUTH_ENCRYPTION_KEY or OAUTH_ENCRYPTION_KEY_FILE to ask for a model key")
+	}
 	var githubGrants *server.GitHubGrants
 	grantApp := o.githubExchangeAudience
 	if o.githubOAuthClientID != "" || o.githubOAuthClientIDFile != "" || o.githubOAuthClientSecretFile != "" {
@@ -509,18 +518,9 @@ func runServe(ctx context.Context, o *serveOptions) error {
 				return errors.New("GitHub App client ID file is unreadable or empty")
 			}
 		}
-		sealer, err := oauthconfig.NewRequestStateSealerFromEnv()
-		if err != nil {
-			return fmt.Errorf("GitHub connect request state key: %w", err)
-		}
-		if sealer == nil {
+		if elicitor == nil {
 			return errors.New("GitHub App authorization requires OAUTH_ENCRYPTION_KEY or OAUTH_ENCRYPTION_KEY_FILE")
 		}
-		elicitor, err := urlelicitationmcpgo.New[*providers.UserInfo](sealer, urlelicitationmcpgo.WithLogger(log))
-		if err != nil {
-			return err
-		}
-		mcpOpts = append(mcpOpts, api.WithGitHubElicitor(elicitor))
 		githubGrants = &server.GitHubGrants{ClientID: clientID, ClientSecretFile: o.githubOAuthClientSecretFile, APIURL: o.githubAPIURL, Fallback: githubUser}
 		githubUser, grantApp = githubGrants.User, ""
 	}
@@ -819,4 +819,22 @@ func validateGitHubExchange(o *serveOptions, dex bool) error {
 		return errors.New("GitHub token exchange requires Dex OAuth and downstream OAuth")
 	}
 	return o.gitHubExchangeConfig().Validate()
+}
+
+// urlElicitor asks a tool's caller to open model-manager's pages (the GitHub
+// App's consent, credential-api's model key form) with requestState sealed by
+// a key mcp-oauth derives from OAUTH_ENCRYPTION_KEY (or _FILE); nil without
+// OAuth, which leaves no caller to seal the state for, or without the key.
+func (o *serveOptions) urlElicitor(log *slog.Logger) (*urlelicitationmcpgo.Elicitor[*providers.UserInfo], error) {
+	if !o.oauthEnabled {
+		return nil, nil
+	}
+	sealer, err := oauthconfig.NewRequestStateSealerFromEnv()
+	if err != nil {
+		return nil, fmt.Errorf("request state key: %w", err)
+	}
+	if sealer == nil {
+		return nil, nil
+	}
+	return urlelicitationmcpgo.New[*providers.UserInfo](sealer, urlelicitationmcpgo.WithLogger(log))
 }

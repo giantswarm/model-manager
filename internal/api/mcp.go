@@ -272,7 +272,7 @@ func addTool[I, O any](o *operations, s *mcpserver.MCPServer, tool mcp.Tool, run
 	input := schemaOf[I]()
 	mcp.WithRawInputSchema(input.raw)(&tool)
 	mcp.WithRawOutputSchema(schemaOf[O]().raw)(&tool)
-	s.AddTool(tool, o.withGitHubConnect(func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	handle := o.withGitHubConnect(func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		in, err := bind[I](input, request)
 		if err != nil {
 			return errResult(ctx, err), nil
@@ -281,21 +281,15 @@ func addTool[I, O any](o *operations, s *mcpserver.MCPServer, tool mcp.Tool, run
 		if err != nil {
 			return o.toolFailure(ctx, err)
 		}
-		var inputPage *modelconfig.ModelKeyInput
-		switch result := any(out).(type) {
-		case *modelconfig.ModelCreationResult:
-			inputPage = result.KeyInput
-		case *modelconfig.ModelKeyReplacementResult:
-			inputPage = result.KeyInput
-		}
-		if inputPage != nil && supportsURLInput(ctx) {
-			return nil, mcp.URLElicitationRequiredError{Elicitations: []mcp.ElicitationParams{{
-				Mode: mcp.ElicitationModeURL, ElicitationID: inputPage.OperationID, URL: inputPage.URL,
-				Message: "Enter the model key on credential-api, then repeat the same model request.",
-			}}}
+		if page := keyInputPage(out); page != nil {
+			return nil, &modelconfig.ErrModelKeyInputRequired{Page: page}
 		}
 		return mcp.NewToolResultStructuredOnly(out), nil
-	}))
+	})
+	if asksForKey[O]() {
+		handle = o.withModelKeyInput(handle)
+	}
+	s.AddTool(tool, handle)
 }
 
 // statusGrantRequired is muster's provider App contract: a tool result whose
@@ -346,15 +340,4 @@ func withStructured(res *mcp.CallToolResult, structured map[string]any) *mcp.Cal
 	}
 	res.StructuredContent = structured
 	return res
-}
-
-func supportsURLInput(ctx context.Context) bool {
-	var capabilities *mcp.ClientCapabilities
-	if info := mcpserver.RequestProtocolInfoFromContext(ctx); info != nil && info.Modern {
-		capabilities = info.ClientCapabilities
-	} else if session, ok := mcpserver.ClientSessionFromContext(ctx).(mcpserver.SessionWithClientInfo); ok {
-		declared := session.GetClientCapabilities()
-		capabilities = &declared
-	}
-	return capabilities != nil && capabilities.Elicitation != nil && capabilities.Elicitation.URL != nil
 }

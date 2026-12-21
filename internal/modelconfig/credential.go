@@ -30,6 +30,16 @@ type ModelKeyInput struct {
 	URL         string `json:"url" doc:"Open this page to enter the key, then repeat the same model request"`
 }
 
+// ErrModelKeyInputRequired is a write whose key waits on credential-api's
+// form, Page. Its text leaves the page's URL out.
+type ErrModelKeyInputRequired struct {
+	Page *ModelKeyInput
+}
+
+func (e *ErrModelKeyInputRequired) Error() string {
+	return "the model key waits on credential-api's form"
+}
+
 const modelKeyGenerateName = "tenant-credential-model-"
 
 func (s *Service) createModelWithNewKey(ctx context.Context, place *Place, request CreateModel, options ModelWriteOptions, mode string) (*ModelCreationResult, error) {
