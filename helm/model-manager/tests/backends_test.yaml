@@ -87,3 +87,15 @@ tests:
       - contains: {path: "spec.template.spec.containers[0].args", content: '--kserve-namespace=model-serving'}
       - contains: {path: "spec.template.spec.containers[0].args", content: '--in-cluster=true'}
       - notMatchRegex: {path: "spec.template.spec.containers[0].args[*]", pattern: '--backend='}
+
+  - it: passes organizations.fluxNamespace to commit mode
+    template: templates/deployment.yaml
+    set:
+      organizations.fluxNamespace: flux-giantswarm
+    asserts:
+      - contains: {path: "spec.template.spec.containers[0].args", content: '--organizations-flux-namespace=flux-giantswarm'}
+
+  - it: follows no Flux namespace without organizations.fluxNamespace
+    template: templates/deployment.yaml
+    asserts:
+      - notMatchRegex: {path: "spec.template.spec.containers[0].args[*]", pattern: '--organizations-flux-namespace'}

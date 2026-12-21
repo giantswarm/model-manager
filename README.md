@@ -1036,7 +1036,19 @@ answer is the target found with its Kustomization; another is refused
 written. An existing object that a Kustomization lists from a source that
 gives no GitHub target, and a read that fails, are refused with them too: a
 caller who may not read the Kustomization or its GitRepository gets
-`forbidden`, which names it. A kserve
+`forbidden`, which names it. An organization namespace carries no Flux
+labels: Flux applies it through the Kustomization whose
+`spec.targetNamespace` names it. With `organizations.fluxNamespace`
+(`--organizations-flux-namespace`), a new object of a namespace without Flux
+labels on model-manager's own cluster goes to the directory of the one
+Kustomization in that namespace whose `spec.targetNamespace` names it;
+none finds no target, several are refused (`conflict`). An organization's
+members may not read those Kustomizations, so model-manager's ServiceAccount
+lists them, and reads there the Kustomization that an existing object's
+labels name, and its GitRepository, where the caller's read is refused; the
+Kustomization's inventory must still list the object. The chart grants it
+`get` and `list` on Kustomizations and `get` on GitRepositories in that
+namespace only. A kserve
 backend on a remote target splits the commit: the serving object
 lands on the target, its ModelConfig in the kagent namespace of
 model-manager's own cluster. The serving namespace is read on the target as

@@ -127,6 +127,20 @@ jobs:
   # -- Keep hosting jobs in the Valkey of `oauth.storage` (type valkey, with its own username and keyPrefix), so every replica reports and cancels them. Off: each replica knows only the jobs it started.
   shared: false
 
+# Organization namespaces.
+organizations:
+  # -- The namespace whose Flux Kustomizations commit mode follows into a
+  # namespace without Flux labels, by `spec.targetNamespace`:
+  # agent-platform-operator's Kustomizations of the organization namespaces
+  # (the agent-platform chart's `agentPlatformOrganizations.fluxNamespace`).
+  # A new object there goes to the directory of the one Kustomization here
+  # that applies into its namespace. An organization's members may not read
+  # those Kustomizations, so the ServiceAccount reads them: the chart grants
+  # `get` and `list` on Kustomizations and `get` on GitRepositories in this
+  # namespace only. Name one that only the platform writes. Empty: such a
+  # namespace has no commit target.
+  fluxNamespace: ""
+
 # -- OAuth is off only for local development. With OAuth enabled, Kubernetes
 # requests use the caller's credentials; the ServiceAccount watches backend configuration.
 oauth:  # @schema hidden: true
