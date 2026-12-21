@@ -125,7 +125,11 @@ func (s *Service) createModel(ctx context.Context, place *Place, request CreateM
 
 	spec := map[string]any{"provider": request.Provider}
 	if request.Subscription {
-		spec["openAI"] = map[string]any{"credentialType": chatGPTSubscription, "apiFormat": "responses"}
+		openAI, err := s.subscriptionOpenAI(ctx)
+		if err != nil {
+			return nil, err
+		}
+		spec["openAI"] = openAI
 	}
 	object := &unstructured.Unstructured{Object: map[string]any{"spec": spec}}
 	object.SetAPIVersion(s.cfg.APIVersion())
@@ -271,6 +275,24 @@ func applyModelChanges(object *unstructured.Unstructured, owner organization.Own
 		return err
 	}
 	return writeModelSettings(object, changes)
+}
+
+// subscriptionOpenAI is the openAI block of a subscription model in the
+// shape the served ModelConfig schema takes: credentialType chatgptOAuth
+// where it admits it, else ChatGPTCodexBaseURL, whose origin's EgressPolicy
+// carries the person's ChatGPT login.
+func (s *Service) subscriptionOpenAI(ctx context.Context) (map[string]any, error) {
+	if s.cfg.ChatGPTLogin == nil {
+		return nil, fmt.Errorf("%w: subscription models need the served ModelConfig schema, which this model-manager does not read", backend.ErrUnavailable)
+	}
+	login, err := s.cfg.ChatGPTLogin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("%w: the shape of a subscription model depends on the served ModelConfig schema: %v", backend.ErrUnavailable, err)
+	}
+	if login {
+		return map[string]any{"credentialType": wiring.ChatGPTLoginCredentialType, "apiFormat": "responses"}, nil
+	}
+	return map[string]any{"apiFormat": "responses", "baseUrl": ChatGPTCodexBaseURL}, nil
 }
 
 func setModelSecret(object *unstructured.Unstructured, owner organization.Owner, ref ModelSecretRef) error {

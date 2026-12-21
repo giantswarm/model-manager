@@ -3,6 +3,8 @@ package modelconfig
 import (
 	"context"
 	"fmt"
+	"net"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -16,6 +18,7 @@ import (
 	toolkitk8s "github.com/giantswarm/mcp-toolkit/k8s"
 
 	"github.com/giantswarm/model-manager/internal/backend"
+	"github.com/giantswarm/model-manager/internal/wiring"
 )
 
 // The annotations people and the platform set on a ModelConfig.
@@ -58,8 +61,8 @@ type ModelConfig struct {
 	Default     bool   `json:"default"`
 	DisplayName string `json:"displayName,omitempty"`
 	// Subscription: the model runs on the ChatGPT subscription of the
-	// person whose agent uses it (provider OpenAI, credentialType
-	// chatgptOAuth), and has no key. Read from the spec, never the name.
+	// person whose agent uses it and has no key (IsSubscription). Read from
+	// the spec, never the name.
 	Subscription bool `json:"subscription,omitempty"`
 	// MaxTokens is the provider block's token limit, 0 when unset.
 	MaxTokens int64 `json:"maxTokens,omitempty"`
@@ -204,18 +207,54 @@ func modelManagedBy(item *unstructured.Unstructured) string {
 	return labels[ManagedByLabel]
 }
 
-const chatGPTSubscription = "chatgptOAuth"
+// ChatGPTCodexBaseURL is the ChatGPT Codex backend a subscription model calls,
+// the one kagent's chatgptOAuth credential type called without a baseUrl.
+const ChatGPTCodexBaseURL = "https://chatgpt.com/backend-api/codex"
+
+// chatGPTOrigin is the origin of ChatGPTCodexBaseURL: a keyless model there
+// runs on the ChatGPT login the EgressPolicy of that origin carries.
+const chatGPTOrigin = "https://chatgpt.com"
 
 // IsSubscription reports whether a ModelConfig runs on a person's ChatGPT
-// subscription, from its shape alone.
+// subscription, from its shape alone: an OpenAI model on the responses API
+// without a key of its own, either with credentialType chatgptOAuth and no
+// baseUrl, or with no credentialType and a baseUrl on chatGPTOrigin.
 func IsSubscription(item *unstructured.Unstructured) bool {
-	provider, _, _ := unstructured.NestedString(item.Object, "spec", "provider")
-	credentialType, _, _ := unstructured.NestedString(item.Object, "spec", "openAI", "credentialType")
-	apiFormat, _, _ := unstructured.NestedString(item.Object, "spec", "openAI", "apiFormat")
-	baseURL, _, _ := unstructured.NestedString(item.Object, "spec", "openAI", "baseUrl")
-	secret, _, _ := unstructured.NestedString(item.Object, "spec", "apiKeySecret")
-	return strings.EqualFold(provider, "OpenAI") && credentialType == chatGPTSubscription &&
-		apiFormat == "responses" && baseURL == "" && secret == ""
+	spec, _, _ := unstructured.NestedMap(item.Object, "spec")
+	provider, _, _ := unstructured.NestedString(spec, "provider")
+	apiFormat, _, _ := unstructured.NestedString(spec, "openAI", "apiFormat")
+	secret, _, _ := unstructured.NestedString(spec, "apiKeySecret")
+	if !strings.EqualFold(provider, "OpenAI") || apiFormat != "responses" || secret != "" {
+		return false
+	}
+	if _, set := spec["actorJwt"]; set {
+		return false
+	}
+	if passthrough, _, _ := unstructured.NestedBool(spec, "tokenPassthrough"); passthrough {
+		return false
+	}
+	baseURL, _, _ := unstructured.NestedString(spec, "openAI", "baseUrl")
+	credentialType, hasCredentialType, _ := unstructured.NestedString(spec, "openAI", "credentialType")
+	if hasCredentialType {
+		return credentialType == wiring.ChatGPTLoginCredentialType && baseURL == ""
+	}
+	return origin(baseURL) == chatGPTOrigin
+}
+
+var defaultPorts = map[string]string{"https": "443", "http": "80"}
+
+// origin is rawURL's scheme and lowercased host, without the scheme's
+// default port; empty for a URL without both.
+func origin(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
+		return ""
+	}
+	host := strings.ToLower(u.Hostname())
+	if port := u.Port(); port != "" && port != defaultPorts[u.Scheme] {
+		host = net.JoinHostPort(host, port)
+	}
+	return u.Scheme + "://" + host
 }
 
 // condition is the status and, for a set one, the message of the condition

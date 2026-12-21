@@ -39,6 +39,11 @@ type Config struct {
 	// APIVersion is the kagent API group and version in use, followed as
 	// discovery changes it.
 	APIVersion func() string
+	// ChatGPTLogin reports whether the served ModelConfig schema admits
+	// openAI.credentialType chatgptOAuth, which decides the shape a
+	// subscription model is written in (subscriptionOpenAI); nil refuses
+	// subscription models.
+	ChatGPTLogin func(ctx context.Context) (bool, error)
 }
 
 // Service resolves places and acts on their ModelConfigs.

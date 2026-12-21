@@ -472,6 +472,7 @@ func runServe(ctx context.Context, o *serveOptions) error {
 			Callers:               clients.For,
 			InstallationNamespace: k.Namespace(),
 			APIVersion:            k.APIVersion,
+			ChatGPTLogin:          k.ServesChatGPTLogin,
 		})
 		if err != nil {
 			return err

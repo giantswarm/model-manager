@@ -829,6 +829,20 @@ func (k *Kagent) writable(ctx context.Context, ep backend.AgentEndpoint) (backen
 	return ep, nil
 }
 
+// ServesChatGPTLogin reports whether the served ModelConfig schema admits
+// spec.openAI.credentialType ChatGPTLoginCredentialType. Where it does not,
+// the ModelConfig carries no credential for the person's ChatGPT login: the
+// EgressPolicy on its baseUrl's origin sets it.
+func (k *Kagent) ServesChatGPTLogin(ctx context.Context) (bool, error) {
+	return retried(k, func() (bool, error) {
+		served, err := k.served().chatGPTLogin(ctx)
+		if err != nil {
+			return false, fmt.Errorf("read the served ModelConfig schema: %w", err)
+		}
+		return served, nil
+	})
+}
+
 // Removal implements Wirer: Remove's decision without the write — the
 // owned ModelConfig for model on backend b and the placeholder Secret
 // model-manager created for it; no objects when nothing is wired.

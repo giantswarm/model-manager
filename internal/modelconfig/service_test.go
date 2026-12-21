@@ -87,6 +87,7 @@ func service(t *testing.T, allow func(*authorizationv1.ResourceAttributes) bool,
 		Callers:               func(context.Context) (*toolkitk8s.Clients, error) { return caller, nil },
 		InstallationNamespace: installation,
 		APIVersion:            func() string { return apiVersion },
+		ChatGPTLogin:          func(context.Context) (bool, error) { return true, nil },
 	})
 	require.NoError(t, err)
 	return s

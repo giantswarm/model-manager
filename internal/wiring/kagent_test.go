@@ -61,6 +61,12 @@ var kagentOllamaFields = []string{"host", "options", "think"}
 // per kind, marked with its group, version and kind, the structural schema
 // inlined.
 func servedOpenAPI(apiVersion string, ollamaFields ...string) openapi.ClientWithContext {
+	return servedOpenAPIWithOpenAI(apiVersion, map[string]any{}, ollamaFields...)
+}
+
+// servedOpenAPIWithOpenAI is servedOpenAPI whose ModelConfig spec.openAI has
+// the properties openAI.
+func servedOpenAPIWithOpenAI(apiVersion string, openAI map[string]any, ollamaFields ...string) openapi.ClientWithContext {
 	gv := schema.FromAPIVersionAndKind(apiVersion, "").GroupVersion()
 	group, version := gv.Group, gv.Version
 	ollama := map[string]any{}
@@ -73,7 +79,10 @@ func servedOpenAPI(apiVersion string, ollamaFields ...string) openapi.ClientWith
 			"x-kubernetes-group-version-kind": []any{map[string]any{"group": group, "version": version, "kind": kind}},
 			"properties": map[string]any{
 				"metadata": map[string]any{"allOf": []any{map[string]any{"$ref": "#/components/schemas/io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta"}}},
-				"spec":     map[string]any{"type": "object", "properties": map[string]any{"ollama": map[string]any{"type": "object", "properties": ollama}}},
+				"spec": map[string]any{"type": "object", "properties": map[string]any{
+					"ollama": map[string]any{"type": "object", "properties": ollama},
+					"openAI": map[string]any{"type": "object", "properties": openAI},
+				}},
 			},
 		}
 	}
@@ -324,6 +333,34 @@ func TestWritableConsultsTheSchemaOnlyForThink(t *testing.T) {
 	k.schema = &servedSchema{client: openapi.ToClientWithContext(openapitest.NewFakeClient()), gv: testGVR.GroupVersion(), now: time.Now}
 	_, err = k.Ensure(ctx, "qwen3.5:2b", ollamaEndpoint("qwen3.5:2b"))
 	require.ErrorContains(t, err, "publishes no OpenAPI v3 schema for api.kagent.dev/v1alpha3")
+}
+
+// TestServesChatGPTLoginReadsTheCredentialTypes: the ChatGPT login is served
+// where spec.openAI.credentialType admits chatgptOAuth, and not where the
+// field or that value is missing; an unreadable schema is an error.
+func TestServesChatGPTLoginReadsTheCredentialTypes(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		openAI map[string]any
+		want   bool
+	}{
+		{name: "credential type admits the login", openAI: map[string]any{"credentialType": map[string]any{"type": "string", "enum": []any{"apiKey", "chatgptOAuth"}}}, want: true}, // #nosec G101 -- credential type names
+		{name: "credential type without the login", openAI: map[string]any{"credentialType": map[string]any{"type": "string", "enum": []any{"apiKey"}}}},
+		{name: "no credential type", openAI: map[string]any{"baseUrl": map[string]any{"type": "string"}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			k, _ := newFakeKagent(t)
+			k.schema = &servedSchema{client: servedOpenAPIWithOpenAI(DefaultAPIVersion, tt.openAI), gv: testGVR.GroupVersion(), now: time.Now}
+			got, err := k.ServesChatGPTLogin(t.Context())
+			require.NoError(t, err)
+			require.Equal(t, tt.want, got)
+		})
+	}
+
+	k, _ := newFakeKagent(t)
+	k.schema = &servedSchema{client: openapi.ToClientWithContext(&openapitest.FakeClient{ForcedErr: errors.New("openapi down")}), gv: testGVR.GroupVersion(), now: time.Now}
+	_, err := k.ServesChatGPTLogin(t.Context())
+	require.ErrorContains(t, err, "openapi down")
 }
 
 func TestCarriesComparesTheAgentSettings(t *testing.T) {

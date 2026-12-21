@@ -8,6 +8,7 @@ import (
 	"k8s.io/utils/ptr"
 
 	"github.com/giantswarm/model-manager/internal/backend"
+	"github.com/giantswarm/model-manager/internal/wiring"
 )
 
 func TestModelEndpoint(t *testing.T) {
@@ -79,7 +80,11 @@ func TestModelEndpoint(t *testing.T) {
 			changes: ModelChanges{BaseURL: ptr.To(address)}, refusal: "caller's identity",
 		},
 		"ChatGPT login": {
-			spec:    map[string]any{"provider": "OpenAI", "openAI": map[string]any{"credentialType": chatGPTSubscription, "apiFormat": "responses"}},
+			spec:    map[string]any{"provider": "OpenAI", "openAI": map[string]any{"credentialType": wiring.ChatGPTLoginCredentialType, "apiFormat": "responses"}},
+			changes: ModelChanges{BaseURL: ptr.To(address)}, refusal: "ChatGPT login",
+		},
+		"ChatGPT login, kagent 2": {
+			spec:    map[string]any{"provider": "OpenAI", "openAI": map[string]any{"baseUrl": ChatGPTCodexBaseURL, "apiFormat": "responses"}},
 			changes: ModelChanges{BaseURL: ptr.To(address)}, refusal: "ChatGPT login",
 		},
 		"organization address": {

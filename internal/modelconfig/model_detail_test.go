@@ -54,21 +54,40 @@ func TestGetModelSeparatesAcceptanceFromServing(t *testing.T) {
 }
 
 func TestSubscriptionRequiresItsCredentialShape(t *testing.T) {
+	login := func(openAI map[string]any) map[string]any {
+		return map[string]any{"provider": "OpenAI", "openAI": openAI}
+	}
+	codex := func() map[string]any {
+		return login(map[string]any{"apiFormat": "responses", "baseUrl": ChatGPTCodexBaseURL})
+	}
+	with := func(spec map[string]any, key string, value any) map[string]any {
+		spec[key] = value
+		return spec
+	}
 	for _, tt := range []struct {
-		name, format, endpoint, secret string
-		want                           bool
+		name string
+		spec map[string]any
+		want bool
 	}{
-		{name: "subscription", format: "responses", want: true},
-		{name: "wrong API format", format: "completions"},
-		{name: "custom endpoint", format: "responses", endpoint: "https://models.example.invalid/v1"},
-		{name: "static key", format: "responses", secret: "model-secret"},
+		{name: "credential type, no baseUrl", spec: login(map[string]any{"credentialType": "chatgptOAuth", "apiFormat": "responses"}), want: true},                                 // #nosec G101 -- a credential type name
+		{name: "credential type, wrong API format", spec: login(map[string]any{"credentialType": "chatgptOAuth", "apiFormat": "completions"})},                                     // #nosec G101 -- a credential type name
+		{name: "credential type with a baseUrl", spec: login(map[string]any{"credentialType": "chatgptOAuth", "apiFormat": "responses", "baseUrl": ChatGPTCodexBaseURL})},          // #nosec G101 -- a credential type name
+		{name: "credential type with a static key", spec: with(login(map[string]any{"credentialType": "chatgptOAuth", "apiFormat": "responses"}), "apiKeySecret", "model-secret")}, // #nosec G101 -- Secret name, no secret value
+		{name: "other credential type", spec: login(map[string]any{"credentialType": "apiKey", "apiFormat": "responses"})},
+		{name: "keyless on the Codex backend", spec: codex(), want: true},
+		{name: "keyless on the ChatGPT origin, explicit port", spec: login(map[string]any{"apiFormat": "responses", "baseUrl": "https://ChatGPT.com:443/backend-api/codex"}), want: true},
+		{name: "provider case", spec: with(codex(), "provider", "openai"), want: true},
+		{name: "keyless, wrong API format", spec: login(map[string]any{"apiFormat": "completions", "baseUrl": ChatGPTCodexBaseURL})},
+		{name: "keyless, other origin", spec: login(map[string]any{"apiFormat": "responses", "baseUrl": "https://models.example.invalid/v1"})},
+		{name: "keyless, plain http", spec: login(map[string]any{"apiFormat": "responses", "baseUrl": "http://chatgpt.com/backend-api/codex"})},
+		{name: "keyless, no baseUrl", spec: login(map[string]any{"apiFormat": "responses"})},
+		{name: "Codex backend with a static key", spec: with(codex(), "apiKeySecret", "model-secret")}, // #nosec G101 -- Secret name, no secret value
+		{name: "Codex backend with the Actor's JWT", spec: with(codex(), "actorJwt", map[string]any{})},
+		{name: "Codex backend with token passthrough", spec: with(codex(), "tokenPassthrough", true)},
+		{name: "Codex backend, other provider", spec: with(codex(), "provider", "AzureOpenAI")},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			model := modelConfig(acmeNS, "test-model", map[string]any{
-				"provider": "OpenAI", "apiKeySecret": tt.secret,
-				"openAI": map[string]any{"credentialType": "chatgptOAuth", "apiFormat": tt.format, "baseUrl": tt.endpoint}, // #nosec G101 -- a credential type name
-			}, nil)
-			require.Equal(t, tt.want, IsSubscription(model))
+			require.Equal(t, tt.want, IsSubscription(modelConfig(acmeNS, "test-model", tt.spec, nil)))
 		})
 	}
 }
