@@ -373,6 +373,44 @@ func TestAddBackendRefusals(t *testing.T) {
 	assert.Equal(t, "static", list[0].(map[string]any)["source"])
 }
 
+func TestABackendAnotherManagerRegisteredIsRefused(t *testing.T) {
+	f := newRegistrationFixture(t)
+	doc, err := backend.ParseDocument([]byte("apiVersion: agent-platform.giantswarm.io/v1alpha1\nkind: ModelBackend\nmetadata:\n  name: kserve\nspec:\n  kind: kserve\n  source: cluster-manager\n  kserve:\n    target:\n      servingNamespace: model-serving\n"))
+	require.NoError(t, err)
+	cm, err := doc.ConfigMap(testNamespace)
+	require.NoError(t, err)
+	cm.Labels["app.kubernetes.io/managed-by"] = "cluster-manager"
+	cm.Labels["giantswarm.io/cluster"] = "gpu01"
+	cms := f.client.CoreV1().ConfigMaps(testNamespace)
+	want, err := cms.Create(t.Context(), cm, metav1.CreateOptions{})
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { _, has := f.svc.Has(backend.NameKServe); return has }, 5*time.Second, 20*time.Millisecond)
+	_, err = f.wirer.Ensure(t.Context(), "org/model", backend.AgentEndpoint{Backend: backend.NameKServe, BaseURL: "http://m/v1"})
+	require.NoError(t, err)
+
+	add := map[string]any{"kind": "kserve", "kserve": map[string]any{"servingNamespace": "other"}}
+	for tool, args := range map[string]map[string]any{
+		ToolAddServingBackend:    add,
+		"add_backend":            {"kind": "kserve", "servingNamespace": "other"},
+		ToolRemoveServingBackend: {"name": "kserve"},
+		"remove_backend":         {"name": "kserve"},
+	} {
+		for _, dryRun := range []bool{true, false} {
+			args["dryRun"] = dryRun
+			text, isErr := callTool(t, f.srv, tool, args)
+			require.True(t, isErr, text)
+			assert.Equal(t, "conflict: backend kserve is managed by cluster-manager: change or remove it with cluster-manager", text, "%s dryRun=%v", tool, dryRun)
+		}
+	}
+
+	got, err := cms.Get(t.Context(), cm.Name, metav1.GetOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+	refs, err := f.wirer.List(t.Context())
+	require.NoError(t, err)
+	assert.Len(t, refs, 1, "the refusal comes before the ModelConfigs go")
+}
+
 func TestRemoveBackendDropsModelConfigs(t *testing.T) {
 	f := newRegistrationFixture(t)
 	text, isErr := callTool(t, f.srv, ToolAddServingBackend, map[string]any{"kind": "kserve", "kserve": map[string]any{"servingNamespace": "model-serving"}})
