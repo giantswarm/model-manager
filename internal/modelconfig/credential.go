@@ -47,8 +47,8 @@ func (s *Service) createModelWithNewKey(ctx context.Context, place *Place, reque
 	if s.cfg.CredentialAPI == nil {
 		return nil, fmt.Errorf("%w: new key entry requires credential-api", backend.ErrUnsupported)
 	}
-	if len(request.NewKeyRequestID) > 128 || strings.TrimSpace(request.NewKeyRequestID) == "" {
-		return nil, fmt.Errorf("%w: give a nonempty newKeyRequestId of at most 128 bytes", backend.ErrInvalid)
+	if len(request.RequestID) > 128 || strings.TrimSpace(request.RequestID) == "" {
+		return nil, fmt.Errorf("%w: give a nonempty requestId of at most 128 bytes", backend.ErrInvalid)
 	}
 	person, clientID, err := credentialPerson(ctx)
 	if err != nil {
@@ -81,7 +81,7 @@ func (s *Service) createModelWithNewKey(ctx context.Context, place *Place, reque
 
 	key, field := modelKeyField(request.Provider)
 
-	request.NewKeyRequestID = ""
+	request.RequestID = ""
 	request.Credential = &ModelSecretRef{Name: modelKeyGenerateName + "pending", Key: key}
 	previewOptions := options
 	previewOptions.DryRun = true

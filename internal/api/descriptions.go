@@ -48,7 +48,7 @@ var toolDocs = map[string]toolDoc{
 	},
 	ToolCreateModel: {
 		summary: "Create a ModelConfig that agents can call.",
-		details: "Select an existing credential reference, a ChatGPT subscription, or noCredential for an endpoint that takes no key. baseUrl points an installation model at a custom endpoint. newKeyRequestId opens a credential-api form for a new key. Repeat the same request after saving the key. Apply writes as the caller. Commit proposes the configuration and any new encrypted Secret together in Git.",
+		details: "Select an existing credential reference, a ChatGPT subscription, or noCredential for an endpoint that takes no key. baseUrl points an installation model at a custom endpoint. requestId opens a credential-api form for a new key. Repeat the same request after saving the key. Apply writes as the caller. Commit proposes the configuration and any new encrypted Secret together in Git.",
 	},
 	ToolReplaceModelKey: {
 		summary: "Replace the key used by one model.",

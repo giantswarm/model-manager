@@ -32,23 +32,23 @@ func (r *ModelKeyReplacementResult) KeyInputPage() *ModelKeyInput { return r.Key
 
 // ReplaceKey asks for a new key for one model.
 type ReplaceKey struct {
-	Name            string  `json:"name" doc:"Name of the existing ModelConfig whose key to replace"`
-	NewKeyRequestID string  `json:"newKeyRequestId" maxLength:"128" doc:"Request ID for the key entry form. Repeat the same ID after saving the key"`
-	BaseURL         *string `json:"baseUrl,omitempty" doc:"New address of an installation model's custom endpoint, changed together with the key. Empty returns to the provider's own. Omit to keep the address"`
-	ETag            string  `json:"etag,omitempty" doc:"The etag get_model or list_models answered: refused (conflict) when the model changed since; read it again with get_model"`
+	Name      string  `json:"name" doc:"Name of the existing ModelConfig whose key to replace"`
+	RequestID string  `json:"requestId" maxLength:"128" doc:"Request ID for the key entry form. Repeat the same ID after saving the key"`
+	BaseURL   *string `json:"baseUrl,omitempty" doc:"New address of an installation model's custom endpoint, changed together with the key. Empty returns to the provider's own. Omit to keep the address"`
+	ETag      string  `json:"etag,omitempty" doc:"The etag get_model or list_models answered: refused (conflict) when the model changed since; read it again with get_model"`
 }
 
 // ReplaceModelKey enters a new key for a model. A BaseURL moves the model to
 // that address in the same write, so no key reaches an address it was not
 // entered for.
 func (s *Service) ReplaceModelKey(ctx context.Context, place *Place, request ReplaceKey, options ModelWriteOptions) (*ModelKeyReplacementResult, error) {
-	name, requestID, baseURL := request.Name, request.NewKeyRequestID, request.BaseURL
+	name, requestID, baseURL := request.Name, request.RequestID, request.BaseURL
 	mode, err := modelWriteMode(options.Mode)
 	if err != nil {
 		return nil, err
 	}
 	if len(validation.IsDNS1123Subdomain(name)) != 0 || len(requestID) > 128 || strings.TrimSpace(requestID) == "" {
-		return nil, fmt.Errorf("%w: give a valid model name and a nonempty newKeyRequestId of at most 128 bytes", backend.ErrInvalid)
+		return nil, fmt.Errorf("%w: give a valid model name and a nonempty requestId of at most 128 bytes", backend.ErrInvalid)
 	}
 	if s.cfg.CredentialAPI == nil {
 		return nil, fmt.Errorf("%w: model key replacement requires credential-api", backend.ErrUnsupported)

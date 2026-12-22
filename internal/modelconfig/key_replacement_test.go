@@ -70,7 +70,7 @@ func TestReplaceModelKeyLeavesOtherConsumersOnTheOriginalSecret(t *testing.T) {
 		return len(update.UpdateOptions.DryRun) != 0, update.GetObject(), nil
 	})
 	models := caller.Resource(mcGVR).Namespace(installation)
-	pending, err := s.ReplaceModelKey(ctx, place, ReplaceKey{Name: "first", NewKeyRequestID: "request"}, ModelWriteOptions{})
+	pending, err := s.ReplaceModelKey(ctx, place, ReplaceKey{Name: "first", RequestID: "request"}, ModelWriteOptions{})
 	require.NoError(t, err)
 	require.NotNil(t, pending.KeyInput)
 	first := <-requests
@@ -80,7 +80,7 @@ func TestReplaceModelKeyLeavesOtherConsumersOnTheOriginalSecret(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "shared-key", view(before).CredentialSecret)
 
-	replaced, err := s.ReplaceModelKey(ctx, place, ReplaceKey{Name: "first", NewKeyRequestID: "request"}, ModelWriteOptions{})
+	replaced, err := s.ReplaceModelKey(ctx, place, ReplaceKey{Name: "first", RequestID: "request"}, ModelWriteOptions{})
 	require.NoError(t, err)
 	require.Nil(t, replaced.KeyInput)
 	require.Equal(t, first, <-requests)
@@ -111,14 +111,14 @@ func TestReplaceModelKeyMovesTheAddressWithTheKey(t *testing.T) {
 		return view(object)
 	}
 
-	pending, err := s.ReplaceModelKey(ctx, place, ReplaceKey{Name: "first", NewKeyRequestID: "request", BaseURL: ptr.To(address)}, ModelWriteOptions{})
+	pending, err := s.ReplaceModelKey(ctx, place, ReplaceKey{Name: "first", RequestID: "request", BaseURL: ptr.To(address)}, ModelWriteOptions{})
 	require.NoError(t, err)
 	require.NotNil(t, pending.KeyInput)
 	require.Equal(t, "Replace the key for model first, which is sent to models.example.test", (<-requests).Description)
 	require.Equal(t, "old-key", stored().CredentialSecret)
 	require.Empty(t, stored().BaseURL)
 
-	replaced, err := s.ReplaceModelKey(ctx, place, ReplaceKey{Name: "first", NewKeyRequestID: "request", BaseURL: ptr.To(address)}, ModelWriteOptions{})
+	replaced, err := s.ReplaceModelKey(ctx, place, ReplaceKey{Name: "first", RequestID: "request", BaseURL: ptr.To(address)}, ModelWriteOptions{})
 	require.NoError(t, err)
 	require.Equal(t, address, replaced.Model.BaseURL)
 	require.Equal(t, "tenant-credential-model-abcde", stored().CredentialSecret)
@@ -136,9 +136,9 @@ func TestReplaceModelKeyOpensAnotherFormForAnotherAddress(t *testing.T) {
 		return true, action.(k8stesting.UpdateAction).GetObject(), nil
 	})
 
-	_, err = s.ReplaceModelKey(ctx, place, ReplaceKey{Name: "first", NewKeyRequestID: "request", BaseURL: ptr.To("https://one.example.test")}, ModelWriteOptions{})
+	_, err = s.ReplaceModelKey(ctx, place, ReplaceKey{Name: "first", RequestID: "request", BaseURL: ptr.To("https://one.example.test")}, ModelWriteOptions{})
 	require.NoError(t, err)
-	_, err = s.ReplaceModelKey(ctx, place, ReplaceKey{Name: "first", NewKeyRequestID: "request", BaseURL: ptr.To("https://two.example.test")}, ModelWriteOptions{})
+	_, err = s.ReplaceModelKey(ctx, place, ReplaceKey{Name: "first", RequestID: "request", BaseURL: ptr.To("https://two.example.test")}, ModelWriteOptions{})
 	require.NoError(t, err)
 	require.NotEqual(t, (<-requests).RequestID, (<-requests).RequestID)
 }

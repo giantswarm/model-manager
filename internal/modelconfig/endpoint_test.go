@@ -151,10 +151,10 @@ func TestCreateModelWithoutAKey(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "https://models.example.test/v1", result.Model.BaseURL)
 
-	request.NewKeyRequestID = "request"
+	request.RequestID = "request"
 	_, err = s.CreateModel(t.Context(), place, request, ModelWriteOptions{})
 	require.ErrorIs(t, err, backend.ErrInvalid)
-	request.NewKeyRequestID, request.Subscription = "", true
+	request.RequestID, request.Subscription = "", true
 	_, err = s.CreateModel(t.Context(), place, request, ModelWriteOptions{})
 	require.ErrorIs(t, err, backend.ErrInvalid)
 }

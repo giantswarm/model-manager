@@ -413,7 +413,7 @@ Sizes hub weights (OCI presets from the image), adds serving overhead and vLLM's
 ```text
 Create a ModelConfig that agents can call.
 
-Select an existing credential reference, a ChatGPT subscription, or noCredential for an endpoint that takes no key. baseUrl points an installation model at a custom endpoint. newKeyRequestId opens a credential-api form for a new key. Repeat the same request after saving the key. Apply writes as the caller. Commit proposes the configuration and any new encrypted Secret together in Git.
+Select an existing credential reference, a ChatGPT subscription, or noCredential for an endpoint that takes no key. baseUrl points an installation model at a custom endpoint. requestId opens a credential-api form for a new key. Repeat the same request after saving the key. Apply writes as the caller. Commit proposes the configuration and any new encrypted Secret together in Git.
 ```
 
 ```json
@@ -486,11 +486,6 @@ Select an existing credential reference, a ChatGPT subscription, or noCredential
       "description": "ModelConfig name",
       "type": "string"
     },
-    "newKeyRequestId": {
-      "description": "Request a secure form to enter a new key. Repeat the same model request with this ID after saving the key",
-      "maxLength": 128,
-      "type": "string"
-    },
     "noCredential": {
       "description": "The endpoint takes no key: an installation model of Ollama, or of OpenAI with a baseUrl. Removes the reference to a stored key",
       "type": "boolean"
@@ -521,6 +516,11 @@ Select an existing credential reference, a ChatGPT subscription, or noCredential
     },
     "repository": {
       "description": "mode commit: owner/name where Flux provenance gives none; else it, branch and path must name the target found",
+      "type": "string"
+    },
+    "requestId": {
+      "description": "Request a secure form to enter a new key. Repeat the same model request with this ID after saving the key",
+      "maxLength": 128,
       "type": "string"
     },
     "subscription": {
@@ -1274,11 +1274,6 @@ Enter the new key on credential-api, then repeat the same request. baseUrl moves
       "description": "Name of the existing ModelConfig whose key to replace",
       "type": "string"
     },
-    "newKeyRequestId": {
-      "description": "Request ID for the key entry form. Repeat the same ID after saving the key",
-      "maxLength": 128,
-      "type": "string"
-    },
     "organization": {
       "description": "The organization's name (its Organization). Omit for the platform. Its ModelConfigs; without it, the platform's.",
       "type": "string"
@@ -1294,11 +1289,16 @@ Enter the new key on credential-api, then repeat the same request. baseUrl moves
     "repository": {
       "description": "mode commit: owner/name where Flux provenance gives none; else it, branch and path must name the target found",
       "type": "string"
+    },
+    "requestId": {
+      "description": "Request ID for the key entry form. Repeat the same ID after saving the key",
+      "maxLength": 128,
+      "type": "string"
     }
   },
   "required": [
     "name",
-    "newKeyRequestId"
+    "requestId"
   ],
   "type": "object"
 }
