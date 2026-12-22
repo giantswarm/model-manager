@@ -63,7 +63,7 @@ func (g *GitHubGrants) User(ctx context.Context) (*gitops.GitHubUserAccessToken,
 		return nil, fmt.Errorf("%w: only you can authorize a pull request in your name", backend.ErrForbidden)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%w: commit mode requires your verified platform identity", gitops.ErrAuthRequired)
+		return nil, fmt.Errorf("%w: commit mode requires your verified platform identity", backend.ErrForbidden)
 	}
 	token, err := g.grants.Token(ctx, key)
 	if required, ok := errors.AsType[*thirdparty.AuthorizationRequiredError](err); ok {

@@ -180,7 +180,12 @@ func TestCommitWithAFetchedTokenGitHubRefuses(t *testing.T) {
 			c := NewCommitter(func(string) (Remote, error) { return fake, nil }, func(context.Context) (dynamic.Interface, error) { return cluster(), nil }, gitopstest.DiscoveryFor).WithGitHubUser("model-manager", user)
 
 			_, err := c.Commit(t.Context(), request)
-			require.ErrorIs(t, err, ErrAuthRequired)
+			if status == http.StatusForbidden {
+				require.ErrorIs(t, err, backend.ErrForbidden)
+				require.NotErrorIs(t, err, ErrAuthRequired)
+			} else {
+				require.ErrorIs(t, err, ErrAuthRequired)
+			}
 			assert.Contains(t, err.Error(), "core_auth_login app=model-manager")
 			assert.NotContains(t, err.Error(), "server=model-manager")
 			grant, isGrant := errors.AsType[*ErrGrantRequired](err)

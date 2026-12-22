@@ -292,16 +292,12 @@ func addTool[I, O any](o *operations, s *mcpserver.MCPServer, tool mcp.Tool, run
 	s.AddTool(tool, handle)
 }
 
-// statusGrantRequired is muster's provider App contract: a tool result whose
-// structured status it is names, under apps, the Apps the call needs.
-const statusGrantRequired = "grant_required"
-
 // errResult answers "<code>: <message>". A missing provider App grant also
 // carries {"status": "grant_required", "apps": [<app>]} as structured
 // content, which muster answers with the App's sign-in, and that object
 // serialized in a second text block.
 func errResult(ctx context.Context, err error) *mcp.CallToolResult {
-	status, detail := classify(ctx, err)
+	kind, detail := classify(ctx, err)
 	if grant, ok := errors.AsType[*gitops.ErrGrantRequired](err); ok {
 		structured := map[string]any{"status": detail.Code, "apps": detail.Apps, "message": grant.Reason}
 		if len(detail.PullRequests) > 0 {
@@ -309,7 +305,7 @@ func errResult(ctx context.Context, err error) *mcp.CallToolResult {
 		}
 		return withStructured(mcp.NewToolResultError(detail.Code+": "+grant.Reason), structured)
 	}
-	if status >= http.StatusInternalServerError {
+	if kind.Status >= http.StatusInternalServerError {
 		slog.ErrorContext(ctx, "tool call failed", "code", detail.Code)
 	}
 	message := withoutCode(detail.Message, detail.Code)

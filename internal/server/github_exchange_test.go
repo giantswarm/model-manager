@@ -100,8 +100,8 @@ func TestGitHubExchange(t *testing.T) {
 	for scenario, want := range map[string]expectation{
 		"success":                   {exchanges: 2},
 		"delegated actor":           {sentinel: backend.ErrForbidden},
-		"missing identity token":    {sentinel: gitops.ErrAuthRequired},
-		"missing verified identity": {sentinel: gitops.ErrAuthRequired},
+		"missing identity token":    {sentinel: backend.ErrForbidden},
+		"missing verified identity": {sentinel: backend.ErrForbidden},
 		"no grant":                  {grantRequired: true, exchanges: 1, warned: true},
 		"client refused":            {exchanges: 1, warned: true},
 		"broker error":              {sentinel: backend.ErrUnavailable, exchanges: 1, warned: true},

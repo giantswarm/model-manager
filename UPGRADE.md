@@ -7,6 +7,23 @@ A section is headed with the version that ships it (`## 1.26.0 - <title>`).
 A pull request that adds notes heads them `## Next - <title>`; the release
 renames each `Next` to its version.
 
+## Next - Shared error codes
+
+The error codes that servers share now come from
+[mcp-toolkit](https://github.com/giantswarm/mcp-toolkit/blob/main/docs/problems.md).
+These answers change, on REST and in the code an MCP tool error starts with:
+
+| Failure | Before | Now |
+|---|---|---|
+| GitHub refuses a commit with a 403: the App or the person lacks the permission | 403 `auth_required` | 403 `forbidden` |
+| A commit from a caller without a verified platform identity | 403 `auth_required` | 403 `forbidden` |
+| A commit to a repository the GitHub App is not installed on | 412 `repository_unavailable` | 409 `conflict` |
+
+REST clients switch on `code`, not on `type`: `type` is now `about:blank` when
+the status says it all, with the status text as `title`. `grant_required`,
+`auth_required` and `gitops_owned` point to mcp-toolkit's documentation, and
+only `no_backend` and `does_not_fit` stay in [docs/errors.md](docs/errors.md).
+
 ## Next - OAuth storage in `oauth.storage`
 
 The chart uses helm-mcp-lib 0.14.0, where the OAuth state store, with the

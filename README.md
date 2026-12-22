@@ -83,14 +83,15 @@ Lemonade-backend ADR in the team's decision log.
 | Health | `GET /healthz`, `GET /readyz` | — |
 
 Model references may contain `/` and `:` (`smollm2:135m`, `hf.co/org/repo:Q4_K_M`,
-`Qwen/Qwen3-14B`); path parameters capture the rest of the path. Errors are
-`{"error":{"code":"not_found|invalid_request|unsupported|conflict|gitops_owned|invalid_token|auth_required|grant_required|repository_unavailable|forbidden|does_not_fit|backend_error","message":"…"}}`;
+`Qwen/Qwen3-14B`); path parameters capture the rest of the path. REST errors
+are RFC 9457 problems with a stable `code` ([docs/errors.md](docs/errors.md)):
 `invalid_token` (401, with mcp-oauth's `WWW-Authenticate` challenge) means the
 Kubernetes API rejected the caller's own token (with `--downstream-oauth`):
 sign in again. When model-manager calls with its ServiceAccount, a rejection is
 `backend_error` (502). `auth_required` and `grant_required` (403) mean a commit
 has no usable GitHub authorization; a new bearer for model-manager does not
-change that.
+change that. A commit GitHub refuses with a 403 is `forbidden`: the App or the
+person lacks the permission on the repository.
 `unsupported` (501) means the matching capability flag is false, `does_not_fit`
 (412) that the kserve fit check refused a pull or load, `conflict` (409) also
 that an unqualified reference exists on several backends — repeat the request
@@ -121,10 +122,10 @@ there, as mode commit refuses it too. A ModelConfig reports the owner that appli
 (`list_model_configs`, the inventory held the same way: a leftover reports
 none), and the wiring
 reconciler and the unload, unwire and delete paths leave such a ModelConfig
-alone. `repository_unavailable` (412) means a `mode: commit` call targets a
+alone. `conflict` (409) is also a `mode: commit` call that targets a
 repository model-manager's GitHub App is not installed on (see
 [Commit mode](#commit-mode-the-pull-request-as-the-person)); the message names
-the repository and the App, and nothing was written. `forbidden` (403) means the cluster refused the caller: model-manager
+the repository and the App, and nothing was written. `forbidden` (403) otherwise means the cluster refused the caller: model-manager
 acts as the caller, so their own Kubernetes RBAC decides; retrying does not
 help, and `backend_error` (502) stays for a backend that failed.
 
@@ -1148,7 +1149,7 @@ repository) and the one owning the kagent namespace on model-manager's own
 cluster. Before anything is written, model-manager checks each repository
 with the person's App user token (`GET /repos/{owner}/{repo}`; GitHub answers
 404 for a repository the App is not installed on). One it does not reach
-answers `repository_unavailable` (412), naming the repository, which part
+answers `conflict` (409), naming the repository, which part
 lands there and the App to install; `dryRun` reports the same as
 `commit.unavailable` (and `commit.also[].unavailable`), with no files for that
 repository.
