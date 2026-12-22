@@ -417,10 +417,7 @@ func (o *operations) setDefaultAgentModel(ctx context.Context, input SetDefaultA
 
 type ReplaceAgentModelKeyInput struct {
 	Owner
-	Name            string  `json:"name" doc:"Name of the existing ModelConfig whose key to replace"`
-	NewKeyRequestID string  `json:"newKeyRequestId" maxLength:"128" doc:"Request ID for the key entry form. Repeat the same ID after saving the key"`
-	BaseURL         *string `json:"baseUrl,omitempty" doc:"New address of an installation model's custom endpoint, changed together with the key. Empty returns to the provider's own. Omit to keep the address"`
-	ETag            string  `json:"etag,omitempty" doc:"The etag get_model or list_models answered: refused (conflict) when the model changed since; read it again with get_model"`
+	modelconfig.ReplaceKey
 	modelconfig.ModelWriteOptions
 }
 
@@ -429,5 +426,5 @@ func (o *operations) replaceAgentModelKey(ctx context.Context, input ReplaceAgen
 	if err != nil {
 		return nil, err
 	}
-	return o.modelConfigs.ReplaceModelKey(ctx, place, input.Name, input.NewKeyRequestID, input.BaseURL, input.ETag, input.ModelWriteOptions)
+	return o.modelConfigs.ReplaceModelKey(ctx, place, input.ReplaceKey, input.ModelWriteOptions)
 }

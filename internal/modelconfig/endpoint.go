@@ -52,6 +52,9 @@ func setModelEndpoint(object *unstructured.Unstructured, owner organization.Owne
 			return fmt.Errorf("%w: a new baseUrl needs a new key, or the stored one is sent to the new address: use replace_model_key with baseUrl, or give another credential", backend.ErrInvalid)
 		}
 	}
+	if address != storedURL && key.Name != "" && strings.HasPrefix(strings.ToLower(address), "http:") {
+		return fmt.Errorf("%w: a model with a key needs an https baseUrl, or the key is sent unencrypted", backend.ErrInvalid)
+	}
 	if (changes.NoCredential || changes.BaseURL != nil) && key.Name == "" && !worksWithoutKey(provider(object), address) {
 		return fmt.Errorf("%w: only Ollama, or OpenAI with a baseUrl, works without a key", backend.ErrInvalid)
 	}

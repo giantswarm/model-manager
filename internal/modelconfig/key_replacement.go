@@ -30,10 +30,19 @@ type ModelKeyReplacementResult struct {
 // KeyInputPage is the key form the replacement waits on, nil when none.
 func (r *ModelKeyReplacementResult) KeyInputPage() *ModelKeyInput { return r.KeyInput }
 
-// ReplaceModelKey enters a new key for a model. A baseURL moves the model to
+// ReplaceKey asks for a new key for one model.
+type ReplaceKey struct {
+	Name            string  `json:"name" doc:"Name of the existing ModelConfig whose key to replace"`
+	NewKeyRequestID string  `json:"newKeyRequestId" maxLength:"128" doc:"Request ID for the key entry form. Repeat the same ID after saving the key"`
+	BaseURL         *string `json:"baseUrl,omitempty" doc:"New address of an installation model's custom endpoint, changed together with the key. Empty returns to the provider's own. Omit to keep the address"`
+	ETag            string  `json:"etag,omitempty" doc:"The etag get_model or list_models answered: refused (conflict) when the model changed since; read it again with get_model"`
+}
+
+// ReplaceModelKey enters a new key for a model. A BaseURL moves the model to
 // that address in the same write, so no key reaches an address it was not
-// entered for; nil keeps the address.
-func (s *Service) ReplaceModelKey(ctx context.Context, place *Place, name, requestID string, baseURL *string, etag string, options ModelWriteOptions) (*ModelKeyReplacementResult, error) {
+// entered for.
+func (s *Service) ReplaceModelKey(ctx context.Context, place *Place, request ReplaceKey, options ModelWriteOptions) (*ModelKeyReplacementResult, error) {
+	name, requestID, baseURL := request.Name, request.NewKeyRequestID, request.BaseURL
 	mode, err := modelWriteMode(options.Mode)
 	if err != nil {
 		return nil, err
@@ -56,7 +65,7 @@ func (s *Service) ReplaceModelKey(ctx context.Context, place *Place, name, reque
 	if err := requireEditableModel(existing); err != nil {
 		return nil, err
 	}
-	if err := s.checkETag(place, existing, etag); err != nil {
+	if err := s.checkETag(place, existing, request.ETag); err != nil {
 		return nil, err
 	}
 	current := view(existing)

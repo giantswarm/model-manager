@@ -107,6 +107,10 @@ func TestModelEndpoint(t *testing.T) {
 		"credential in the URL": {
 			spec: map[string]any{"provider": "OpenAI"}, changes: ModelChanges{BaseURL: ptr.To(address + "?token=hunter2"), NoCredential: true}, refusal: "must not carry a credential",
 		},
+		"key over plain HTTP": {
+			spec:    map[string]any{"provider": "OpenAI"},
+			changes: ModelChanges{BaseURL: ptr.To("HTTP://models.example.test/v1"), Credential: otherKey}, refusal: "needs an https baseUrl",
+		},
 		"key and no key": {
 			spec: map[string]any{"provider": "OpenAI"}, changes: ModelChanges{Credential: otherKey, NoCredential: true}, refusal: "not both",
 		},
