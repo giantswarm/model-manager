@@ -43,6 +43,10 @@ type ModelConfig struct {
 	// BaseURL is the address of a custom endpoint, without a credential
 	// written into it.
 	BaseURL string `json:"baseUrl,omitempty"`
+	// ProjectID and Location are the Google project and location of a Vertex
+	// AI model.
+	ProjectID string `json:"projectID,omitempty"`
+	Location  string `json:"location,omitempty"`
 	// Accepted and ResolvedRefs mirror kagent's conditions, nil while
 	// unreported. Message is the Accepted condition's.
 	Accepted     *bool  `json:"accepted"`
@@ -154,6 +158,7 @@ func view(item *unstructured.Unstructured) ModelConfig {
 		mc.CredentialKey, _, _ = unstructured.NestedString(item.Object, "spec", "apiKeySecretKey")
 	}
 	mc.BaseURL = httpx.RedactEndpointURL(endpointURL(item))
+	mc.ProjectID, mc.Location = vertex(item)
 	conds, _, _ := unstructured.NestedSlice(item.Object, "status", "conditions")
 	mc.Accepted, mc.Message = condition(conds, conditionAccepted)
 	mc.ResolvedRefs, _ = condition(conds, conditionResolvedRefs)

@@ -460,7 +460,7 @@ Select an existing credential reference, a ChatGPT subscription, or noCredential
       "type": "boolean"
     },
     "location": {
-      "description": "Google location for Vertex AI",
+      "description": "Google location of a Vertex AI model, such as global or europe-west1",
       "type": "string"
     },
     "maxTokens": {
@@ -499,7 +499,7 @@ Select an existing credential reference, a ChatGPT subscription, or noCredential
       "type": "string"
     },
     "projectID": {
-      "description": "Google project ID for Vertex AI",
+      "description": "Google project ID of a Vertex AI model",
       "type": "string"
     },
     "promptCaching": {
@@ -1755,7 +1755,7 @@ Also removes a leftover without an instance label (written before model-manager 
 ## `update_model`
 
 ```text
-Change a model's identifier, display name, settings or existing credential reference.
+Change a model's identifier, display name, settings, Vertex AI project and location, or existing credential reference.
 
 Omitted properties keep their current values. A model with a key changes its baseUrl through replace_model_key. Commit changes the manifest in Git. Models owned by Helm are edited through Helm values.
 ```
@@ -1807,6 +1807,10 @@ Omitted properties keep their current values. A model with a key changes its bas
       "description": "The etag get_model or list_models answered: refused (conflict) when the model changed since; read it again with get_model",
       "type": "string"
     },
+    "location": {
+      "description": "Google location of a Vertex AI model, such as global or europe-west1",
+      "type": "string"
+    },
     "maxTokens": {
       "description": "Maximum output tokens. Zero uses the provider default",
       "format": "int64",
@@ -1840,6 +1844,10 @@ Omitted properties keep their current values. A model with a key changes its bas
     },
     "path": {
       "description": "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under <path>/model-manager/",
+      "type": "string"
+    },
+    "projectID": {
+      "description": "Google project ID of a Vertex AI model",
       "type": "string"
     },
     "promptCaching": {

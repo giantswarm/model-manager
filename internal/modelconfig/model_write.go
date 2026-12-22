@@ -3,7 +3,6 @@ package modelconfig
 import (
 	"context"
 	"fmt"
-	"regexp"
 	"strings"
 
 	"github.com/giantswarm/mcp-toolkit/k8s/organization"
@@ -33,6 +32,8 @@ type ModelChanges struct {
 	CacheTTL      *string         `json:"cacheTTL,omitempty" doc:"Prompt cache lifetime. Empty removes the override"`
 	Credential    *ModelSecretRef `json:"credential,omitempty" doc:"Existing Secret reference. Omit to keep the current reference on update"`
 	BaseURL       *string         `json:"baseUrl,omitempty" doc:"Custom endpoint of an installation model (OpenAI, Anthropic, Ollama). Empty removes it. With a stored key, change it through replace_model_key"`
+	ProjectID     *string         `json:"projectID,omitempty" doc:"Google project ID of a Vertex AI model"`
+	Location      *string         `json:"location,omitempty" doc:"Google location of a Vertex AI model, such as global or europe-west1"`
 	NoCredential  bool            `json:"noCredential,omitempty" doc:"The endpoint takes no key: an installation model of Ollama, or of OpenAI with a baseUrl. Removes the reference to a stored key"`
 }
 
@@ -41,8 +42,6 @@ type CreateModel struct {
 	Name         string `json:"name" doc:"ModelConfig name"`
 	Provider     string `json:"provider" doc:"Kagent ModelConfig provider, such as Anthropic or OpenAI"`
 	Subscription bool   `json:"subscription,omitempty" doc:"Use the session owner's ChatGPT subscription with OpenAI"`
-	ProjectID    string `json:"projectID,omitempty" doc:"Google project ID for Vertex AI"`
-	Location     string `json:"location,omitempty" doc:"Google location for Vertex AI"`
 	ModelChanges
 }
 
@@ -122,9 +121,6 @@ func (s *Service) createModel(ctx context.Context, place *Place, request CreateM
 	spec := map[string]any{"provider": request.Provider}
 	if request.Subscription {
 		spec["openAI"] = map[string]any{"credentialType": chatGPTSubscription, "apiFormat": "responses"}
-	}
-	if err := configureVertex(spec, request.Provider, request.ProjectID, request.Location); err != nil {
-		return nil, err
 	}
 	object := &unstructured.Unstructured{Object: map[string]any{"spec": spec}}
 	object.SetAPIVersion(s.cfg.APIVersion())
@@ -250,29 +246,6 @@ func requireEditableModel(object *unstructured.Unstructured) error {
 	return nil
 }
 
-var vertexProject = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
-var vertexLocation = regexp.MustCompile(`^(global|us|eu|[a-z]+-[a-z]+[0-9]+)$`)
-
-func configureVertex(spec map[string]any, provider, project, location string) error {
-	var block string
-	switch provider {
-	case "AnthropicVertexAI":
-		block = "anthropicVertexAI"
-	case "GeminiVertexAI":
-		block = "geminiVertexAI"
-	default:
-		if project != "" || location != "" {
-			return fmt.Errorf("%w: projectID and location are for Vertex AI providers", backend.ErrInvalid)
-		}
-		return nil
-	}
-	if !vertexProject.MatchString(project) || !vertexLocation.MatchString(location) {
-		return fmt.Errorf("%w: Vertex AI requires a Google project ID and location", backend.ErrInvalid)
-	}
-	spec[block] = map[string]any{"projectID": project, "location": location}
-	return nil
-}
-
 func applyModelChanges(object *unstructured.Unstructured, owner organization.Owner, changes ModelChanges) error {
 	if changes.Model != nil {
 		if strings.TrimSpace(*changes.Model) == "" {
@@ -284,6 +257,9 @@ func applyModelChanges(object *unstructured.Unstructured, owner organization.Own
 	}
 	toolkitk8s.SetDisplayName(object, changes.DisplayName)
 	if err := setModelEndpoint(object, owner, changes); err != nil {
+		return err
+	}
+	if err := setVertex(object, changes); err != nil {
 		return err
 	}
 	return writeModelSettings(object, changes)

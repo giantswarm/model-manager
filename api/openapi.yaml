@@ -129,6 +129,9 @@ components:
           type: string
         keyState:
           type: string
+        location:
+          description: Google location of a Vertex AI model
+          type: string
         managedBy:
           type: string
         maxTokens:
@@ -144,6 +147,9 @@ components:
           type: string
         permissions:
           $ref: "#/components/schemas/ModelConfigPermissions"
+        projectID:
+          description: Google project ID of a Vertex AI model
+          type: string
         promptCaching:
           type: boolean
         provider:
@@ -403,7 +409,7 @@ components:
           description: Check the change without writing
           type: boolean
         location:
-          description: Google location for Vertex AI
+          description: Google location of a Vertex AI model, such as global or europe-west1
           type: string
         maxTokens:
           description: Maximum output tokens. Zero uses the provider default
@@ -433,7 +439,7 @@ components:
           description: "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under <path>/model-manager/"
           type: string
         projectID:
-          description: Google project ID for Vertex AI
+          description: Google project ID of a Vertex AI model
           type: string
         promptCaching:
           description: Enable prompt caching on a provider that supports it
@@ -1392,6 +1398,9 @@ components:
           type: string
         keyState:
           type: string
+        location:
+          description: Google location of a Vertex AI model
+          type: string
         managedBy:
           type: string
         maxTokens:
@@ -1407,6 +1416,9 @@ components:
           type: string
         permissions:
           $ref: "#/components/schemas/ModelConfigPermissions"
+        projectID:
+          description: Google project ID of a Vertex AI model
+          type: string
         promptCaching:
           type: boolean
         provider:
@@ -2484,6 +2496,9 @@ components:
         etag:
           description: "The etag get_model or list_models answered: refused (conflict) when the model changed since; read it again with get_model"
           type: string
+        location:
+          description: Google location of a Vertex AI model, such as global or europe-west1
+          type: string
         maxTokens:
           description: Maximum output tokens. Zero uses the provider default
           format: int64
@@ -2510,6 +2525,9 @@ components:
           type: string
         path:
           description: "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under <path>/model-manager/"
+          type: string
+        projectID:
+          description: Google project ID of a Vertex AI model
           type: string
         promptCaching:
           description: Enable prompt caching on a provider that supports it
@@ -3015,7 +3033,7 @@ paths:
           description: OK
         "401":
           $ref: "#/components/responses/Unauthorized"
-      summary: Change a model's identifier, display name, settings or existing credential reference.
+      summary: Change a model's identifier, display name, settings, Vertex AI project and location, or existing credential reference.
       x-mcp-tool: update_model
   /api/v1/model-configs/{name}:
     delete:
