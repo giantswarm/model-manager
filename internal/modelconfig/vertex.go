@@ -34,7 +34,8 @@ func vertex(object *unstructured.Unstructured) (project, location string) {
 }
 
 // setVertex writes the Google project and location changes sends. A Vertex AI
-// model needs both, so one without them is refused.
+// model needs both. Only a value sent is checked, so a stored one this check
+// does not know never blocks changing the other.
 func setVertex(object *unstructured.Unstructured, changes ModelChanges) error {
 	block, ok := vertexBlocks[provider(object)]
 	if !ok {
@@ -44,15 +45,27 @@ func setVertex(object *unstructured.Unstructured, changes ModelChanges) error {
 		return nil
 	}
 	project, location := vertex(object)
-	if changes.ProjectID == nil && changes.Location == nil && project != "" && location != "" {
-		return nil
+	for _, field := range []struct {
+		name, what, stored string
+		sent               *string
+		valid              *regexp.Regexp
+	}{
+		{"projectID", "Google project ID", project, changes.ProjectID, vertexProject},
+		{"location", "Google location", location, changes.Location, vertexLocation},
+	} {
+		value := ptr.Deref(field.sent, field.stored)
+		if value == "" {
+			return fmt.Errorf("%w: a Vertex AI model requires %s", backend.ErrInvalid, field.name)
+		}
+		if field.sent == nil {
+			continue
+		}
+		if !field.valid.MatchString(value) {
+			return fmt.Errorf("%w: %s %q is not a valid %s", backend.ErrInvalid, field.name, value, field.what)
+		}
+		if err := unstructured.SetNestedField(object.Object, value, "spec", block, field.name); err != nil {
+			return err
+		}
 	}
-	project, location = ptr.Deref(changes.ProjectID, project), ptr.Deref(changes.Location, location)
-	if !vertexProject.MatchString(project) || !vertexLocation.MatchString(location) {
-		return fmt.Errorf("%w: Vertex AI requires a Google project ID and location", backend.ErrInvalid)
-	}
-	if err := unstructured.SetNestedField(object.Object, project, "spec", block, "projectID"); err != nil {
-		return err
-	}
-	return unstructured.SetNestedField(object.Object, location, "spec", block, "location")
+	return nil
 }

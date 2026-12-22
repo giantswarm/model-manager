@@ -31,11 +31,11 @@ func TestVertexProjectAndLocation(t *testing.T) {
 		"a new model without a location": {
 			provider: "AnthropicVertexAI",
 			changes:  ModelChanges{ProjectID: ptr.To("acme-models")},
-			refused:  "requires a Google project ID and location",
+			refused:  "requires location",
 		},
 		"a new model without either": {
 			provider: "AnthropicVertexAI",
-			refused:  "requires a Google project ID and location",
+			refused:  "requires projectID",
 		},
 		"the location alone": {
 			provider: "AnthropicVertexAI", stored: stored("acme-models", "us-east5"),
@@ -50,12 +50,22 @@ func TestVertexProjectAndLocation(t *testing.T) {
 		"an empty location": {
 			provider: "AnthropicVertexAI", stored: stored("acme-models", "us-east5"),
 			changes: ModelChanges{Location: ptr.To("")},
-			refused: "requires a Google project ID and location",
+			refused: "requires location",
 		},
 		"another change keeps a stored location this check does not know": {
 			provider: "AnthropicVertexAI", stored: stored("acme-models", "Somewhere"),
 			changes: ModelChanges{DisplayName: ptr.To("Renamed")},
 			project: "acme-models", location: "Somewhere",
+		},
+		"the location alone keeps a stored project this check does not know": {
+			provider: "AnthropicVertexAI", stored: stored("example.com:models", "us-east5"),
+			changes: ModelChanges{Location: ptr.To("europe-west1")},
+			project: "example.com:models", location: "europe-west1",
+		},
+		"a malformed location": {
+			provider: "AnthropicVertexAI", stored: stored("acme-models", "us-east5"),
+			changes: ModelChanges{Location: ptr.To("Europe")},
+			refused: `location "Europe" is not a valid Google location`,
 		},
 		"another provider": {
 			provider: "Anthropic",
