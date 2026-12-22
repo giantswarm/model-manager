@@ -12,7 +12,7 @@ import (
 
 // modelKeyInput names credential-api's model key form in inputRequests. The
 // requestState is sealed for the caller, the tool and its arguments, which
-// carry newKeyRequestId, so one key serves every operation.
+// carry requestId, so one key serves every operation.
 const modelKeyInput = "model-key"
 
 const modelKeyInputMessage = "Enter the model key on credential-api, then repeat the same model request."

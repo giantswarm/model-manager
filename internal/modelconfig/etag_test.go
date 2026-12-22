@@ -171,6 +171,6 @@ func TestReplaceModelKeyRefusesAStaleETagBeforeAskingForAKey(t *testing.T) {
 	_, err = s.UpdateModel(ctx, place, "first", ModelChanges{DisplayName: new("Renamed")}, "", ModelWriteOptions{})
 	require.NoError(t, err)
 
-	_, err = s.ReplaceModelKey(ctx, place, "first", "request", read.ETag, ModelWriteOptions{})
+	_, err = s.ReplaceModelKey(ctx, place, ReplaceKey{Name: "first", RequestID: "request", ETag: read.ETag}, ModelWriteOptions{})
 	require.ErrorIs(t, err, backend.ErrConflict)
 }

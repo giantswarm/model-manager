@@ -12,6 +12,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apiserver/pkg/authorization/authorizer"
 
+	"github.com/giantswarm/mcp-toolkit/httpx"
 	toolkitk8s "github.com/giantswarm/mcp-toolkit/k8s"
 
 	"github.com/giantswarm/model-manager/internal/backend"
@@ -39,6 +40,9 @@ type ModelConfig struct {
 	Namespace string `json:"namespace"`
 	Provider  string `json:"provider,omitempty"`
 	Model     string `json:"model,omitempty"`
+	// BaseURL is the address of a custom endpoint, without a credential
+	// written into it.
+	BaseURL string `json:"baseUrl,omitempty"`
 	// Accepted and ResolvedRefs mirror kagent's conditions, nil while
 	// unreported. Message is the Accepted condition's.
 	Accepted     *bool  `json:"accepted"`
@@ -149,6 +153,7 @@ func view(item *unstructured.Unstructured) ModelConfig {
 	if mc.CredentialSecret, _, _ = unstructured.NestedString(item.Object, "spec", "apiKeySecret"); mc.CredentialSecret != "" {
 		mc.CredentialKey, _, _ = unstructured.NestedString(item.Object, "spec", "apiKeySecretKey")
 	}
+	mc.BaseURL = httpx.RedactEndpointURL(endpointURL(item))
 	conds, _, _ := unstructured.NestedSlice(item.Object, "status", "conditions")
 	mc.Accepted, mc.Message = condition(conds, conditionAccepted)
 	mc.ResolvedRefs, _ = condition(conds, conditionResolvedRefs)

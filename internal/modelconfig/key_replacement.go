@@ -30,13 +30,25 @@ type ModelKeyReplacementResult struct {
 // KeyInputPage is the key form the replacement waits on, nil when none.
 func (r *ModelKeyReplacementResult) KeyInputPage() *ModelKeyInput { return r.KeyInput }
 
-func (s *Service) ReplaceModelKey(ctx context.Context, place *Place, name, requestID, etag string, options ModelWriteOptions) (*ModelKeyReplacementResult, error) {
+// ReplaceKey asks for a new key for one model.
+type ReplaceKey struct {
+	Name      string  `json:"name" doc:"Name of the existing ModelConfig whose key to replace"`
+	RequestID string  `json:"requestId" maxLength:"128" doc:"Request ID for the key entry form. Repeat the same ID after saving the key"`
+	BaseURL   *string `json:"baseUrl,omitempty" doc:"New address of an installation model's custom endpoint, changed together with the key. Empty returns to the provider's own. Omit to keep the address"`
+	ETag      string  `json:"etag,omitempty" doc:"The etag get_model or list_models answered: refused (conflict) when the model changed since; read it again with get_model"`
+}
+
+// ReplaceModelKey enters a new key for a model. A BaseURL moves the model to
+// that address in the same write, so no key reaches an address it was not
+// entered for.
+func (s *Service) ReplaceModelKey(ctx context.Context, place *Place, request ReplaceKey, options ModelWriteOptions) (*ModelKeyReplacementResult, error) {
+	name, requestID, baseURL := request.Name, request.RequestID, request.BaseURL
 	mode, err := modelWriteMode(options.Mode)
 	if err != nil {
 		return nil, err
 	}
 	if len(validation.IsDNS1123Subdomain(name)) != 0 || len(requestID) > 128 || strings.TrimSpace(requestID) == "" {
-		return nil, fmt.Errorf("%w: give a valid model name and a nonempty newKeyRequestId of at most 128 bytes", backend.ErrInvalid)
+		return nil, fmt.Errorf("%w: give a valid model name and a nonempty requestId of at most 128 bytes", backend.ErrInvalid)
 	}
 	if s.cfg.CredentialAPI == nil {
 		return nil, fmt.Errorf("%w: model key replacement requires credential-api", backend.ErrUnsupported)
@@ -53,7 +65,7 @@ func (s *Service) ReplaceModelKey(ctx context.Context, place *Place, name, reque
 	if err := requireEditableModel(existing); err != nil {
 		return nil, err
 	}
-	if err := s.checkETag(place, existing, etag); err != nil {
+	if err := s.checkETag(place, existing, request.ETag); err != nil {
 		return nil, err
 	}
 	current := view(existing)
@@ -90,7 +102,11 @@ func (s *Service) ReplaceModelKey(ctx context.Context, place *Place, name, reque
 			if config.Provider != current.Provider || config.CredentialSecret != current.CredentialSecret || config.CredentialKey != current.CredentialKey {
 				return fmt.Errorf("%w: the model's credential reference changed", backend.ErrConflict)
 			}
-			return setModelSecret(object, place.Owner, reference)
+			// A manifest without an address is one admission fills in.
+			if source := endpointURL(object); baseURL == nil && source != "" && source != endpointURL(existing) {
+				return fmt.Errorf("%w: the model's baseUrl in Git differs from the running one", backend.ErrConflict)
+			}
+			return setModelEndpoint(object, place.Owner, ModelChanges{Credential: &reference, BaseURL: baseURL})
 		}
 		desired := existing.DeepCopy()
 		if err := change(desired); err != nil {
@@ -134,10 +150,13 @@ func (s *Service) ReplaceModelKey(ctx context.Context, place *Place, name, reque
 		return result, nil
 	}
 
+	// The key is bound to the address it is entered for: the requested one, or
+	// the one stored now.
+	address := ptr.Deref(baseURL, endpointURL(existing))
 	intent, err := json.Marshal(struct {
 		Identity []string
 		Target   gitops.ModelKeyTarget
-	}{[]string{"replace_model_key", person.Issuer, person.Subject, clientID, place.Namespace, name, string(existing.GetUID()), current.Provider, mode, requestID}, target})
+	}{[]string{"replace_model_key", person.Issuer, person.Subject, clientID, place.Namespace, name, string(existing.GetUID()), current.Provider, address, mode, requestID}, target})
 	if err != nil {
 		return nil, fmt.Errorf("%w: invalid credential request", backend.ErrInvalid)
 	}
@@ -147,7 +166,7 @@ func (s *Service) ReplaceModelKey(ctx context.Context, place *Place, name, reque
 		GenerateName: modelKeyGenerateName, Mode: mode, Verb: client.VerbCreate, Recipients: target.Recipients,
 		Consumers:   []client.Consumer{{Kind: "ModelConfig", Name: name}},
 		Fields:      client.Fields{Type: "object", Required: []string{key}, Properties: map[string]client.Field{key: field}},
-		Description: "Replace the key for model " + name,
+		Description: "Replace the key for model " + name + keyDestination(address),
 	})
 	if err != nil {
 		return nil, err

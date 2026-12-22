@@ -68,7 +68,7 @@ func TestCreateModelWithNewKeyUsesTheSameCredentialOperation(t *testing.T) {
 		return len(create.CreateOptions.DryRun) != 0, create.GetObject(), nil
 	})
 	models := caller.Resource(mcGVR).Namespace(installation)
-	input := CreateModel{Name: "example", Provider: "OpenAI", NewKeyRequestID: "request", ModelChanges: ModelChanges{Model: ptr.To("test-model")}}
+	input := CreateModel{Name: "example", Provider: "OpenAI", RequestID: "request", ModelChanges: ModelChanges{Model: ptr.To("test-model")}}
 
 	pending, err := s.CreateModel(ctx, place, input, ModelWriteOptions{})
 	require.NoError(t, err)
@@ -126,7 +126,7 @@ func TestCreateModelWithNewKeyPreviewsExplicitCommitTarget(t *testing.T) {
 	})
 
 	preview, err := s.CreateModel(ctx, place, CreateModel{
-		Name: "example", Provider: "OpenAI", NewKeyRequestID: "request", ModelChanges: ModelChanges{Model: ptr.To("test-model")},
+		Name: "example", Provider: "OpenAI", RequestID: "request", ModelChanges: ModelChanges{Model: ptr.To("test-model")},
 	}, ModelWriteOptions{Mode: "commit", DryRun: true, Repository: repository.String(), Branch: "test", Path: "platform"})
 	require.NoError(t, err)
 	require.NotNil(t, preview.Commit)

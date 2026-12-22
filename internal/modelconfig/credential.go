@@ -19,6 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/validation"
+	"k8s.io/utils/ptr"
 
 	"github.com/giantswarm/model-manager/internal/backend"
 	"github.com/giantswarm/model-manager/internal/gitops"
@@ -46,8 +47,8 @@ func (s *Service) createModelWithNewKey(ctx context.Context, place *Place, reque
 	if s.cfg.CredentialAPI == nil {
 		return nil, fmt.Errorf("%w: new key entry requires credential-api", backend.ErrUnsupported)
 	}
-	if len(request.NewKeyRequestID) > 128 || strings.TrimSpace(request.NewKeyRequestID) == "" {
-		return nil, fmt.Errorf("%w: give a nonempty newKeyRequestId of at most 128 bytes", backend.ErrInvalid)
+	if len(request.RequestID) > 128 || strings.TrimSpace(request.RequestID) == "" {
+		return nil, fmt.Errorf("%w: give a nonempty requestId of at most 128 bytes", backend.ErrInvalid)
 	}
 	person, clientID, err := credentialPerson(ctx)
 	if err != nil {
@@ -80,7 +81,7 @@ func (s *Service) createModelWithNewKey(ctx context.Context, place *Place, reque
 
 	key, field := modelKeyField(request.Provider)
 
-	request.NewKeyRequestID = ""
+	request.RequestID = ""
 	request.Credential = &ModelSecretRef{Name: modelKeyGenerateName + "pending", Key: key}
 	previewOptions := options
 	previewOptions.DryRun = true
@@ -100,7 +101,7 @@ func (s *Service) createModelWithNewKey(ctx context.Context, place *Place, reque
 		GenerateName: modelKeyGenerateName, Mode: mode, Verb: client.VerbCreate, Recipients: target.Recipients,
 		Consumers:   []client.Consumer{{Kind: "ModelConfig", Name: request.Name}},
 		Fields:      client.Fields{Type: "object", Required: []string{key}, Properties: map[string]client.Field{key: field}},
-		Description: "Enter a key for model " + request.Name,
+		Description: "Enter a key for model " + request.Name + keyDestination(ptr.Deref(request.BaseURL, "")),
 	})
 	if err != nil {
 		return nil, err

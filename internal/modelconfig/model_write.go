@@ -32,15 +32,17 @@ type ModelChanges struct {
 	PromptCaching *bool           `json:"promptCaching,omitempty" doc:"Enable prompt caching on a provider that supports it"`
 	CacheTTL      *string         `json:"cacheTTL,omitempty" doc:"Prompt cache lifetime. Empty removes the override"`
 	Credential    *ModelSecretRef `json:"credential,omitempty" doc:"Existing Secret reference. Omit to keep the current reference on update"`
+	BaseURL       *string         `json:"baseUrl,omitempty" doc:"Custom endpoint of an installation model (OpenAI, Anthropic, Ollama). Empty removes it. With a stored key, change it through replace_model_key"`
+	NoCredential  bool            `json:"noCredential,omitempty" doc:"The endpoint takes no key: an installation model of Ollama, or of OpenAI with a baseUrl. Removes the reference to a stored key"`
 }
 
 type CreateModel struct {
-	NewKeyRequestID string `json:"newKeyRequestId,omitempty" maxLength:"128" doc:"Request a secure form to enter a new key. Repeat the same model request with this ID after saving the key"`
-	Name            string `json:"name" doc:"ModelConfig name"`
-	Provider        string `json:"provider" doc:"Kagent ModelConfig provider, such as Anthropic or OpenAI"`
-	Subscription    bool   `json:"subscription,omitempty" doc:"Use the session owner's ChatGPT subscription with OpenAI"`
-	ProjectID       string `json:"projectID,omitempty" doc:"Google project ID for Vertex AI"`
-	Location        string `json:"location,omitempty" doc:"Google location for Vertex AI"`
+	RequestID    string `json:"requestId,omitempty" maxLength:"128" doc:"Request a secure form to enter a new key. Repeat the same model request with this ID after saving the key"`
+	Name         string `json:"name" doc:"ModelConfig name"`
+	Provider     string `json:"provider" doc:"Kagent ModelConfig provider, such as Anthropic or OpenAI"`
+	Subscription bool   `json:"subscription,omitempty" doc:"Use the session owner's ChatGPT subscription with OpenAI"`
+	ProjectID    string `json:"projectID,omitempty" doc:"Google project ID for Vertex AI"`
+	Location     string `json:"location,omitempty" doc:"Google location for Vertex AI"`
 	ModelChanges
 }
 
@@ -99,9 +101,9 @@ func (s *Service) CreateModel(ctx context.Context, place *Place, request CreateM
 	if len(validation.IsDNS1123Subdomain(request.Name)) != 0 || strings.TrimSpace(request.Provider) == "" || request.Model == nil || strings.TrimSpace(*request.Model) == "" {
 		return nil, fmt.Errorf("%w: a valid name, provider and model identifier are required", backend.ErrInvalid)
 	}
-	if request.NewKeyRequestID != "" {
-		if request.Subscription || request.Credential != nil {
-			return nil, fmt.Errorf("%w: new key entry requires a model without a subscription or existing credential reference", backend.ErrInvalid)
+	if request.RequestID != "" {
+		if request.Subscription || request.Credential != nil || request.NoCredential {
+			return nil, fmt.Errorf("%w: new key entry requires a model without a subscription, existing credential reference or noCredential", backend.ErrInvalid)
 		}
 		return s.createModelWithNewKey(ctx, place, request, options, mode)
 	}
@@ -110,11 +112,11 @@ func (s *Service) CreateModel(ctx context.Context, place *Place, request CreateM
 
 func (s *Service) createModel(ctx context.Context, place *Place, request CreateModel, options ModelWriteOptions, mode string, encryptedKey *gitops.EncryptedModelKey) (*ModelCreationResult, error) {
 	if request.Subscription {
-		if request.Provider != "OpenAI" || request.Credential != nil {
-			return nil, fmt.Errorf("%w: a subscription model uses OpenAI without a credential reference", backend.ErrInvalid)
+		if request.Provider != "OpenAI" || request.Credential != nil || request.NoCredential {
+			return nil, fmt.Errorf("%w: a subscription model uses OpenAI without a credential reference or noCredential", backend.ErrInvalid)
 		}
-	} else if request.Credential == nil {
-		return nil, fmt.Errorf("%w: give an existing credential reference", backend.ErrInvalid)
+	} else if request.Credential == nil && !request.NoCredential {
+		return nil, fmt.Errorf("%w: give an existing credential reference, or noCredential for an endpoint that takes no key", backend.ErrInvalid)
 	}
 
 	spec := map[string]any{"provider": request.Provider}
@@ -281,10 +283,8 @@ func applyModelChanges(object *unstructured.Unstructured, owner organization.Own
 		}
 	}
 	toolkitk8s.SetDisplayName(object, changes.DisplayName)
-	if changes.Credential != nil {
-		if err := setModelSecret(object, owner, *changes.Credential); err != nil {
-			return err
-		}
+	if err := setModelEndpoint(object, owner, changes); err != nil {
+		return err
 	}
 	return writeModelSettings(object, changes)
 }
