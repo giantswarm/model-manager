@@ -30,7 +30,10 @@ type ModelKeyReplacementResult struct {
 // KeyInputPage is the key form the replacement waits on, nil when none.
 func (r *ModelKeyReplacementResult) KeyInputPage() *ModelKeyInput { return r.KeyInput }
 
-func (s *Service) ReplaceModelKey(ctx context.Context, place *Place, name, requestID, etag string, options ModelWriteOptions) (*ModelKeyReplacementResult, error) {
+// ReplaceModelKey enters a new key for a model. A baseURL moves the model to
+// that address in the same write, so no key reaches an address it was not
+// entered for; nil keeps the address.
+func (s *Service) ReplaceModelKey(ctx context.Context, place *Place, name, requestID string, baseURL *string, etag string, options ModelWriteOptions) (*ModelKeyReplacementResult, error) {
 	mode, err := modelWriteMode(options.Mode)
 	if err != nil {
 		return nil, err
@@ -90,7 +93,11 @@ func (s *Service) ReplaceModelKey(ctx context.Context, place *Place, name, reque
 			if config.Provider != current.Provider || config.CredentialSecret != current.CredentialSecret || config.CredentialKey != current.CredentialKey {
 				return fmt.Errorf("%w: the model's credential reference changed", backend.ErrConflict)
 			}
-			return setModelSecret(object, place.Owner, reference)
+			// A manifest without an address is one admission fills in.
+			if source := endpointURL(object); baseURL == nil && source != "" && source != endpointURL(existing) {
+				return fmt.Errorf("%w: the model's baseUrl in Git differs from the running one", backend.ErrConflict)
+			}
+			return setModelEndpoint(object, place.Owner, ModelChanges{Credential: &reference, BaseURL: baseURL})
 		}
 		desired := existing.DeepCopy()
 		if err := change(desired); err != nil {
@@ -134,10 +141,13 @@ func (s *Service) ReplaceModelKey(ctx context.Context, place *Place, name, reque
 		return result, nil
 	}
 
+	// The key is bound to the address it is entered for: the requested one, or
+	// the one stored now.
+	address := ptr.Deref(baseURL, endpointURL(existing))
 	intent, err := json.Marshal(struct {
 		Identity []string
 		Target   gitops.ModelKeyTarget
-	}{[]string{"replace_model_key", person.Issuer, person.Subject, clientID, place.Namespace, name, string(existing.GetUID()), current.Provider, mode, requestID}, target})
+	}{[]string{"replace_model_key", person.Issuer, person.Subject, clientID, place.Namespace, name, string(existing.GetUID()), current.Provider, address, mode, requestID}, target})
 	if err != nil {
 		return nil, fmt.Errorf("%w: invalid credential request", backend.ErrInvalid)
 	}
@@ -147,7 +157,7 @@ func (s *Service) ReplaceModelKey(ctx context.Context, place *Place, name, reque
 		GenerateName: modelKeyGenerateName, Mode: mode, Verb: client.VerbCreate, Recipients: target.Recipients,
 		Consumers:   []client.Consumer{{Kind: "ModelConfig", Name: name}},
 		Fields:      client.Fields{Type: "object", Required: []string{key}, Properties: map[string]client.Field{key: field}},
-		Description: "Replace the key for model " + name,
+		Description: "Replace the key for model " + name + keyDestination(address),
 	})
 	if err != nil {
 		return nil, err

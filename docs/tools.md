@@ -413,13 +413,17 @@ Sizes hub weights (OCI presets from the image), adds serving overhead and vLLM's
 ```text
 Create a ModelConfig that agents can call.
 
-Select an existing credential reference or a ChatGPT subscription. newKeyRequestId opens a credential-api form for a new key. Repeat the same request after saving the key. Apply writes as the caller. Commit proposes the configuration and any new encrypted Secret together in Git.
+Select an existing credential reference, a ChatGPT subscription, or noCredential for an endpoint that takes no key. baseUrl points an installation model at a custom endpoint. newKeyRequestId opens a credential-api form for a new key. Repeat the same request after saving the key. Apply writes as the caller. Commit proposes the configuration and any new encrypted Secret together in Git.
 ```
 
 ```json
 {
   "additionalProperties": false,
   "properties": {
+    "baseUrl": {
+      "description": "Custom endpoint of an installation model (OpenAI, Anthropic, Ollama). Empty removes it. With a stored key, change it through replace_model_key",
+      "type": "string"
+    },
     "branch": {
       "description": "mode commit: the base branch of repository",
       "type": "string"
@@ -486,6 +490,10 @@ Select an existing credential reference or a ChatGPT subscription. newKeyRequest
       "description": "Request a secure form to enter a new key. Repeat the same model request with this ID after saving the key",
       "maxLength": 128,
       "type": "string"
+    },
+    "noCredential": {
+      "description": "The endpoint takes no key: an installation model of Ollama, or of OpenAI with a baseUrl. Removes the reference to a stored key",
+      "type": "boolean"
     },
     "organization": {
       "description": "The organization's name (its Organization). Omit for the platform. Its ModelConfigs; without it, the platform's.",
@@ -1230,13 +1238,17 @@ Refused with conflict, nothing removed, while a ModelConfig of the backend no mo
 ```text
 Replace the key used by one model.
 
-Enter the new key on credential-api, then repeat the same request. The model uses a new Secret. Other models that reference the previous Secret keep using it. Commit proposes the encrypted Secret and updated ModelConfig together.
+Enter the new key on credential-api, then repeat the same request. baseUrl moves an installation model to another endpoint in the same write. The model uses a new Secret. Other models that reference the previous Secret keep using it. Commit proposes the encrypted Secret and updated ModelConfig together.
 ```
 
 ```json
 {
   "additionalProperties": false,
   "properties": {
+    "baseUrl": {
+      "description": "New address of an installation model's custom endpoint, changed together with the key. Empty returns to the provider's own. Omit to keep the address",
+      "type": "string"
+    },
     "branch": {
       "description": "mode commit: the base branch of repository",
       "type": "string"
@@ -1745,13 +1757,17 @@ Also removes a leftover without an instance label (written before model-manager 
 ```text
 Change a model's identifier, display name, settings or existing credential reference.
 
-Omitted properties keep their current values. Commit changes the manifest in Git. Models owned by Helm are edited through Helm values.
+Omitted properties keep their current values. A model with a key changes its baseUrl through replace_model_key. Commit changes the manifest in Git. Models owned by Helm are edited through Helm values.
 ```
 
 ```json
 {
   "additionalProperties": false,
   "properties": {
+    "baseUrl": {
+      "description": "Custom endpoint of an installation model (OpenAI, Anthropic, Ollama). Empty removes it. With a stored key, change it through replace_model_key",
+      "type": "string"
+    },
     "branch": {
       "description": "mode commit: the base branch of repository",
       "type": "string"
@@ -1813,6 +1829,10 @@ Omitted properties keep their current values. Commit changes the manifest in Git
     "name": {
       "description": "Name of the model agents call",
       "type": "string"
+    },
+    "noCredential": {
+      "description": "The endpoint takes no key: an installation model of Ollama, or of OpenAI with a baseUrl. Removes the reference to a stored key",
+      "type": "boolean"
     },
     "organization": {
       "description": "The organization's name (its Organization). Omit for the platform. Its ModelConfigs; without it, the platform's.",

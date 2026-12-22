@@ -20,6 +20,7 @@ type AgentModel struct {
 	ManagedBy     string                  `json:"managedBy,omitempty"`
 	Provider      string                  `json:"provider,omitempty"`
 	Model         string                  `json:"model,omitempty"`
+	BaseURL       string                  `json:"baseUrl,omitempty" doc:"Address of a custom endpoint, with any credential in it redacted. Absent for the provider's own"`
 	Subscription  bool                    `json:"subscription,omitempty"`
 	Default       bool                    `json:"default,omitempty"`
 	KeyState      string                  `json:"keyState"`
@@ -86,12 +87,12 @@ func agentModel(config ModelConfig) AgentModel {
 	model := AgentModel{
 		Name: config.Name, Namespace: config.Namespace, DisplayName: config.DisplayName,
 		ManagedBy: config.ManagedBy,
-		Provider:  config.Provider, Model: config.Model, Subscription: config.Subscription,
+		Provider:  config.Provider, Model: config.Model, BaseURL: config.BaseURL, Subscription: config.Subscription,
 		Default: config.Default, Accepted: config.Accepted, Permissions: config.Permissions, ETag: config.ETag,
 		MaxTokens: config.MaxTokens, PromptCaching: config.PromptCaching, CacheTTL: config.CacheTTL,
 	}
 	switch {
-	case config.Subscription:
+	case config.Subscription, config.CredentialSecret == "" && worksWithoutKey(config.Provider, config.BaseURL):
 		model.KeyState = "not_required"
 	case config.CredentialSecret == "":
 		model.KeyState = "unknown"

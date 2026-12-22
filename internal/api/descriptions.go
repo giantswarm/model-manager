@@ -48,11 +48,11 @@ var toolDocs = map[string]toolDoc{
 	},
 	ToolCreateModel: {
 		summary: "Create a ModelConfig that agents can call.",
-		details: "Select an existing credential reference or a ChatGPT subscription. newKeyRequestId opens a credential-api form for a new key. Repeat the same request after saving the key. Apply writes as the caller. Commit proposes the configuration and any new encrypted Secret together in Git.",
+		details: "Select an existing credential reference, a ChatGPT subscription, or noCredential for an endpoint that takes no key. baseUrl points an installation model at a custom endpoint. newKeyRequestId opens a credential-api form for a new key. Repeat the same request after saving the key. Apply writes as the caller. Commit proposes the configuration and any new encrypted Secret together in Git.",
 	},
 	ToolReplaceModelKey: {
 		summary: "Replace the key used by one model.",
-		details: "Enter the new key on credential-api, then repeat the same request. The model uses a new Secret. Other models that reference the previous Secret keep using it. Commit proposes the encrypted Secret and updated ModelConfig together.",
+		details: "Enter the new key on credential-api, then repeat the same request. baseUrl moves an installation model to another endpoint in the same write. The model uses a new Secret. Other models that reference the previous Secret keep using it. Commit proposes the encrypted Secret and updated ModelConfig together.",
 	},
 	ToolSetDefaultModel: {
 		summary: "Select the default model for the installation or an organization.",
@@ -60,7 +60,7 @@ var toolDocs = map[string]toolDoc{
 	},
 	ToolUpdateModel: {
 		summary: "Change a model's identifier, display name, settings or existing credential reference.",
-		details: "Omitted properties keep their current values. Commit changes the manifest in Git. Models owned by Helm are edited through Helm values.",
+		details: "Omitted properties keep their current values. A model with a key changes its baseUrl through replace_model_key. Commit changes the manifest in Git. Models owned by Helm are edited through Helm values.",
 	},
 	ToolListServedModels: {
 		summary: "List models in the serving lifecycle, including models starting, serving, failed or stopping.",
