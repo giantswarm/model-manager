@@ -242,7 +242,7 @@ func post[I, O any](h *REST, api huma.API, tool, path string, run func(context.C
 }
 
 // problem is err's problem details, logged when the fault is a server's.
-func (h *REST) problem(ctx context.Context, err error) *problem {
+func (h *REST) problem(ctx context.Context, err error) *Problem {
 	p := newProblem(ctx, err)
 	if p.Status >= http.StatusInternalServerError {
 		h.log.ErrorContext(ctx, "request failed", "status", p.Status, "code", p.Code)
@@ -293,8 +293,7 @@ hf.co/org/repo:Q4_K_M). In a path they are one URL-encoded segment
 Every write takes dryRun, and load, unload, wire and unwire take mode commit
 (a pull request opened as the caller). A dry run or a commit answers the plan
 under plan, a commit also commit and next. Errors are RFC 9457 problem
-details: type names the problem, documented in docs/errors.md, and code
-repeats its stable code.
+details with a stable code, documented in docs/errors.md.
 
 Each operation is also an MCP tool (streamable HTTP at /mcp), named by
 x-mcp-tool; through muster it is x_<server>_<tool>. The server also answers

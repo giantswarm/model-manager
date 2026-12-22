@@ -105,7 +105,7 @@ func newGitHubExchange(configuration GitHubExchangeConfig, client *http.Client, 
 		user, ok := handler.UserInfoFromContext(ctx)
 		subjectToken, hasToken := idtoken.FromContext(ctx)
 		if !ok || user == nil || !hasToken {
-			return nil, fmt.Errorf("%w: commit mode needs your verified platform identity to fetch your GitHub authorization", gitops.ErrAuthRequired)
+			return nil, fmt.Errorf("%w: commit mode needs your verified platform identity to fetch your GitHub authorization", backend.ErrForbidden)
 		}
 		// A delegated call (an actor acting for the user, RFC 8693 4.1) never
 		// receives the user's GitHub user access token.

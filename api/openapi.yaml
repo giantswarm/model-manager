@@ -1855,7 +1855,7 @@ components:
             - array
             - "null"
         code:
-          description: "Stable error code clients switch on, the last segment of type: not_found, conflict, grant_required, ..."
+          description: "Stable error code clients switch on: not_found, conflict, grant_required, ..."
           type: string
         detail:
           description: What failed, without upstream details
@@ -1879,10 +1879,10 @@ components:
           format: int64
           type: integer
         title:
-          description: The problem type's summary, the same for every occurrence
+          description: The problem type's summary, the status text for about:blank
           type: string
         type:
-          description: "The problem type: docs/errors.md's anchor for code"
+          description: "The problem type: about:blank when the status says it all, else the address of its documentation"
           type: string
       required:
         - type
@@ -2656,8 +2656,7 @@ info:
     Every write takes dryRun, and load, unload, wire and unwire take mode commit
     (a pull request opened as the caller). A dry run or a commit answers the plan
     under plan, a commit also commit and next. Errors are RFC 9457 problem
-    details: type names the problem, documented in docs/errors.md, and code
-    repeats its stable code.
+    details with a stable code, documented in docs/errors.md.
 
     Each operation is also an MCP tool (streamable HTTP at /mcp), named by
     x-mcp-tool; through muster it is x_<server>_<tool>. The server also answers

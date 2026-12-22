@@ -11,6 +11,8 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
+	"github.com/giantswarm/mcp-toolkit/problem"
+
 	"github.com/giantswarm/model-manager/internal/backend"
 	"github.com/giantswarm/model-manager/internal/gitops"
 	"github.com/giantswarm/model-manager/internal/idtoken"
@@ -26,81 +28,93 @@ import (
 // invalid_token), so it is given only when the Kubernetes API refused the
 // caller's own token. Without one on ctx, model-manager called with its
 // ServiceAccount: a new bearer cannot fix that, so it is a 502.
-func classify(ctx context.Context, err error) (int, errorDetail) {
-	status, code := statusFor(err)
-	detail := errorDetail{Code: code, Message: publicErrorMessage(err), PullRequests: openedPullRequests(err)}
-	if _, callerToken := idtoken.FromContext(ctx); status == http.StatusUnauthorized && !callerToken {
-		status, detail.Code, detail.Message = http.StatusBadGateway, "backend_error", "backend request failed"
+func classify(ctx context.Context, err error) (problem.Type, errorDetail) {
+	kind := typeFor(err)
+	message := publicErrorMessage(err)
+	if _, callerToken := idtoken.FromContext(ctx); kind == problem.InvalidToken && !callerToken {
+		kind, message = problem.BackendError, "backend request failed"
 	}
+	detail := errorDetail{Code: kind.Code, Message: message, PullRequests: openedPullRequests(err)}
 	if grant, ok := errors.AsType[*gitops.ErrGrantRequired](err); ok {
 		detail.Apps = []string{grant.App}
 	}
-	return status, detail
+	return kind, detail
 }
 
-// statusFor maps domain errors to HTTP status and a stable code clients can
-// switch on.
+// errorDocs documents the problem types only model-manager has.
+const errorDocs = "https://github.com/giantswarm/model-manager/blob/main/docs/errors.md#"
+
+var (
+	noBackend  = problem.Type{URI: errorDocs + "no_backend", Title: "No backend registered", Status: http.StatusPreconditionFailed, Code: "no_backend"}
+	doesNotFit = problem.Type{URI: errorDocs + "does_not_fit", Title: "Does not fit", Status: http.StatusPreconditionFailed, Code: "does_not_fit"}
+)
+
+// typeFor maps domain errors to the problem they answer.
 //
 // A 401 leaves through mcp-oauth's ValidateToken, which adds the
 // WWW-Authenticate challenge RFC 9110 Section 15.5.2 requires. A GitHub
 // authorization missing or refused is a 403: it is not the token presented to
 // this server, so a challenge that sends the client back for a new one would
 // not fix it.
-func statusFor(err error) (int, string) {
+func typeFor(err error) problem.Type {
 	if _, oversized := errors.AsType[*http.MaxBytesError](err); oversized {
-		return http.StatusRequestEntityTooLarge, "request_too_large"
+		return problem.RequestTooLarge
 	}
 	if refused, ok := errors.AsType[*huma.ErrorModel](err); ok {
-		// huma answered before or after the operation, with the status it
-		// has written: a body over the bound, a body or parameter that is
-		// not JSON (400) or does not match its schema (422, an unknown
-		// member included), or a response it could not write.
-		switch {
-		case refused.Status == http.StatusRequestEntityTooLarge:
-			return refused.Status, "request_too_large"
-		case refused.Status >= 400 && refused.Status < 500:
-			return refused.Status, "invalid_request"
-		default:
-			return max(refused.Status, http.StatusInternalServerError), "backend_error"
-		}
+		return refusalType(refused.Status)
 	}
 	switch {
 	case errors.Is(err, jobs.ErrIdentityRequired):
 		// The bearer is valid but names no single client or actor; signing in
 		// again with the same client cannot change that.
-		return http.StatusForbidden, "forbidden"
+		return problem.Forbidden
 	case apierrors.IsUnauthorized(err):
-		return http.StatusUnauthorized, "invalid_token"
+		return problem.InvalidToken
 	case errors.Is(err, backend.ErrNotFound), errors.Is(err, jobs.ErrNotFound):
-		return http.StatusNotFound, "not_found"
+		return problem.NotFound
 	case errors.Is(err, backend.ErrNoBackend):
-		return http.StatusPreconditionFailed, "no_backend"
+		return noBackend
 	case errors.Is(err, backend.ErrInvalid):
-		return http.StatusBadRequest, "invalid_request"
+		return problem.InvalidRequest
 	case errors.Is(err, backend.ErrUnsupported):
-		return http.StatusNotImplemented, "unsupported"
+		return problem.Unsupported
 	case isGrantRequired(err):
 		// The bearer is valid; the person has not granted a provider App.
-		return http.StatusForbidden, statusGrantRequired
+		return problem.GrantRequired
 	case errors.Is(err, gitops.ErrAuthRequired):
-		return http.StatusForbidden, "auth_required"
-	case errors.Is(err, gitops.ErrRepositoryUnavailable):
-		return http.StatusPreconditionFailed, "repository_unavailable"
+		return problem.AuthRequired
 	case errors.Is(err, backend.ErrGitOpsOwned):
-		return http.StatusConflict, "gitops_owned"
-	case errors.Is(err, backend.ErrConflict):
-		return http.StatusConflict, "conflict"
+		return problem.GitOpsOwned
+	case errors.Is(err, backend.ErrConflict), errors.Is(err, gitops.ErrRepositoryUnavailable):
+		return problem.Conflict
 	case errors.Is(err, backend.ErrUnfit):
-		return http.StatusPreconditionFailed, "does_not_fit"
+		return doesNotFit
 	case errors.Is(err, backend.ErrUnavailable), errors.Is(err, jobs.ErrShuttingDown):
-		return http.StatusServiceUnavailable, "unavailable"
+		return problem.Unavailable
 	case errors.Is(err, backend.ErrForbidden), apierrors.IsForbidden(err):
-		// The cluster refused the caller: their own RBAC decides, not a
-		// broken backend, so a client must not retry it.
-		return http.StatusForbidden, "forbidden"
+		// The cluster or GitHub refused the caller: their own permissions
+		// decide, not a broken backend, so a client must not retry it.
+		return problem.Forbidden
 	default:
-		return http.StatusBadGateway, "backend_error"
+		return problem.BackendError
 	}
+}
+
+// refusalType is the problem of an answer huma gives before or after the
+// operation, with the status it has written: a body over the bound, a body or
+// parameter that is not JSON (400) or does not match its schema (422, an
+// unknown member included), or a response it could not write.
+func refusalType(status int) problem.Type {
+	kind := problem.InvalidRequest
+	switch {
+	case status == http.StatusRequestEntityTooLarge:
+		kind = problem.RequestTooLarge
+	case status < 400 || status >= 500:
+		kind, status = problem.BackendError, max(status, http.StatusInternalServerError)
+	}
+	// about:blank takes the status text as its title (RFC 9457 Section 4.2.1).
+	kind.Status, kind.Title = status, http.StatusText(status)
+	return kind
 }
 
 // openedPullRequests are the URLs of the pull requests a refused commit
@@ -132,8 +146,7 @@ func publicErrorMessage(err error) string {
 	if apierrors.IsUnauthorized(err) || apierrors.IsForbidden(err) {
 		return backend.PublicErrorMessage(err)
 	}
-	status, _ := statusFor(err)
-	if status >= http.StatusInternalServerError {
+	if typeFor(err).Status >= http.StatusInternalServerError {
 		return backend.PublicErrorMessage(err)
 	}
 	return err.Error()
@@ -159,50 +172,25 @@ func refusalMessage(refused *huma.ErrorModel) string {
 	return refused.Detail + ": " + strings.Join(parts, "; ")
 }
 
-// problemTypes is where every problem type is documented: a problem's type
-// is this page's anchor for its code (RFC 9457 Section 3.1.1).
-const problemTypes = "https://github.com/giantswarm/model-manager/blob/main/docs/errors.md#"
-
-// problemTitles are each problem type's title, which RFC 9457 Section 3.1.3
-// keeps the same for every occurrence of the type, whatever its status.
-// docs/errors.md has a section for each code.
-var problemTitles = map[string]string{
-	"invalid_request":        "Invalid request",
-	"request_too_large":      "Request too large",
-	"invalid_token":          "Token refused by the Kubernetes API",
-	"forbidden":              "Forbidden by the cluster",
-	statusGrantRequired:      "Provider App grant required",
-	"auth_required":          "GitHub authorization required",
-	"not_found":              "Not found",
-	"conflict":               "Conflict",
-	"gitops_owned":           "Applied from git by Flux",
-	"no_backend":             "No backend registered",
-	"repository_unavailable": "Repository unavailable",
-	"does_not_fit":           "Does not fit",
-	"unsupported":            "Unsupported",
-	"backend_error":          "Backend error",
-	"unavailable":            "Unavailable",
-}
-
-// problem is a REST error answer: RFC 9457 problem details whose type names
-// the code classify gives, with the code, apps and pull requests as extension
+// Problem is a REST error answer: RFC 9457 problem details of the type
+// classify gives, with the code, apps and pull requests as extension
 // members, the same members as the MCP error.
-type problem struct {
-	Type   string `json:"type" doc:"The problem type: docs/errors.md's anchor for code"`
-	Title  string `json:"title" doc:"The problem type's summary, the same for every occurrence"`
+type Problem struct {
+	Type   string `json:"type" doc:"The problem type: about:blank when the status says it all, else the address of its documentation"`
+	Title  string `json:"title" doc:"The problem type's summary, the status text for about:blank"`
 	Status int    `json:"status" doc:"HTTP status code"`
 	Detail string `json:"detail,omitempty" doc:"What failed, without upstream details"`
 	// Errors locate what a refused request got wrong.
 	Errors       []*huma.ErrorDetail `json:"errors,omitempty" doc:"Where a refused request is wrong"`
-	Code         string              `json:"code" doc:"Stable error code clients switch on, the last segment of type: not_found, conflict, grant_required, ..."`
+	Code         string              `json:"code" doc:"Stable error code clients switch on: not_found, conflict, grant_required, ..."`
 	Apps         []string            `json:"apps,omitempty" doc:"With grant_required: the provider Apps (muster's names) the person must grant"`
 	PullRequests []string            `json:"pullRequests,omitempty" doc:"Pull requests a commit opened before it was refused: they stay open"`
 }
 
-func newProblem(ctx context.Context, err error) *problem {
-	status, detail := classify(ctx, err)
-	p := &problem{
-		Type: problemTypes + detail.Code, Title: problemTitles[detail.Code], Status: status, Detail: detail.Message,
+func newProblem(ctx context.Context, err error) *Problem {
+	kind, detail := classify(ctx, err)
+	p := &Problem{
+		Type: kind.URI, Title: kind.Title, Status: kind.Status, Detail: detail.Message,
 		Code: detail.Code, Apps: detail.Apps, PullRequests: detail.PullRequests,
 	}
 	if refused, ok := errors.AsType[*huma.ErrorModel](err); ok && refused.Status < 500 {
@@ -235,7 +223,7 @@ func init() {
 // humaProblem is huma's error as a problem. A refused value is dropped from
 // its location: for a missing or unexpected member it is the whole request,
 // which can carry secrets.
-func humaProblem(ctx context.Context, status int, message string, errs []error) *problem {
+func humaProblem(ctx context.Context, status int, message string, errs []error) *Problem {
 	refused := &huma.ErrorModel{Status: status, Title: http.StatusText(status), Detail: message}
 	for _, err := range errs {
 		if err == nil {
@@ -250,10 +238,10 @@ func humaProblem(ctx context.Context, status int, message string, errs []error) 
 	return newProblem(ctx, refused)
 }
 
-func (p *problem) Error() string { return p.Detail }
+func (p *Problem) Error() string { return p.Detail }
 
 // GetStatus is the response status (huma.StatusError).
-func (p *problem) GetStatus() int { return p.Status }
+func (p *Problem) GetStatus() int { return p.Status }
 
 // ContentType is RFC 9457's media type (huma.ContentTypeFilter).
-func (p *problem) ContentType(string) string { return "application/problem+json" }
+func (p *Problem) ContentType(string) string { return "application/problem+json" }

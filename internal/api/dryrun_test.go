@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"testing"
 
 	"github.com/giantswarm/gitops-commit/forge/forgetest"
@@ -13,6 +12,8 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
+
+	"github.com/giantswarm/mcp-toolkit/problem"
 
 	"github.com/giantswarm/model-manager/internal/backend"
 	"github.com/giantswarm/model-manager/internal/buildinfo"
@@ -70,9 +71,7 @@ func TestWireAndUnwireDryRunWriteNothing(t *testing.T) {
 }
 
 func TestGitOpsOwnedAnswersItsOwnCode(t *testing.T) {
-	status, code := statusFor(fmt.Errorf("%w: ModelConfig kagent/x is applied from git", backend.ErrGitOpsOwned))
-	assert.Equal(t, 409, status)
-	assert.Equal(t, "gitops_owned", code)
+	assert.Equal(t, problem.GitOpsOwned, typeFor(fmt.Errorf("%w: ModelConfig kagent/x is applied from git", backend.ErrGitOpsOwned)))
 }
 
 func TestCommitModeRefusals(t *testing.T) {
@@ -156,11 +155,6 @@ func TestOperationalDryRunsDoNothing(t *testing.T) {
 
 func TestForbiddenAnswers403(t *testing.T) {
 	denied := apierrors.NewForbidden(schema.GroupResource{Group: "kagent.dev", Resource: "modelconfigs"}, "", fmt.Errorf("RBAC: access denied"))
-	status, code := statusFor(fmt.Errorf("list ModelConfigs in kagent: %w", denied))
-	assert.Equal(t, http.StatusForbidden, status)
-	assert.Equal(t, "forbidden", code)
-
-	status, code = statusFor(fmt.Errorf("list ModelConfigs in kagent: %w", apierrors.NewInternalError(fmt.Errorf("etcd"))))
-	assert.Equal(t, http.StatusBadGateway, status, "any other apiserver failure stays a backend error")
-	assert.Equal(t, "backend_error", code)
+	assert.Equal(t, problem.Forbidden, typeFor(fmt.Errorf("list ModelConfigs in kagent: %w", denied)))
+	assert.Equal(t, problem.BackendError, typeFor(fmt.Errorf("list ModelConfigs in kagent: %w", apierrors.NewInternalError(fmt.Errorf("etcd")))), "any other apiserver failure stays a backend error")
 }

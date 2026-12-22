@@ -158,7 +158,7 @@ func TestUnknownMembersAreRefusedOnBothTransports(t *testing.T) {
 	status, body := f.do(t, http.MethodPost, Prefix+"/models/fit-check", map[string]any{"model": "org/tiny", "keepAlive": "5m"})
 	require.Equal(t, http.StatusUnprocessableEntity, status)
 	require.Equal(t, "invalid_request", body["code"])
-	require.Equal(t, problemTypes+"invalid_request", body["type"])
+	require.Equal(t, "about:blank", body["type"])
 	require.Contains(t, body["detail"], "keepAlive")
 	require.NotContains(t, fmt.Sprint(body), "5m", "the refusal does not repeat the request's values")
 

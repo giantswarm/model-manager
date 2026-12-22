@@ -136,5 +136,5 @@ func TestGitHubGrantsRefuseAnAgentAndAnUnverifiedCaller(t *testing.T) {
 	require.ErrorIs(t, err, backend.ErrForbidden)
 
 	_, err = grants.User(t.Context())
-	require.ErrorIs(t, err, gitops.ErrAuthRequired)
+	require.ErrorIs(t, err, backend.ErrForbidden)
 }

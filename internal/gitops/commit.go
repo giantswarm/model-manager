@@ -47,8 +47,8 @@ var (
 	namespaceGVR     = schema.GroupVersionResource{Version: "v1", Resource: "namespaces"}
 )
 
-// ErrAuthRequired is a commit without the person's GitHub authorization —
-// or with one GitHub refused; the message names the consent that gives one.
+// ErrAuthRequired is a commit without the person's GitHub authorization, or
+// with one GitHub no longer accepts; the message names the consent that gives one.
 var ErrAuthRequired = errors.New("GitHub authorization required")
 
 // ErrGrantRequired is a commit the person has not granted the GitHub App
@@ -1290,7 +1290,8 @@ func (e *OpenedError) Unwrap() error { return e.Err }
 // repositories before it, which Commit names; a new call plans against the
 // new base and finds those pull requests again), and a directory with two
 // kustomization files, which Kustomize refuses to build. A user access token
-// GitHub answers 401 for means the grant must be given again.
+// GitHub answers 401 for means the grant must be given again; its 403 is the
+// person or the App lacking the permission, which a new grant does not change.
 func (c *Committer) commitError(err error) error {
 	switch {
 	case errors.Is(err, forge.ErrFileExists):
@@ -1306,9 +1307,13 @@ func (c *Committer) commitError(err error) error {
 		if auth.Status == http.StatusUnauthorized {
 			return &ErrGrantRequired{App: c.grantApp, Reason: fmt.Sprintf("GitHub refused your grant of the GitHub App you granted in muster as %s on %s (status %d): grant it again (core_auth_login app=%s), then call again", c.grantApp, auth.Op, auth.Status, c.grantApp)}
 		}
-		return fmt.Errorf("%w: GitHub refused your grant on %s (status %d): the GitHub App you granted in muster as %s must be installed on the repository and your account must be allowed to push to it; to renew the grant, core_auth_login app=%s", ErrAuthRequired, auth.Op, auth.Status, c.grantApp, c.grantApp)
+		return fmt.Errorf("%w: GitHub refused your grant on %s (status %d): the GitHub App you granted in muster as %s must be installed on the repository and your account must be allowed to push to it; to renew the grant, core_auth_login app=%s", backend.ErrForbidden, auth.Op, auth.Status, c.grantApp, c.grantApp)
 	}
-	return fmt.Errorf("%w: GitHub refused your token on %s (status %d): the GitHub App must be installed on the repository and your account must be allowed to push to it", ErrAuthRequired, auth.Op, auth.Status)
+	refusal := backend.ErrForbidden
+	if auth.Status == http.StatusUnauthorized {
+		refusal = ErrAuthRequired
+	}
+	return fmt.Errorf("%w: GitHub refused your token on %s (status %d): the GitHub App must be installed on the repository and your account must be allowed to push to it", refusal, auth.Op, auth.Status)
 }
 
 func nested(obj *unstructured.Unstructured, fields ...string) string {
