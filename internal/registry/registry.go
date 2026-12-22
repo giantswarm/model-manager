@@ -19,6 +19,7 @@ import (
 
 	"github.com/giantswarm/model-manager/internal/backend"
 	"github.com/giantswarm/model-manager/internal/service"
+	"github.com/giantswarm/model-manager/internal/wiring"
 )
 
 // Builder constructs the backend a valid document describes.
@@ -194,8 +195,45 @@ func (s *Store) Get(ctx context.Context, name backend.Name) (*backend.Document, 
 	return backend.ParseDocument([]byte(raw))
 }
 
+// RefuseOtherManager is backend.ErrConflict when another manager owns the
+// document of the backend name; an absent document is nobody's.
+func (s *Store) RefuseOtherManager(ctx context.Context, name backend.Name) error {
+	client, err := s.clientFor(ctx)
+	if err != nil {
+		return err
+	}
+	cm, err := client.CoreV1().ConfigMaps(s.namespace).Get(ctx, backend.DocumentName(name), metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return refuseOtherManager(cm, name)
+}
+
+// refuseOtherManager is backend.ErrConflict for a document whose managed-by
+// label names another manager, which recognises its documents by that label.
+// spec.source does not decide: it is provenance the writer states.
+func refuseOtherManager(cm *corev1.ConfigMap, name backend.Name) error {
+	manager := cm.Labels[wiring.ManagedByLabel]
+	if manager == "" || manager == wiring.ManagedByValue {
+		return nil
+	}
+	return fmt.Errorf("%w: backend %s is managed by %s: change or remove it with %s", backend.ErrConflict, name, manager, manager)
+}
+
+// writeError names a write that lost against a concurrent one as a conflict.
+func writeError(err error, name backend.Name) error {
+	if apierrors.IsConflict(err) || apierrors.IsAlreadyExists(err) {
+		return fmt.Errorf("%w: the %s backend document changed during the call: try again", backend.ErrConflict, name)
+	}
+	return err
+}
+
 // Apply writes doc as its ConfigMap, creating or replacing it. It reports
-// whether the document was created (else updated).
+// whether the document was created (else updated). A document another manager
+// owns is refused (backend.ErrConflict).
 func (s *Store) Apply(ctx context.Context, doc *backend.Document) (created bool, err error) {
 	if err := doc.Validate(); err != nil {
 		return false, fmt.Errorf("%w: %v", backend.ErrInvalid, err)
@@ -213,28 +251,42 @@ func (s *Store) Apply(ctx context.Context, doc *backend.Document) (created bool,
 	switch {
 	case apierrors.IsNotFound(err):
 		_, err = cms.Create(ctx, cm, metav1.CreateOptions{})
-		return true, err
+		return err == nil, writeError(err, doc.Name())
 	case err != nil:
+		return false, err
+	}
+	if err := refuseOtherManager(existing, doc.Name()); err != nil {
 		return false, err
 	}
 	existing.Labels = cm.Labels
 	existing.Data = cm.Data
 	_, err = cms.Update(ctx, existing, metav1.UpdateOptions{})
-	return false, err
+	return false, writeError(err, doc.Name())
 }
 
 // Remove deletes the document of the backend name; it reports whether one
-// existed.
+// existed. A document another manager owns is refused (backend.ErrConflict).
 func (s *Store) Remove(ctx context.Context, name backend.Name) (bool, error) {
 	client, err := s.clientFor(ctx)
 	if err != nil {
 		return false, err
 	}
-	err = client.CoreV1().ConfigMaps(s.namespace).Delete(ctx, backend.DocumentName(name), metav1.DeleteOptions{})
+	cms := client.CoreV1().ConfigMaps(s.namespace)
+	existing, err := cms.Get(ctx, backend.DocumentName(name), metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		return false, nil
 	}
-	return err == nil, err
+	if err != nil {
+		return false, err
+	}
+	if err := refuseOtherManager(existing, name); err != nil {
+		return false, err
+	}
+	err = cms.Delete(ctx, existing.Name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &existing.UID, ResourceVersion: &existing.ResourceVersion}})
+	if apierrors.IsNotFound(err) {
+		return false, nil
+	}
+	return err == nil, writeError(err, name)
 }
 
 // WaitFor blocks until the service's view of the backend name matches present (the

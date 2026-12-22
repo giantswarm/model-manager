@@ -2726,7 +2726,7 @@ paths:
       summary: List the serving backends this model-manager runs, in order (the first is the default), with health and capabilities.
       x-mcp-tool: list_backends
     post:
-      description: Host backends take endpoint. KServe takes servingNamespace and defaults to the local cluster. A remote target takes cluster, apiServer and caBundle. An existing runtime backend document with the same name is replaced.
+      description: Host backends take endpoint. KServe takes servingNamespace and defaults to the local cluster. A remote target takes cluster, apiServer and caBundle. An existing backend document with the same name is replaced, unless another manager (cluster-manager) owns it.
       operationId: add_backend
       requestBody:
         content:
@@ -2747,7 +2747,7 @@ paths:
       x-mcp-tool: add_backend
   /api/v1/backends/{name}:
     delete:
-      description: Refused with conflict, nothing removed, while a ModelConfig of the backend no model-manager deletes (no instance label, or applied by Flux) would be left pointing at nothing; the refusal names each and where it is removed. Its served models keep running. Use stop_serving_model first. A backend the chart configures cannot be removed here. dryRun reports what would go and blockedBy.
+      description: Refused with conflict, nothing removed, while a ModelConfig of the backend no model-manager deletes (no instance label, or applied by Flux) would be left pointing at nothing; the refusal names each and where it is removed. Its served models keep running. Use stop_serving_model first. A backend the chart or another manager (cluster-manager) owns cannot be removed here. dryRun reports what would go and blockedBy.
       operationId: remove_backend
       parameters:
         - description: Backend name as list_serving_backends shows it (kserve, kserve-<cluster>, ollama, ...); required unless kind is given

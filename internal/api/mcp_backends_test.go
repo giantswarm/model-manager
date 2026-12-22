@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -44,6 +46,7 @@ const (
 // chain, minus the apiserver.
 type registrationFixture struct {
 	client *kubefake.Clientset
+	store  *registry.Store
 	svc    *service.Service
 	wirer  *fakeWirer
 	srv    *mcpserver.MCPServer
@@ -75,7 +78,7 @@ func newRegistrationFixtureBuilding(t *testing.T, build registry.Builder, static
 	store := registry.NewStore(func(context.Context) (kubernetes.Interface, error) { return client, nil }, testNamespace)
 	srv := NewMCPServer(svc, buildinfo.Info{Version: "test"}, WithBackendStore(store))
 	t.Cleanup(cancel)
-	return &registrationFixture{client: client, svc: svc, wirer: fw, srv: srv, cancel: cancel}
+	return &registrationFixture{client: client, store: store, svc: svc, wirer: fw, srv: srv, cancel: cancel}
 }
 
 func (f *registrationFixture) backends(t *testing.T) map[string]any {
@@ -371,6 +374,58 @@ func TestAddBackendRefusals(t *testing.T) {
 	list := out["backends"].([]any)
 	require.Len(t, list, 1)
 	assert.Equal(t, "static", list[0].(map[string]any)["source"])
+}
+
+func TestABackendAnotherManagerRegisteredIsRefused(t *testing.T) {
+	f := newRegistrationFixture(t)
+	doc, err := backend.ParseDocument([]byte("apiVersion: agent-platform.giantswarm.io/v1alpha1\nkind: ModelBackend\nmetadata:\n  name: kserve\nspec:\n  kind: kserve\n  source: cluster-manager\n  kserve:\n    target:\n      servingNamespace: model-serving\n"))
+	require.NoError(t, err)
+	cm, err := doc.ConfigMap(testNamespace)
+	require.NoError(t, err)
+	cm.Labels["app.kubernetes.io/managed-by"] = "cluster-manager"
+	cm.Labels["giantswarm.io/cluster"] = "gpu01"
+	cms := f.client.CoreV1().ConfigMaps(testNamespace)
+	want, err := cms.Create(t.Context(), cm, metav1.CreateOptions{})
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { _, has := f.svc.Has(backend.NameKServe); return has }, 5*time.Second, 20*time.Millisecond)
+	_, err = f.wirer.Ensure(t.Context(), "org/model", backend.AgentEndpoint{Backend: backend.NameKServe, BaseURL: "http://m/v1"})
+	require.NoError(t, err)
+
+	add := map[string]any{"kind": "kserve", "kserve": map[string]any{"servingNamespace": "other"}}
+	for tool, args := range map[string]map[string]any{
+		ToolAddServingBackend:    add,
+		"add_backend":            {"kind": "kserve", "servingNamespace": "other"},
+		ToolRemoveServingBackend: {"name": "kserve"},
+		"remove_backend":         {"name": "kserve"},
+	} {
+		for _, dryRun := range []bool{true, false} {
+			args["dryRun"] = dryRun
+			text, isErr := callTool(t, f.srv, tool, args)
+			require.True(t, isErr, text)
+			assert.Equal(t, "conflict: backend kserve is managed by cluster-manager: change or remove it with cluster-manager", text, "%s dryRun=%v", tool, dryRun)
+		}
+	}
+
+	mux := http.NewServeMux()
+	NewREST(f.svc, buildinfo.Info{Version: "test"}, nil, WithBackendStore(f.store)).Register(mux)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	rest := &fixture{svc: f.svc, srv: srv}
+	for _, dryRun := range []bool{true, false} {
+		status, body := rest.do(t, http.MethodPost, Prefix+"/backends", map[string]any{"kind": "kserve", "servingNamespace": "other", "dryRun": dryRun})
+		assert.Equal(t, http.StatusConflict, status, "POST dryRun=%v", dryRun)
+		assert.Equal(t, "conflict", body["code"])
+		status, body = rest.do(t, http.MethodDelete, fmt.Sprintf("%s/backends/kserve?dryRun=%v", Prefix, dryRun), nil)
+		assert.Equal(t, http.StatusConflict, status, "DELETE dryRun=%v", dryRun)
+		assert.Equal(t, "conflict", body["code"])
+	}
+
+	got, err := cms.Get(t.Context(), cm.Name, metav1.GetOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+	refs, err := f.wirer.List(t.Context())
+	require.NoError(t, err)
+	assert.Len(t, refs, 1, "the refusal comes before the ModelConfigs go")
 }
 
 func TestRemoveBackendDropsModelConfigs(t *testing.T) {

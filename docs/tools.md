@@ -146,7 +146,7 @@ Deprecated: call add_serving_backend instead; model-manager 3.0 removes this nam
 ```text
 Register a serving backend at runtime by writing its backend document, a ConfigMap in model-manager's namespace, as you.
 
-One backend per name (default: the kind); kserve takes one per serving cluster, named kserve-<cluster> beside the installation's own kserve. An existing document of the name is replaced; a name the chart configures is refused. Host backends (ollama, lmstudio, lemonade) take host.endpoint. KServe takes kserve.servingNamespace and defaults to the local cluster. A remote target takes kserve.cluster, kserve.apiServer and kserve.caBundle. mode commit is not available yet.
+One backend per name (default: the kind); kserve takes one per serving cluster, named kserve-<cluster> beside the installation's own kserve. An existing document is replaced, unless the chart or another manager owns the name. Host backends (ollama, lmstudio, lemonade) take host.endpoint. KServe takes kserve.servingNamespace and defaults to the local cluster. A remote target takes kserve.cluster, kserve.apiServer and kserve.caBundle. mode commit is not available yet.
 ```
 
 ```json
@@ -1201,7 +1201,7 @@ Deprecated: call remove_serving_backend instead; model-manager 3.0 removes this 
 ```text
 Remove a backend registered at runtime: unwire model-manager's ModelConfigs for it, then delete its backend document.
 
-Refused with conflict, nothing removed, while a ModelConfig of the backend no model-manager deletes (no instance label, or applied by Flux) would be left pointing at nothing; the refusal names each and where it is removed. Its served models keep running. Use stop_serving_model first. A backend the chart configures cannot be removed here. dryRun reports what would go and blockedBy.
+Refused with conflict, nothing removed, while a ModelConfig of the backend no model-manager deletes (no instance label, or applied by Flux) would be left pointing at nothing; the refusal names each and where it is removed. Its served models keep running. Use stop_serving_model first. A backend the chart or another manager (cluster-manager) owns cannot be removed here. dryRun reports what would go and blockedBy.
 ```
 
 ```json
