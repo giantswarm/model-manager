@@ -19,11 +19,8 @@ import (
 
 	"github.com/giantswarm/model-manager/internal/backend"
 	"github.com/giantswarm/model-manager/internal/service"
+	"github.com/giantswarm/model-manager/internal/wiring"
 )
-
-// managedByLabel names the tool that manages an object (the Kubernetes
-// recommended labels).
-const managedByLabel = "app.kubernetes.io/managed-by"
 
 // Builder constructs the backend a valid document describes.
 type Builder func(doc *backend.Document, backendInstance string) (backend.Backend, error)
@@ -198,9 +195,9 @@ func (s *Store) Get(ctx context.Context, name backend.Name) (*backend.Document, 
 	return backend.ParseDocument([]byte(raw))
 }
 
-// CheckUnmanaged is backend.ErrConflict when another manager owns the document
-// of the backend name; an absent document is nobody's.
-func (s *Store) CheckUnmanaged(ctx context.Context, name backend.Name) error {
+// RefuseOtherManager is backend.ErrConflict when another manager owns the
+// document of the backend name; an absent document is nobody's.
+func (s *Store) RefuseOtherManager(ctx context.Context, name backend.Name) error {
 	client, err := s.clientFor(ctx)
 	if err != nil {
 		return err
@@ -212,15 +209,15 @@ func (s *Store) CheckUnmanaged(ctx context.Context, name backend.Name) error {
 	if err != nil {
 		return err
 	}
-	return refuseManaged(cm, name)
+	return refuseOtherManager(cm, name)
 }
 
-// refuseManaged is backend.ErrConflict for a document with a managed-by
-// label. The Store writes none, and the manager it names finds its documents
-// by it. spec.source does not decide: it is provenance the writer states.
-func refuseManaged(cm *corev1.ConfigMap, name backend.Name) error {
-	manager := cm.Labels[managedByLabel]
-	if manager == "" {
+// refuseOtherManager is backend.ErrConflict for a document whose managed-by
+// label names another manager, which recognises its documents by that label.
+// spec.source does not decide: it is provenance the writer states.
+func refuseOtherManager(cm *corev1.ConfigMap, name backend.Name) error {
+	manager := cm.Labels[wiring.ManagedByLabel]
+	if manager == "" || manager == wiring.ManagedByValue {
 		return nil
 	}
 	return fmt.Errorf("%w: backend %s is managed by %s: change or remove it with %s", backend.ErrConflict, name, manager, manager)
@@ -228,7 +225,7 @@ func refuseManaged(cm *corev1.ConfigMap, name backend.Name) error {
 
 // writeError names a write that lost against a concurrent one as a conflict.
 func writeError(err error, name backend.Name) error {
-	if apierrors.IsConflict(err) {
+	if apierrors.IsConflict(err) || apierrors.IsAlreadyExists(err) {
 		return fmt.Errorf("%w: the %s backend document changed during the call: try again", backend.ErrConflict, name)
 	}
 	return err
@@ -254,11 +251,11 @@ func (s *Store) Apply(ctx context.Context, doc *backend.Document) (created bool,
 	switch {
 	case apierrors.IsNotFound(err):
 		_, err = cms.Create(ctx, cm, metav1.CreateOptions{})
-		return true, err
+		return err == nil, writeError(err, doc.Name())
 	case err != nil:
 		return false, err
 	}
-	if err := refuseManaged(existing, doc.Name()); err != nil {
+	if err := refuseOtherManager(existing, doc.Name()); err != nil {
 		return false, err
 	}
 	existing.Labels = cm.Labels
@@ -282,7 +279,7 @@ func (s *Store) Remove(ctx context.Context, name backend.Name) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if err := refuseManaged(existing, name); err != nil {
+	if err := refuseOtherManager(existing, name); err != nil {
 		return false, err
 	}
 	err = cms.Delete(ctx, existing.Name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &existing.UID, ResourceVersion: &existing.ResourceVersion}})

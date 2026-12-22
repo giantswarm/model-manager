@@ -463,7 +463,7 @@ namespace, name and labels without writing.
 Applied, it creates or replaces the name's ConfigMap (`created: true|false`), waits for the watch
 to deliver it (`registered: true`) and returns the backend as `list_serving_backends` reports it. A name
 configured statically by the chart values is refused (`conflict`), and so is a document that another
-manager owns: one with an `app.kubernetes.io/managed-by` label, as cluster-manager sets. A document failing the schema is
+manager owns: its `app.kubernetes.io/managed-by` label names one, as cluster-manager sets it. A document failing the schema is
 refused with the field (`invalid_request`).
 
 **`remove_serving_backend`** (destructive) — `name`, the backend's name as `list_serving_backends` shows it (`kind`
@@ -477,8 +477,8 @@ removes it once nothing references it), or one Flux applies, from git or from a 
 git, such as an OCIRepository or a Bucket (the reason then names that source, where it is removed:
 mode commit refuses it). The refusal names each one by model, ModelConfig and reason, and the dry run lists them as
 `blockedBy: [{model, namespace, name, reason}]` with the refusal as `error`. A ModelConfig another
-instance created belongs to that instance's backend and is left in place. A static backend, or one whose document
-has an `app.kubernetes.io/managed-by` label, cannot be removed here (`conflict`, also in a dry run); an
+instance created belongs to that instance's backend and is left in place. A static backend, or one whose document's
+`app.kubernetes.io/managed-by` label names another manager, cannot be removed here (`conflict`, also in a dry run); an
 absent document is `not_found`.
 
 **`list_serving_backends`** lists static and registered backends alike, each with `source: static |
@@ -557,7 +557,7 @@ When cluster-manager creates a GPU node pool or enables model serving on `<clust
 CAPI Cluster, `target.apiServer` and `target.caBundle` from the `<cluster>-kubeconfig` Secret's
 *cluster* section (never its user section), `target.servingNamespace` and `discovery.{namespace,
 name}` from where its release renders the discovery ConfigMap. It removes the document when the
-last pool goes or serving is disabled. It finds its documents by the
+last pool goes or serving is disabled. It recognises its documents by the
 `app.kubernetes.io/managed-by: cluster-manager` label, so `add_serving_backend` and
 `remove_serving_backend` refuse them. The document is the API; a `ModelBackend` CRD would be the later hardening step
 and would keep this shape.

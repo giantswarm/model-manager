@@ -2726,7 +2726,7 @@ paths:
       summary: List the serving backends this model-manager runs, in order (the first is the default), with health and capabilities.
       x-mcp-tool: list_backends
     post:
-      description: Host backends take endpoint. KServe takes servingNamespace and defaults to the local cluster. A remote target takes cluster, apiServer and caBundle. An existing runtime backend document with the same name is replaced.
+      description: Host backends take endpoint. KServe takes servingNamespace and defaults to the local cluster. A remote target takes cluster, apiServer and caBundle. An existing backend document with the same name is replaced, unless another manager (cluster-manager) owns it.
       operationId: add_backend
       requestBody:
         content:

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -44,6 +46,7 @@ const (
 // chain, minus the apiserver.
 type registrationFixture struct {
 	client *kubefake.Clientset
+	store  *registry.Store
 	svc    *service.Service
 	wirer  *fakeWirer
 	srv    *mcpserver.MCPServer
@@ -75,7 +78,7 @@ func newRegistrationFixtureBuilding(t *testing.T, build registry.Builder, static
 	store := registry.NewStore(func(context.Context) (kubernetes.Interface, error) { return client, nil }, testNamespace)
 	srv := NewMCPServer(svc, buildinfo.Info{Version: "test"}, WithBackendStore(store))
 	t.Cleanup(cancel)
-	return &registrationFixture{client: client, svc: svc, wirer: fw, srv: srv, cancel: cancel}
+	return &registrationFixture{client: client, store: store, svc: svc, wirer: fw, srv: srv, cancel: cancel}
 }
 
 func (f *registrationFixture) backends(t *testing.T) map[string]any {
@@ -401,6 +404,20 @@ func TestABackendAnotherManagerRegisteredIsRefused(t *testing.T) {
 			require.True(t, isErr, text)
 			assert.Equal(t, "conflict: backend kserve is managed by cluster-manager: change or remove it with cluster-manager", text, "%s dryRun=%v", tool, dryRun)
 		}
+	}
+
+	mux := http.NewServeMux()
+	NewREST(f.svc, buildinfo.Info{Version: "test"}, nil, WithBackendStore(f.store)).Register(mux)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	rest := &fixture{svc: f.svc, srv: srv}
+	for _, dryRun := range []bool{true, false} {
+		status, body := rest.do(t, http.MethodPost, Prefix+"/backends", map[string]any{"kind": "kserve", "servingNamespace": "other", "dryRun": dryRun})
+		assert.Equal(t, http.StatusConflict, status, "POST dryRun=%v", dryRun)
+		assert.Equal(t, "conflict", body["code"])
+		status, body = rest.do(t, http.MethodDelete, fmt.Sprintf("%s/backends/kserve?dryRun=%v", Prefix, dryRun), nil)
+		assert.Equal(t, http.StatusConflict, status, "DELETE dryRun=%v", dryRun)
+		assert.Equal(t, "conflict", body["code"])
 	}
 
 	got, err := cms.Get(t.Context(), cm.Name, metav1.GetOptions{})

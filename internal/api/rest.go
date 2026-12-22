@@ -115,7 +115,7 @@ func operation(method, tool, path string) huma.Operation {
 		d = toolDocs[replacement]
 	}
 	if tool == "add_backend" {
-		d.details = "Host backends take endpoint. KServe takes servingNamespace and defaults to the local cluster. A remote target takes cluster, apiServer and caBundle. An existing runtime backend document with the same name is replaced."
+		d.details = "Host backends take endpoint. KServe takes servingNamespace and defaults to the local cluster. A remote target takes cluster, apiServer and caBundle. An existing backend document with the same name is replaced, unless another manager (cluster-manager) owns it."
 	}
 	return huma.Operation{
 		OperationID: tool, Method: method, Path: Prefix + path,

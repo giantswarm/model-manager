@@ -14,6 +14,7 @@ import (
 	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/giantswarm/model-manager/internal/backend"
+	"github.com/giantswarm/model-manager/internal/wiring"
 )
 
 func TestStoreRemoveDeletesOnlyTheDocumentItChecked(t *testing.T) {
@@ -32,4 +33,35 @@ func TestStoreRemoveDeletesOnlyTheDocumentItChecked(t *testing.T) {
 	require.NotNil(t, sent.Preconditions)
 	require.Equal(t, stored.UID, *sent.Preconditions.UID)
 	require.Equal(t, stored.ResourceVersion, *sent.Preconditions.ResourceVersion)
+}
+
+func TestStoreApplyLosingACreateIsAConflict(t *testing.T) {
+	client := fake.NewClientset()
+	client.PrependReactor("create", "configmaps", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, apierrors.NewAlreadyExists(corev1.Resource("configmaps"), backend.DocumentName(backend.NameOllama))
+	})
+	store := NewStore(func(context.Context) (kubernetes.Interface, error) { return client, nil }, "default")
+
+	created, err := store.Apply(t.Context(), ollamaDocument(t))
+	require.ErrorIs(t, err, backend.ErrConflict)
+	require.False(t, created)
+}
+
+func TestStoreReplacesADocumentLabelledAsItsOwn(t *testing.T) {
+	cm, err := ollamaDocument(t).ConfigMap("default")
+	require.NoError(t, err)
+	cm.Labels[wiring.ManagedByLabel] = wiring.ManagedByValue
+	client := fake.NewClientset(cm)
+	store := NewStore(func(context.Context) (kubernetes.Interface, error) { return client, nil }, "default")
+
+	created, err := store.Apply(t.Context(), ollamaDocument(t))
+	require.NoError(t, err)
+	require.False(t, created)
+}
+
+func ollamaDocument(t *testing.T) *backend.Document {
+	t.Helper()
+	doc := backend.NewDocument(backend.DocumentSpec{Kind: backend.NameOllama, Source: backend.SourcePerson, Endpoint: "http://localhost:11434"})
+	require.NoError(t, doc.Validate())
+	return doc
 }

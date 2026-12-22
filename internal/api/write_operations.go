@@ -568,7 +568,7 @@ func (o *operations) registerBackend(ctx context.Context, in AddBackendInput, so
 	if o.store == nil {
 		return nil, o.noStore()
 	}
-	if err := o.store.CheckUnmanaged(ctx, doc.Name()); err != nil {
+	if err := o.store.RefuseOtherManager(ctx, doc.Name()); err != nil {
 		return nil, err
 	}
 	rendered, err := doc.Render()
@@ -693,7 +693,7 @@ func (o *operations) removeBackend(ctx context.Context, in RemoveBackendInput) (
 	}
 	out := &RemoveBackendOutput{DryRun: in.DryRun, ConfigMap: ConfigMapRef{Namespace: o.store.Namespace(), Name: backend.DocumentName(name)}}
 	// Before the ModelConfigs go: Remove refuses too, but after the unwiring.
-	if err := o.store.CheckUnmanaged(ctx, name); err != nil {
+	if err := o.store.RefuseOtherManager(ctx, name); err != nil {
 		return nil, err
 	}
 	if _, err := o.store.Get(ctx, name); err != nil {
