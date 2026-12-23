@@ -15,9 +15,9 @@ var (
 	vertexAILocationPattern  = regexp.MustCompile(`^(global|us|eu|[a-z]+-[a-z]+[0-9]+)$`)
 )
 
-// vertexAIBlock is the spec block that keeps the Google project and location of
-// a Vertex AI provider, "" for any other provider.
-func vertexAIBlock(provider string) string {
+// vertexAIBlockKey is the key of the spec block that keeps the Google project
+// and location of a Vertex AI provider, "" for any other provider.
+func vertexAIBlockKey(provider string) string {
 	if block := settingsBlocks[strings.ToLower(provider)]; block.VertexAI {
 		return block.Key
 	}
@@ -26,7 +26,7 @@ func vertexAIBlock(provider string) string {
 
 // vertexAIFields reads the Google project and location of a Vertex AI model.
 func vertexAIFields(object *unstructured.Unstructured) (project, location string) {
-	block := vertexAIBlock(provider(object))
+	block := vertexAIBlockKey(provider(object))
 	if block == "" {
 		return "", ""
 	}
@@ -38,7 +38,7 @@ func vertexAIFields(object *unstructured.Unstructured) (project, location string
 // setVertexAIProject writes the Google project of a new model. A Vertex AI
 // model needs a project and a location.
 func setVertexAIProject(object *unstructured.Unstructured, project string) error {
-	block := vertexAIBlock(provider(object))
+	block := vertexAIBlockKey(provider(object))
 	if block == "" {
 		if project != "" {
 			return fmt.Errorf("%w: projectID is for Vertex AI providers", backend.ErrInvalid)
@@ -59,7 +59,7 @@ func setVertexAILocation(object *unstructured.Unstructured, location *string) er
 	if location == nil {
 		return nil
 	}
-	block := vertexAIBlock(provider(object))
+	block := vertexAIBlockKey(provider(object))
 	if block == "" {
 		return fmt.Errorf("%w: location is for Vertex AI providers", backend.ErrInvalid)
 	}
