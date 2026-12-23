@@ -409,7 +409,7 @@ components:
           description: Check the change without writing
           type: boolean
         location:
-          description: "Vertex AI only: its location, such as europe-west1. global is the global endpoint, with no fixed processing location. Checked for syntax only"
+          description: "Vertex AI only: a region such as europe-west1, the us or eu multi-region, or global, which fixes no processing location. Checked for syntax only"
           type: string
         maxTokens:
           description: Maximum output tokens. Zero uses the provider default
@@ -2497,7 +2497,7 @@ components:
           description: "The etag get_model or list_models answered: refused (conflict) when the model changed since; read it again with get_model"
           type: string
         location:
-          description: "Vertex AI only: its location, such as europe-west1. global is the global endpoint, with no fixed processing location. Checked for syntax only"
+          description: "Vertex AI only: a region such as europe-west1, the us or eu multi-region, or global, which fixes no processing location. Checked for syntax only"
           type: string
         maxTokens:
           description: Maximum output tokens. Zero uses the provider default
