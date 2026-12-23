@@ -293,7 +293,7 @@ func markedDefaults(items []unstructured.Unstructured) []string {
 
 func kubeError(err error, what string) error {
 	switch {
-	case apierrors.IsUnauthorized(err):
+	case apierrors.IsUnauthorized(err), apierrors.IsAlreadyExists(err):
 		return fmt.Errorf("%s: %w", what, err)
 	case apierrors.IsForbidden(err):
 		return fmt.Errorf("%w: %s: %v", backend.ErrForbidden, what, err)
@@ -301,8 +301,6 @@ func kubeError(err error, what string) error {
 		return fmt.Errorf("%w: %s: %v", backend.ErrNotFound, what, err)
 	case apierrors.IsInvalid(err), apierrors.IsBadRequest(err):
 		return fmt.Errorf("%w: %s: %v", backend.ErrInvalid, what, err)
-	case apierrors.IsAlreadyExists(err):
-		return fmt.Errorf("%w: %s: %v", backend.ErrAlreadyExists, what, err)
 	case apierrors.IsConflict(err):
 		return fmt.Errorf("%w: %s: %v", backend.ErrConflict, what, err)
 	default:

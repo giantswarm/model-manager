@@ -31,11 +31,6 @@ Members besides the RFC's own:
 A request that does not match the schema is a 422 `invalid_request`; any other
 wrong request is a 400.
 
-## already_exists
-
-409. `create_model` names a ModelConfig that exists, also when the call is
-repeated after the person entered the key. Nothing was changed.
-
 ## no_backend
 
 412. No backend is registered on this installation.

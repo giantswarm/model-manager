@@ -58,7 +58,7 @@ func TestCreateAndUpdateModelWithAnExistingCredential(t *testing.T) {
 	require.NoError(t, err)
 	require.NotContains(t, string(serialized), request.Credential.Name)
 	_, err = s.CreateModel(t.Context(), place, request, ModelWriteOptions{})
-	require.ErrorIs(t, err, backend.ErrAlreadyExists)
+	require.True(t, apierrors.IsAlreadyExists(err), err)
 
 	updated, err := s.UpdateModel(t.Context(), place, request.Name, ModelChanges{
 		Model: ptr.To("second-model"), DisplayName: ptr.To("New display name"),
