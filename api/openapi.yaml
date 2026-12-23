@@ -129,6 +129,9 @@ components:
           type: string
         keyState:
           type: string
+        location:
+          description: Configured Vertex AI endpoint location
+          type: string
         managedBy:
           type: string
         maxTokens:
@@ -144,6 +147,9 @@ components:
           type: string
         permissions:
           $ref: "#/components/schemas/ModelConfigPermissions"
+        projectID:
+          description: Google Cloud project ID used for Vertex AI
+          type: string
         promptCaching:
           type: boolean
         provider:
@@ -403,7 +409,7 @@ components:
           description: Check the change without writing
           type: boolean
         location:
-          description: Google location for Vertex AI
+          description: "Vertex AI only: a region such as europe-west1, the us or eu multi-region, or global, with no guarantee of where requests run. Checked for syntax only"
           type: string
         maxTokens:
           description: Maximum output tokens. Zero uses the provider default
@@ -433,7 +439,7 @@ components:
           description: "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under <path>/model-manager/"
           type: string
         projectID:
-          description: Google project ID for Vertex AI
+          description: Google Cloud project ID, required with location for Vertex AI. For the Anthropic Vertex AI Claude harness, service-account project_id must match
           type: string
         promptCaching:
           description: Enable prompt caching on a provider that supports it
@@ -1392,6 +1398,9 @@ components:
           type: string
         keyState:
           type: string
+        location:
+          description: Configured Vertex AI endpoint location
+          type: string
         managedBy:
           type: string
         maxTokens:
@@ -1407,6 +1416,9 @@ components:
           type: string
         permissions:
           $ref: "#/components/schemas/ModelConfigPermissions"
+        projectID:
+          description: Google Cloud project ID used for Vertex AI
+          type: string
         promptCaching:
           type: boolean
         provider:
@@ -2484,6 +2496,9 @@ components:
         etag:
           description: "The etag get_model or list_models answered: refused (conflict) when the model changed since; read it again with get_model"
           type: string
+        location:
+          description: "Vertex AI only: a region such as europe-west1, the us or eu multi-region, or global, with no guarantee of where requests run. Checked for syntax only"
+          type: string
         maxTokens:
           description: Maximum output tokens. Zero uses the provider default
           format: int64
@@ -2906,7 +2921,7 @@ paths:
       x-mcp-tool: list_loaded_models
   /api/v1/model-configs:
     get:
-      description: Set public to list the organization's public models. The caller's Kubernetes permissions decide access.
+      description: A Vertex AI model carries its Google projectID and location where they are set. Set public to list the organization's public models. The caller's Kubernetes permissions decide access.
       operationId: list_models
       parameters:
         - description: The organization's name (its Organization). Omit for the platform. Its ModelConfigs; without it, the platform's.
@@ -2935,7 +2950,7 @@ paths:
       summary: List the models agents can call in the installation or an organization.
       x-mcp-tool: list_models
     post:
-      description: Select an existing credential reference, a ChatGPT subscription, or noCredential for an endpoint that takes no key. baseUrl points an installation model at a custom endpoint. requestId opens a credential-api form for a new key. Repeat the same request after saving the key. Apply writes as the caller. Commit proposes the configuration and any new encrypted Secret together in Git.
+      description: Select an existing credential reference, a ChatGPT subscription, or noCredential for an endpoint that takes no key. baseUrl points an installation model at a custom endpoint. requestId opens a credential-api form for a new key. Repeat the same request after saving the key. A Vertex AI model requires projectID and location. Apply writes as the caller. Commit proposes the configuration and any new encrypted Secret together in Git.
       operationId: create_model
       requestBody:
         content:
@@ -2998,7 +3013,7 @@ paths:
       x-mcp-tool: replace_model_key
   /api/v1/model-configs/update:
     post:
-      description: Omitted properties keep their current values. A model with a key changes its baseUrl through replace_model_key. Commit changes the manifest in Git. Models owned by Helm are edited through Helm values.
+      description: "Omitted properties keep their current values. A model with a key changes its baseUrl through replace_model_key. A Vertex AI location cannot be empty, and the Google project ID stays: create a model for another project. Commit changes the manifest in Git. Models owned by Helm are edited through Helm values."
       operationId: update_model
       requestBody:
         content:
@@ -3013,9 +3028,33 @@ paths:
               schema:
                 $ref: "#/components/schemas/ModelWriteResult"
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Bad Request
         "401":
           $ref: "#/components/responses/Unauthorized"
-      summary: Change a model's identifier, display name, settings or existing credential reference.
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Conflict
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
+      summary: Change a model's provider model ID, display name, settings, Vertex AI location, or existing credential reference.
       x-mcp-tool: update_model
   /api/v1/model-configs/{name}:
     delete:
@@ -3073,7 +3112,7 @@ paths:
       summary: Delete the ModelConfig of a model agents can call.
       x-mcp-tool: delete_model
     get:
-      description: Configuration acceptance is independent of the serving workload. Serving status is Unknown if the target cannot be identified or read.
+      description: A Vertex AI model carries its Google projectID and location where they are set. Configuration acceptance is independent of the serving workload. Serving status is Unknown if the target cannot be identified or read.
       operationId: get_model
       parameters:
         - description: The organization's name (its Organization). Omit for the platform. Its ModelConfigs; without it, the platform's.

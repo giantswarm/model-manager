@@ -223,6 +223,9 @@ func params[I, O any](h *REST, api huma.API, method, tool, path string, run func
 func post[I, O any](h *REST, api huma.API, tool, path string, run func(context.Context, I) (*O, error)) {
 	op := operation(http.MethodPost, tool, path)
 	op.MaxBodyBytes = maxBodyBytes
+	if tool == ToolUpdateModel {
+		op.Errors = []int{http.StatusBadRequest, http.StatusConflict}
+	}
 	if _, ok := any((*O)(nil)).(accepting); ok {
 		// Applied, the operation answers 202, its work running on; a dry run
 		// answers 200 with the same body.

@@ -6,7 +6,7 @@ toolchain go1.27.5
 
 require (
 	github.com/danielgtaylor/huma/v2 v2.41.0
-	github.com/giantswarm/agent-platform-operator v0.9.9
+	github.com/giantswarm/agent-platform-operator v0.9.10
 	github.com/giantswarm/credential-api/client v0.8.0
 	github.com/giantswarm/gitops-commit v0.25.0
 	github.com/giantswarm/mcp-oauth v1.44.0

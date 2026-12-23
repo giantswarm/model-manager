@@ -36,11 +36,11 @@ var toolDocs = map[string]toolDoc{
 	},
 	ToolGetModel: {
 		summary: "Get the configuration and serving status of a model agents can call.",
-		details: "Configuration acceptance is independent of the serving workload. Serving status is Unknown if the target cannot be identified or read.",
+		details: "A Vertex AI model carries its Google projectID and location where they are set. Configuration acceptance is independent of the serving workload. Serving status is Unknown if the target cannot be identified or read.",
 	},
 	ToolListModels: {
 		summary: "List the models agents can call in the installation or an organization.",
-		details: "Set public to list the organization's public models. The caller's Kubernetes permissions decide access.",
+		details: "A Vertex AI model carries its Google projectID and location where they are set. Set public to list the organization's public models. The caller's Kubernetes permissions decide access.",
 	},
 	ToolDeleteModel: {
 		summary: "Delete the ModelConfig of a model agents can call.",
@@ -48,7 +48,7 @@ var toolDocs = map[string]toolDoc{
 	},
 	ToolCreateModel: {
 		summary: "Create a ModelConfig that agents can call.",
-		details: "Select an existing credential reference, a ChatGPT subscription, or noCredential for an endpoint that takes no key. baseUrl points an installation model at a custom endpoint. requestId opens a credential-api form for a new key. Repeat the same request after saving the key. Apply writes as the caller. Commit proposes the configuration and any new encrypted Secret together in Git.",
+		details: "Select an existing credential reference, a ChatGPT subscription, or noCredential for an endpoint that takes no key. baseUrl points an installation model at a custom endpoint. requestId opens a credential-api form for a new key. Repeat the same request after saving the key. A Vertex AI model requires projectID and location. Apply writes as the caller. Commit proposes the configuration and any new encrypted Secret together in Git.",
 	},
 	ToolReplaceModelKey: {
 		summary: "Replace the key used by one model.",
@@ -59,8 +59,8 @@ var toolDocs = map[string]toolDoc{
 		details: "Selects an existing ModelConfig and clears any other default marks in that namespace. Commit proposes the changes together in one GitOps source. Change Helm-owned defaults in Helm values.",
 	},
 	ToolUpdateModel: {
-		summary: "Change a model's identifier, display name, settings or existing credential reference.",
-		details: "Omitted properties keep their current values. A model with a key changes its baseUrl through replace_model_key. Commit changes the manifest in Git. Models owned by Helm are edited through Helm values.",
+		summary: "Change a model's provider model ID, display name, settings, Vertex AI location, or existing credential reference.",
+		details: "Omitted properties keep their current values. A model with a key changes its baseUrl through replace_model_key. A Vertex AI location cannot be empty, and the Google project ID stays: create a model for another project. Commit changes the manifest in Git. Models owned by Helm are edited through Helm values.",
 	},
 	ToolListServedModels: {
 		summary: "List models in the serving lifecycle, including models starting, serving, failed or stopping.",
