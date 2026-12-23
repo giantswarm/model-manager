@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"slices"
@@ -32,6 +33,8 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 	valkey "github.com/valkey-io/valkey-go"
+	"github.com/valkey-io/valkey-go/valkeyotel"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
 	"k8s.io/client-go/discovery"
@@ -335,7 +338,7 @@ func runServe(ctx context.Context, o *serveOptions) error {
 		if o.credentialAPIURL == "" || o.credentialAPITokenFile == "" || !o.downstreamOAuth || o.wiringDisabled {
 			return fmt.Errorf("credential-api requires its URL, projected token file, downstream OAuth and agent wiring")
 		}
-		credentialAPI, err = credentialclient.New(o.credentialAPIURL, credentialclient.TokenFile(o.credentialAPITokenFile), nil)
+		credentialAPI, err = newCredentialAPIClient(o.credentialAPIURL, o.credentialAPITokenFile)
 		if err != nil {
 			return fmt.Errorf("configure credential-api: %w", err)
 		}
@@ -882,8 +885,18 @@ func staticBackendInstance(flags *pflag.FlagSet) string {
 	return "static:" + hex.EncodeToString(hash.Sum(nil))
 }
 
+// newCredentialAPIClient calls credential-api with a client span, the HTTP
+// client metrics and the caller's trace context.
+func newCredentialAPIClient(url, tokenFile string) (*credentialclient.Client, error) {
+	return credentialclient.New(url, credentialclient.TokenFile(tokenFile), &http.Client{
+		Timeout: 30 * time.Second, Transport: otelhttp.NewTransport(nil),
+	})
+}
+
 // newJobStore connects to the Valkey of the OAuth storage with the same client
-// settings mcp-oauth's own store uses, and keeps jobs under its key prefix.
+// settings mcp-oauth's own store uses, and keeps jobs under its key prefix. Each
+// command is a client span and a metric named after the command, without its
+// keys and values.
 func newJobStore(ctx context.Context, settings *oauthvalkey.Config) (*jobs.ValkeyStore, func(), error) {
 	timeout := cmp.Or(settings.OperationTimeout, oauthstorage.DefaultOperationTimeout)
 	startupTimeout := cmp.Or(settings.StartupTimeout, oauthvalkey.DefaultStartupTimeout)
@@ -902,7 +915,7 @@ func newJobStore(ctx context.Context, settings *oauthvalkey.Config) (*jobs.Valke
 		if err := startupCtx.Err(); err != nil {
 			return nil, nil, fmt.Errorf("connecting the job store: %w", err)
 		}
-		client, err := valkey.NewClient(options)
+		client, err := valkeyotel.NewClient(options, valkeyotel.WithOperationMetricAttr())
 		if err == nil {
 			pingCtx, cancelPing := context.WithTimeout(startupCtx, timeout)
 			err = client.Do(pingCtx, client.B().Ping().Build()).Error()
