@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	credentialclient "github.com/giantswarm/credential-api/client"
 	oauthvalkey "github.com/giantswarm/mcp-oauth/storage/valkey"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
@@ -36,17 +37,20 @@ func recordTelemetry(t *testing.T) (*tracetest.SpanRecorder, *sdkmetric.ManualRe
 	return recorder, reader
 }
 
-func metricNames(t *testing.T, reader *sdkmetric.ManualReader) []string {
+// histogram is the float histogram name that reader collected.
+func histogram(t *testing.T, reader *sdkmetric.ManualReader, name string) metricdata.Histogram[float64] {
 	t.Helper()
 	var collected metricdata.ResourceMetrics
 	require.NoError(t, reader.Collect(t.Context(), &collected))
-	var names []string
 	for _, scope := range collected.ScopeMetrics {
 		for _, metric := range scope.Metrics {
-			names = append(names, metric.Name)
+			if data, ok := metric.Data.(metricdata.Histogram[float64]); ok && metric.Name == name {
+				return data
+			}
 		}
 	}
-	return names
+	require.Failf(t, "no histogram", "%s", name)
+	return metricdata.Histogram[float64]{}
 }
 
 func TestCredentialAPICallsCarryTheCallersTrace(t *testing.T) {
@@ -65,13 +69,14 @@ func TestCredentialAPICallsCarryTheCallersTrace(t *testing.T) {
 	ctx, parent := otel.Tracer("test").Start(t.Context(), "create_model")
 	_, err = client.Status(ctx, "operation")
 	parent.End()
-	require.Error(t, err)
+	var refused *credentialclient.Error
+	require.ErrorAs(t, err, &refused)
 
 	span := recorder.Ended()[0]
 	require.Equal(t, trace.SpanKindClient, span.SpanKind())
 	require.Equal(t, parent.SpanContext().SpanID(), span.Parent().SpanID())
 	require.Contains(t, (<-headers).Get("Traceparent"), span.SpanContext().SpanID().String())
-	require.Contains(t, metricNames(t, reader), "http.client.request.duration")
+	require.Len(t, histogram(t, reader, "http.client.request.duration").DataPoints, 1)
 }
 
 func TestValkeyJobStoreCommandsAreTracedWithoutTheirKeys(t *testing.T) {
@@ -98,5 +103,10 @@ func TestValkeyJobStoreCommandsAreTracedWithoutTheirKeys(t *testing.T) {
 		}
 	}
 	require.Contains(t, names, "GET")
-	require.Contains(t, metricNames(t, reader), "valkey_command_duration_seconds")
+	var operations []string
+	for _, point := range histogram(t, reader, "valkey_command_duration_seconds").DataPoints {
+		operation, _ := point.Attributes.Value("operation")
+		operations = append(operations, operation.AsString())
+	}
+	require.Contains(t, operations, "GET")
 }
