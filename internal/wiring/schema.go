@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -17,6 +18,11 @@ import (
 // a kagent upgrade that adds a field reaches the ModelConfigs within it,
 // without a restart of model-manager.
 const schemaTTL = time.Minute
+
+// ChatGPTLoginCredentialType is the spec.openAI.credentialType of a
+// ModelConfig on the person's ChatGPT login, on a kagent whose ModelConfig
+// schema admits it (ServesChatGPTLogin).
+const ChatGPTLoginCredentialType = "chatgptOAuth" // #nosec G101 -- a credential type name, not a credential
 
 // errVersionNotServed is the OpenAPI v3 document's miss of the group version
 // in use: the version is no longer served.
@@ -35,13 +41,23 @@ type servedSchema struct {
 	now    func() time.Time
 
 	mu      sync.Mutex
-	ollama  map[string]bool
+	fields  *servedFields
 	fetched time.Time
+}
+
+// servedFields are the answers read from the served ModelConfig schema.
+type servedFields struct {
+	// ollama holds the property names of spec.ollama.
+	ollama map[string]bool
+	// chatGPTLogin: spec.openAI.credentialType admits chatgptOAuth, the
+	// person's ChatGPT login of the kagent 1.x line.
+	chatGPTLogin bool
 }
 
 // schemaNode is the part of an OpenAPI v3 schema the lookup walks.
 type schemaNode struct {
 	Properties map[string]schemaNode `json:"properties"`
+	Enum       []any                 `json:"enum"`
 	GVK        []struct {
 		Group   string `json:"group"`
 		Version string `json:"version"`
@@ -49,23 +65,43 @@ type schemaNode struct {
 	} `json:"x-kubernetes-group-version-kind"`
 }
 
-// ollamaFields returns the property names of spec.ollama in the served
-// ModelConfig schema.
-func (s *servedSchema) ollamaFields(ctx context.Context) (map[string]bool, error) {
+// served returns what the served ModelConfig schema has, read again once
+// schemaTTL old.
+func (s *servedSchema) served(ctx context.Context) (*servedFields, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.ollama != nil && s.now().Sub(s.fetched) < schemaTTL {
-		return s.ollama, nil
+	if s.fields != nil && s.now().Sub(s.fetched) < schemaTTL {
+		return s.fields, nil
 	}
-	fields, err := s.fetchOllamaFields(ctx)
+	fields, err := s.fetch(ctx)
 	if err != nil {
 		return nil, err
 	}
-	s.ollama, s.fetched = fields, s.now()
+	s.fields, s.fetched = fields, s.now()
 	return fields, nil
 }
 
-func (s *servedSchema) fetchOllamaFields(ctx context.Context) (map[string]bool, error) {
+// ollamaFields returns the property names of spec.ollama in the served
+// ModelConfig schema.
+func (s *servedSchema) ollamaFields(ctx context.Context) (map[string]bool, error) {
+	fields, err := s.served(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return fields.ollama, nil
+}
+
+// chatGPTLogin reports whether the served ModelConfig schema admits
+// spec.openAI.credentialType chatgptOAuth.
+func (s *servedSchema) chatGPTLogin(ctx context.Context) (bool, error) {
+	fields, err := s.served(ctx)
+	if err != nil {
+		return false, err
+	}
+	return fields.chatGPTLogin, nil
+}
+
+func (s *servedSchema) fetch(ctx context.Context) (*servedFields, error) {
 	gv := s.gv.String()
 	paths, err := s.client.PathsWithContext(ctx)
 	if err != nil {
@@ -92,10 +128,12 @@ func (s *servedSchema) fetchOllamaFields(ctx context.Context) (map[string]bool, 
 			if k.Group != s.gv.Group || k.Version != s.gv.Version || k.Kind != "ModelConfig" {
 				continue
 			}
-			fields := map[string]bool{}
-			for name := range sch.Properties["spec"].Properties["ollama"].Properties {
-				fields[name] = true
+			spec := sch.Properties["spec"]
+			fields := &servedFields{ollama: map[string]bool{}}
+			for name := range spec.Properties["ollama"].Properties {
+				fields.ollama[name] = true
 			}
+			fields.chatGPTLogin = slices.Contains(spec.Properties["openAI"].Properties["credentialType"].Enum, any(ChatGPTLoginCredentialType))
 			return fields, nil
 		}
 	}

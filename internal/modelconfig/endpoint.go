@@ -10,6 +10,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/giantswarm/model-manager/internal/backend"
+	"github.com/giantswarm/model-manager/internal/wiring"
 )
 
 // identityFields are the spec fields with which kagent sends the identity of
@@ -62,7 +63,7 @@ func setModelEndpoint(object *unstructured.Unstructured, owner organization.Owne
 }
 
 func setEndpointURL(object *unstructured.Unstructured, raw string) error {
-	if credentialType, _, _ := unstructured.NestedString(object.Object, "spec", "openAI", "credentialType"); credentialType == chatGPTSubscription {
+	if credentialType, _, _ := unstructured.NestedString(object.Object, "spec", "openAI", "credentialType"); credentialType == wiring.ChatGPTLoginCredentialType || IsSubscription(object) {
 		return fmt.Errorf("%w: a subscription model takes no baseUrl: it would receive the person's ChatGPT login", backend.ErrInvalid)
 	}
 	block := settingsBlocks[strings.ToLower(provider(object))]

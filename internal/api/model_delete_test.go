@@ -61,6 +61,7 @@ func TestCreateAndUpdateAgentModelsThroughMCPAndREST(t *testing.T) {
 	modelConfigs, err := modelconfig.New(modelconfig.Config{
 		Own: clients, Callers: func(context.Context) (*toolkitk8s.Clients, error) { return clients, nil },
 		InstallationNamespace: "kagent", APIVersion: func() string { return apiVersion },
+		ChatGPTLogin: func(context.Context) (bool, error) { return false, nil },
 	})
 	require.NoError(t, err)
 	svc := service.New(nil, jobs.NewManager(jobs.WithAnonymousAccess(true)), nil, nil, service.Config{}, nil)

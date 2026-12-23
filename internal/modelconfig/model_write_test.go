@@ -1,7 +1,9 @@
 package modelconfig
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/giantswarm/mcp-toolkit/k8s/organization"
@@ -88,6 +90,60 @@ func TestCreateSubscriptionModelAndRejectAKey(t *testing.T) {
 		Credential: &ModelSecretRef{Name: "tenant-credential-model-example", Key: "apiKey"},
 	}, "", ModelWriteOptions{})
 	require.ErrorIs(t, err, backend.ErrInvalid)
+}
+
+// TestCreateSubscriptionModelFollowsTheServedSchema: a subscription model is
+// written with credentialType chatgptOAuth where the served ModelConfig
+// schema admits it, else keyless on the Codex backend; it is a subscription
+// in both shapes and takes no key. Without the served schema it is refused.
+func TestCreateSubscriptionModelFollowsTheServedSchema(t *testing.T) {
+	create := CreateModel{
+		Name: "subscription", Provider: "OpenAI", Subscription: true,
+		ModelChanges: ModelChanges{Model: ptr.To("subscription-model")},
+	}
+	for _, tt := range []struct {
+		name  string
+		login bool
+		want  map[string]any
+	}{
+		{name: "schema admits the ChatGPT login", login: true, want: map[string]any{"credentialType": "chatgptOAuth", "apiFormat": "responses"}}, // #nosec G101 -- a credential type name
+		{name: "schema without the ChatGPT login", want: map[string]any{"apiFormat": "responses", "baseUrl": "https://chatgpt.com/backend-api/codex"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := service(t, everything, acmeOrganization())
+			s.cfg.ChatGPTLogin = func(context.Context) (bool, error) { return tt.login, nil }
+			place, err := s.Place(t.Context(), organization.Owner{Organization: acme})
+			require.NoError(t, err)
+			result, err := s.CreateModel(t.Context(), place, create, ModelWriteOptions{})
+			require.NoError(t, err)
+			require.True(t, result.Model.Subscription)
+
+			live, err := s.cfg.Own.Dynamic.Resource(mcGVR).Namespace(acmeNS).Get(t.Context(), "subscription", metav1.GetOptions{})
+			require.NoError(t, err)
+			openAI, _, err := unstructured.NestedMap(live.Object, "spec", "openAI")
+			require.NoError(t, err)
+			require.Equal(t, tt.want, openAI)
+
+			_, err = s.UpdateModel(t.Context(), place, "subscription", ModelChanges{
+				Credential: &ModelSecretRef{Name: "tenant-credential-model-example", Key: "apiKey"},
+			}, "", ModelWriteOptions{})
+			require.ErrorIs(t, err, backend.ErrInvalid)
+		})
+	}
+
+	for name, login := range map[string]func(context.Context) (bool, error){
+		"schema unreadable": func(context.Context) (bool, error) { return false, errors.New("openapi down") },
+		"schema not read":   nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := service(t, everything, acmeOrganization())
+			s.cfg.ChatGPTLogin = login
+			place, err := s.Place(t.Context(), organization.Owner{Organization: acme})
+			require.NoError(t, err)
+			_, err = s.CreateModel(t.Context(), place, create, ModelWriteOptions{})
+			require.ErrorIs(t, err, backend.ErrUnavailable)
+		})
+	}
 }
 
 func TestUpdateModelRefusesHelmOwnership(t *testing.T) {
