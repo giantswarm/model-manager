@@ -499,7 +499,7 @@ Select an existing credential reference, a ChatGPT subscription, or noCredential
       "type": "string"
     },
     "projectID": {
-      "description": "Google project ID of a Vertex AI model",
+      "description": "Google project ID of a Vertex AI model. With a stored key, change it together with credential: a Google key belongs to one project",
       "type": "string"
     },
     "promptCaching": {
@@ -1757,7 +1757,7 @@ Also removes a leftover without an instance label (written before model-manager 
 ```text
 Change a model's identifier, display name, settings, Vertex AI project and location, or existing credential reference.
 
-Omitted properties keep their current values. A model with a key changes its baseUrl through replace_model_key. Commit changes the manifest in Git. Models owned by Helm are edited through Helm values.
+Omitted properties keep their current values. A model with a key changes its baseUrl through replace_model_key, and its projectID together with credential. Commit changes the manifest in Git. Models owned by Helm are edited through Helm values.
 ```
 
 ```json
@@ -1847,7 +1847,7 @@ Omitted properties keep their current values. A model with a key changes its bas
       "type": "string"
     },
     "projectID": {
-      "description": "Google project ID of a Vertex AI model",
+      "description": "Google project ID of a Vertex AI model. With a stored key, change it together with credential: a Google key belongs to one project",
       "type": "string"
     },
     "promptCaching": {

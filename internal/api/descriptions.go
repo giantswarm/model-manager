@@ -60,7 +60,7 @@ var toolDocs = map[string]toolDoc{
 	},
 	ToolUpdateModel: {
 		summary: "Change a model's identifier, display name, settings, Vertex AI project and location, or existing credential reference.",
-		details: "Omitted properties keep their current values. A model with a key changes its baseUrl through replace_model_key. Commit changes the manifest in Git. Models owned by Helm are edited through Helm values.",
+		details: "Omitted properties keep their current values. A model with a key changes its baseUrl through replace_model_key, and its projectID together with credential. Commit changes the manifest in Git. Models owned by Helm are edited through Helm values.",
 	},
 	ToolListServedModels: {
 		summary: "List models in the serving lifecycle, including models starting, serving, failed or stopping.",

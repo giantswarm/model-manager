@@ -1,6 +1,7 @@
 package modelconfig
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -19,6 +20,7 @@ func TestVertexProjectAndLocation(t *testing.T) {
 	for name, tc := range map[string]struct {
 		provider          string
 		stored            map[string]any
+		key               bool
 		changes           ModelChanges
 		project, location string
 		refused           string
@@ -28,29 +30,35 @@ func TestVertexProjectAndLocation(t *testing.T) {
 			changes:  ModelChanges{ProjectID: ptr.To("acme-models"), Location: ptr.To("global")},
 			project:  "acme-models", location: "global",
 		},
-		"a new model without a location": {
-			provider: "AnthropicVertexAI",
-			changes:  ModelChanges{ProjectID: ptr.To("acme-models")},
-			refused:  "requires location",
-		},
-		"a new model without either": {
-			provider: "AnthropicVertexAI",
-			refused:  "requires projectID",
-		},
 		"the location alone": {
 			provider: "AnthropicVertexAI", stored: stored("acme-models", "us-east5"),
 			changes: ModelChanges{Location: ptr.To("europe-west1")},
 			project: "acme-models", location: "europe-west1",
 		},
-		"the project alone": {
-			provider: "AnthropicVertexAI", stored: stored("acme-models", "us-east5"),
+		"the project alone, with a stored key": {
+			provider: "AnthropicVertexAI", stored: stored("acme-models", "us-east5"), key: true,
 			changes: ModelChanges{ProjectID: ptr.To("acme-other")},
+			refused: "the stored key belongs to another Google project",
+		},
+		"the project with a key of its own": {
+			provider: "AnthropicVertexAI", stored: stored("acme-models", "us-east5"), key: true,
+			changes: ModelChanges{ProjectID: ptr.To("acme-other"), Credential: &ModelSecretRef{Name: "other", Key: "key"}},
 			project: "acme-other", location: "us-east5",
+		},
+		"the stored project and a new location, with a stored key": {
+			provider: "AnthropicVertexAI", stored: stored("acme-models", "us-east5"), key: true,
+			changes: ModelChanges{ProjectID: ptr.To("acme-models"), Location: ptr.To("global")},
+			project: "acme-models", location: "global",
+		},
+		"another change of a model stored without a location": {
+			provider: "AnthropicVertexAI", stored: map[string]any{"projectID": "acme-models", "maxTokens": int64(8000)},
+			changes: ModelChanges{DisplayName: ptr.To("Renamed")},
+			project: "acme-models",
 		},
 		"an empty location": {
 			provider: "AnthropicVertexAI", stored: stored("acme-models", "us-east5"),
 			changes: ModelChanges{Location: ptr.To("")},
-			refused: "requires location",
+			refused: `location "" is not a valid Google location`,
 		},
 		"another change keeps a stored location this check does not know": {
 			provider: "AnthropicVertexAI", stored: stored("acme-models", "Somewhere"),
@@ -78,6 +86,9 @@ func TestVertexProjectAndLocation(t *testing.T) {
 			if tc.stored != nil {
 				spec[vertexBlocks[tc.provider]] = tc.stored
 			}
+			if tc.key {
+				spec["apiKeySecret"], spec["apiKeySecretKey"] = "stored", "key"
+			}
 			object := &unstructured.Unstructured{Object: map[string]any{"spec": spec}}
 			err := applyModelChanges(object, organization.Owner{}, tc.changes)
 			if tc.refused != "" {
@@ -94,4 +105,28 @@ func TestVertexProjectAndLocation(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestCreateVertexModelRequiresProjectAndLocation(t *testing.T) {
+	s := service(t, everything)
+	place, err := s.Place(t.Context(), organization.Owner{})
+	require.NoError(t, err)
+	for _, changes := range []ModelChanges{{}, {ProjectID: ptr.To("acme-models")}, {Location: ptr.To("global")}} {
+		changes.Model = ptr.To("claude")
+		changes.Credential = &ModelSecretRef{Name: "vertex", Key: "key"}
+		_, err := s.CreateModel(t.Context(), place, CreateModel{Name: "vertex", Provider: "AnthropicVertexAI", ModelChanges: changes}, ModelWriteOptions{})
+		require.ErrorIs(t, err, backend.ErrInvalid)
+		require.ErrorContains(t, err, "requires projectID and location")
+	}
+}
+
+// The ID of an open key form is a digest of these bytes: another order opens
+// a second form for a request the person already answered.
+func TestCreateVertexModelRequestKeepsItsFieldOrder(t *testing.T) {
+	request, err := json.Marshal(CreateModel{
+		RequestID: "request", Name: "vertex", Provider: "AnthropicVertexAI",
+		ModelChanges: ModelChanges{Model: ptr.To("claude"), ProjectID: ptr.To("acme-models"), Location: ptr.To("global")},
+	})
+	require.NoError(t, err)
+	require.Equal(t, `{"requestId":"request","name":"vertex","provider":"AnthropicVertexAI","projectID":"acme-models","location":"global","model":"claude"}`, string(request))
 }

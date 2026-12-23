@@ -25,6 +25,10 @@ type ModelSecretRef struct {
 }
 
 type ModelChanges struct {
+	// The first fields: the ID of an open key form is a digest of
+	// CreateModel's JSON, so their order is part of it.
+	ProjectID     *string         `json:"projectID,omitempty" doc:"Google project ID of a Vertex AI model. With a stored key, change it together with credential: a Google key belongs to one project"`
+	Location      *string         `json:"location,omitempty" doc:"Google location of a Vertex AI model, such as global or europe-west1"`
 	Model         *string         `json:"model,omitempty" doc:"Provider's model identifier"`
 	DisplayName   *string         `json:"displayName,omitempty" doc:"Display name, trimmed. Empty or blank removes it"`
 	MaxTokens     *int64          `json:"maxTokens,omitempty" minimum:"0" doc:"Maximum output tokens. Zero uses the provider default"`
@@ -32,8 +36,6 @@ type ModelChanges struct {
 	CacheTTL      *string         `json:"cacheTTL,omitempty" doc:"Prompt cache lifetime. Empty removes the override"`
 	Credential    *ModelSecretRef `json:"credential,omitempty" doc:"Existing Secret reference. Omit to keep the current reference on update"`
 	BaseURL       *string         `json:"baseUrl,omitempty" doc:"Custom endpoint of an installation model (OpenAI, Anthropic, Ollama). Empty removes it. With a stored key, change it through replace_model_key"`
-	ProjectID     *string         `json:"projectID,omitempty" doc:"Google project ID of a Vertex AI model"`
-	Location      *string         `json:"location,omitempty" doc:"Google location of a Vertex AI model, such as global or europe-west1"`
 	NoCredential  bool            `json:"noCredential,omitempty" doc:"The endpoint takes no key: an installation model of Ollama, or of OpenAI with a baseUrl. Removes the reference to a stored key"`
 }
 
@@ -129,6 +131,9 @@ func (s *Service) createModel(ctx context.Context, place *Place, request CreateM
 	object.SetName(request.Name)
 	object.SetLabels(map[string]string{ManagedByLabel: wiring.ManagedByValue})
 	if err := applyModelChanges(object, place.Owner, request.ModelChanges); err != nil {
+		return nil, err
+	}
+	if err := requireVertex(object); err != nil {
 		return nil, err
 	}
 

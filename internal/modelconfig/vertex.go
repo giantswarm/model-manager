@@ -33,9 +33,23 @@ func vertex(object *unstructured.Unstructured) (project, location string) {
 	return project, location
 }
 
-// setVertex writes the Google project and location changes sends. A Vertex AI
-// model needs both. Only a value sent is checked, so a stored one this check
-// does not know never blocks changing the other.
+// requireVertex refuses a new Vertex AI model without a project or location.
+func requireVertex(object *unstructured.Unstructured) error {
+	if _, ok := vertexBlocks[provider(object)]; !ok {
+		return nil
+	}
+	project, location := vertex(object)
+	if project == "" || location == "" {
+		return fmt.Errorf("%w: a Vertex AI model requires projectID and location", backend.ErrInvalid)
+	}
+	return nil
+}
+
+// setVertex writes the Google project and location changes sends. Only a value
+// sent is checked, so a stored one this check does not know never blocks
+// another change. A Google service account key names its project and kagent
+// refuses a model whose project is another, so the project of a model with a
+// stored key changes only together with its credential.
 func setVertex(object *unstructured.Unstructured, changes ModelChanges) error {
 	block, ok := vertexBlocks[provider(object)]
 	if !ok {
@@ -44,26 +58,25 @@ func setVertex(object *unstructured.Unstructured, changes ModelChanges) error {
 		}
 		return nil
 	}
-	project, location := vertex(object)
+	stored, _ := vertex(object)
+	if changes.ProjectID != nil && *changes.ProjectID != stored && changes.Credential == nil && secretRef(object).Name != "" {
+		return fmt.Errorf("%w: the stored key belongs to another Google project: give credential, a key of the new project, together with projectID", backend.ErrInvalid)
+	}
 	for _, field := range []struct {
-		name, what, stored string
-		sent               *string
-		valid              *regexp.Regexp
+		name, what string
+		sent       *string
+		valid      *regexp.Regexp
 	}{
-		{"projectID", "Google project ID", project, changes.ProjectID, vertexProject},
-		{"location", "Google location", location, changes.Location, vertexLocation},
+		{"projectID", "Google project ID", changes.ProjectID, vertexProject},
+		{"location", "Google location", changes.Location, vertexLocation},
 	} {
-		value := ptr.Deref(field.sent, field.stored)
-		if value == "" {
-			return fmt.Errorf("%w: a Vertex AI model requires %s", backend.ErrInvalid, field.name)
-		}
 		if field.sent == nil {
 			continue
 		}
-		if !field.valid.MatchString(value) {
-			return fmt.Errorf("%w: %s %q is not a valid %s", backend.ErrInvalid, field.name, value, field.what)
+		if !field.valid.MatchString(*field.sent) {
+			return fmt.Errorf("%w: %s %q is not a valid %s", backend.ErrInvalid, field.name, *field.sent, field.what)
 		}
-		if err := unstructured.SetNestedField(object.Object, value, "spec", block, field.name); err != nil {
+		if err := unstructured.SetNestedField(object.Object, *field.sent, "spec", block, field.name); err != nil {
 			return err
 		}
 	}
