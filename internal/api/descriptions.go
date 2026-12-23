@@ -59,8 +59,8 @@ var toolDocs = map[string]toolDoc{
 		details: "Selects an existing ModelConfig and clears any other default marks in that namespace. Commit proposes the changes together in one GitOps source. Change Helm-owned defaults in Helm values.",
 	},
 	ToolUpdateModel: {
-		summary: "Change a model's identifier, display name, settings, Vertex AI project and location, or existing credential reference.",
-		details: "Omitted properties keep their current values. A model with a key changes its baseUrl through replace_model_key, and its projectID together with credential. Commit changes the manifest in Git. Models owned by Helm are edited through Helm values.",
+		summary: "Change a model's identifier, display name, settings, Vertex AI location, or existing credential reference.",
+		details: "Omitted properties keep their current values. A model with a key changes its baseUrl through replace_model_key. The Google project of a Vertex AI model stays: create a model for another project. Commit changes the manifest in Git. Models owned by Helm are edited through Helm values.",
 	},
 	ToolListServedModels: {
 		summary: "List models in the serving lifecycle, including models starting, serving, failed or stopping.",

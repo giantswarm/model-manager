@@ -25,9 +25,8 @@ type ModelSecretRef struct {
 }
 
 type ModelChanges struct {
-	// The first fields: the ID of an open key form is a digest of
-	// CreateModel's JSON, so their order is part of it.
-	ProjectID     *string         `json:"projectID,omitempty" doc:"Google project ID of a Vertex AI model. With a stored key, change it together with credential, a key of the new project"`
+	// First: the ID of an open key form is a digest of CreateModel's JSON, so
+	// the order of its fields is part of it.
 	Location      *string         `json:"location,omitempty" doc:"Google location of a Vertex AI model, such as global or europe-west1"`
 	Model         *string         `json:"model,omitempty" doc:"Provider's model identifier"`
 	DisplayName   *string         `json:"displayName,omitempty" doc:"Display name, trimmed. Empty or blank removes it"`
@@ -44,6 +43,7 @@ type CreateModel struct {
 	Name         string `json:"name" doc:"ModelConfig name"`
 	Provider     string `json:"provider" doc:"Kagent ModelConfig provider, such as Anthropic or OpenAI"`
 	Subscription bool   `json:"subscription,omitempty" doc:"Use the session owner's ChatGPT subscription with OpenAI"`
+	ProjectID    string `json:"projectID,omitempty" doc:"Google project ID, required with location for Vertex AI"`
 	ModelChanges
 }
 
@@ -133,7 +133,7 @@ func (s *Service) createModel(ctx context.Context, place *Place, request CreateM
 	if err := applyModelChanges(object, place.Owner, request.ModelChanges); err != nil {
 		return nil, err
 	}
-	if err := requireVertex(object); err != nil {
+	if err := setVertexAIProject(object, request.ProjectID); err != nil {
 		return nil, err
 	}
 
@@ -264,7 +264,7 @@ func applyModelChanges(object *unstructured.Unstructured, owner organization.Own
 	if err := setModelEndpoint(object, owner, changes); err != nil {
 		return err
 	}
-	if err := applyVertexChanges(object, changes); err != nil {
+	if err := setVertexAILocation(object, changes.Location); err != nil {
 		return err
 	}
 	return writeModelSettings(object, changes)

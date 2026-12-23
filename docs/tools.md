@@ -499,7 +499,7 @@ Select an existing credential reference, a ChatGPT subscription, or noCredential
       "type": "string"
     },
     "projectID": {
-      "description": "Google project ID of a Vertex AI model. With a stored key, change it together with credential, a key of the new project",
+      "description": "Google project ID, required with location for Vertex AI",
       "type": "string"
     },
     "promptCaching": {
@@ -1755,9 +1755,9 @@ Also removes a leftover without an instance label (written before model-manager 
 ## `update_model`
 
 ```text
-Change a model's identifier, display name, settings, Vertex AI project and location, or existing credential reference.
+Change a model's identifier, display name, settings, Vertex AI location, or existing credential reference.
 
-Omitted properties keep their current values. A model with a key changes its baseUrl through replace_model_key, and its projectID together with credential. Commit changes the manifest in Git. Models owned by Helm are edited through Helm values.
+Omitted properties keep their current values. A model with a key changes its baseUrl through replace_model_key. The Google project of a Vertex AI model stays: create a model for another project. Commit changes the manifest in Git. Models owned by Helm are edited through Helm values.
 ```
 
 ```json
@@ -1844,10 +1844,6 @@ Omitted properties keep their current values. A model with a key changes its bas
     },
     "path": {
       "description": "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under <path>/model-manager/",
-      "type": "string"
-    },
-    "projectID": {
-      "description": "Google project ID of a Vertex AI model. With a stored key, change it together with credential, a key of the new project",
       "type": "string"
     },
     "promptCaching": {

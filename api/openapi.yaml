@@ -439,7 +439,7 @@ components:
           description: "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under <path>/model-manager/"
           type: string
         projectID:
-          description: Google project ID of a Vertex AI model. With a stored key, change it together with credential, a key of the new project
+          description: Google project ID, required with location for Vertex AI
           type: string
         promptCaching:
           description: Enable prompt caching on a provider that supports it
@@ -2526,9 +2526,6 @@ components:
         path:
           description: "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under <path>/model-manager/"
           type: string
-        projectID:
-          description: Google project ID of a Vertex AI model. With a stored key, change it together with credential, a key of the new project
-          type: string
         promptCaching:
           description: Enable prompt caching on a provider that supports it
           type: boolean
@@ -3016,7 +3013,7 @@ paths:
       x-mcp-tool: replace_model_key
   /api/v1/model-configs/update:
     post:
-      description: Omitted properties keep their current values. A model with a key changes its baseUrl through replace_model_key, and its projectID together with credential. Commit changes the manifest in Git. Models owned by Helm are edited through Helm values.
+      description: "Omitted properties keep their current values. A model with a key changes its baseUrl through replace_model_key. The Google project of a Vertex AI model stays: create a model for another project. Commit changes the manifest in Git. Models owned by Helm are edited through Helm values."
       operationId: update_model
       requestBody:
         content:
@@ -3033,7 +3030,7 @@ paths:
           description: OK
         "401":
           $ref: "#/components/responses/Unauthorized"
-      summary: Change a model's identifier, display name, settings, Vertex AI project and location, or existing credential reference.
+      summary: Change a model's identifier, display name, settings, Vertex AI location, or existing credential reference.
       x-mcp-tool: update_model
   /api/v1/model-configs/{name}:
     delete:

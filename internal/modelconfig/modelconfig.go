@@ -158,7 +158,7 @@ func view(item *unstructured.Unstructured) ModelConfig {
 		mc.CredentialKey, _, _ = unstructured.NestedString(item.Object, "spec", "apiKeySecretKey")
 	}
 	mc.BaseURL = httpx.RedactEndpointURL(endpointURL(item))
-	mc.ProjectID, mc.Location = vertexFields(item)
+	mc.ProjectID, mc.Location = vertexAIFields(item)
 	conds, _, _ := unstructured.NestedSlice(item.Object, "status", "conditions")
 	mc.Accepted, mc.Message = condition(conds, conditionAccepted)
 	mc.ResolvedRefs, _ = condition(conds, conditionResolvedRefs)

@@ -18,7 +18,7 @@ type settingsBlock struct {
 	Caching   bool
 	MaxTokens bool
 	Endpoint  string
-	Vertex    bool
+	VertexAI  bool
 }
 
 func writeModelSettings(object *unstructured.Unstructured, changes ModelChanges) error {
@@ -59,8 +59,8 @@ func writeModelSettings(object *unstructured.Unstructured, changes ModelChanges)
 var settingsBlocks = map[string]settingsBlock{
 	"anthropic":         {Key: "anthropic", Caching: true, MaxTokens: true, Endpoint: "baseUrl"},
 	"bedrock":           {Key: "bedrock", Caching: true},
-	"anthropicvertexai": {Key: "anthropicVertexAI", MaxTokens: true, Vertex: true},
-	"geminivertexai":    {Key: "geminiVertexAI", Vertex: true},
+	"anthropicvertexai": {Key: "anthropicVertexAI", MaxTokens: true, VertexAI: true},
+	"geminivertexai":    {Key: "geminiVertexAI", VertexAI: true},
 	"azureopenai":       {Key: "azureOpenAI", MaxTokens: true},
 	"ollama":            {Key: "ollama", Endpoint: "host"},
 	"mistral":           {Key: "mistral", MaxTokens: true},
