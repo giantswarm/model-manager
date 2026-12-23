@@ -1,65 +1,102 @@
 package cmd
 
 import (
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	oauthvalkey "github.com/giantswarm/mcp-oauth/storage/valkey"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace"
+
+	"github.com/giantswarm/model-manager/internal/jobs"
+	"github.com/giantswarm/model-manager/internal/jobs/valkeytest"
 )
 
-func recordSpans(t *testing.T) *tracetest.SpanRecorder {
+func recordTelemetry(t *testing.T) (*tracetest.SpanRecorder, *sdkmetric.ManualReader) {
 	t.Helper()
-	recorder := tracetest.NewSpanRecorder()
-	provider, propagator := otel.GetTracerProvider(), otel.GetTextMapPropagator()
+	recorder, reader := tracetest.NewSpanRecorder(), sdkmetric.NewManualReader()
+	tracers, meters, propagator := otel.GetTracerProvider(), otel.GetMeterProvider(), otel.GetTextMapPropagator()
 	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder)))
+	otel.SetMeterProvider(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)))
 	otel.SetTextMapPropagator(propagation.TraceContext{})
 	t.Cleanup(func() {
-		otel.SetTracerProvider(provider)
+		otel.SetTracerProvider(tracers)
+		otel.SetMeterProvider(meters)
 		otel.SetTextMapPropagator(propagator)
 	})
-	return recorder
+	return recorder, reader
 }
 
-func TestCredentialAPICallsCarryTheTrace(t *testing.T) {
-	recorder := recordSpans(t)
-	var traceparent string
+func metricNames(t *testing.T, reader *sdkmetric.ManualReader) []string {
+	t.Helper()
+	var collected metricdata.ResourceMetrics
+	require.NoError(t, reader.Collect(t.Context(), &collected))
+	var names []string
+	for _, scope := range collected.ScopeMetrics {
+		for _, metric := range scope.Metrics {
+			names = append(names, metric.Name)
+		}
+	}
+	return names
+}
+
+func TestCredentialAPICallsCarryTheCallersTrace(t *testing.T) {
+	recorder, reader := recordTelemetry(t)
+	headers := make(chan http.Header, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		traceparent = r.Header.Get("traceparent")
+		headers <- r.Header.Clone()
 		w.WriteHeader(http.StatusNotFound)
 	}))
 	t.Cleanup(server.Close)
 	token := filepath.Join(t.TempDir(), "token")
 	require.NoError(t, os.WriteFile(token, []byte("token"), 0o600))
-
 	client, err := newCredentialAPIClient(server.URL, token)
 	require.NoError(t, err)
-	_, err = client.Status(t.Context(), "operation")
+
+	ctx, parent := otel.Tracer("test").Start(t.Context(), "create_model")
+	_, err = client.Status(ctx, "operation")
+	parent.End()
 	require.Error(t, err)
 
-	require.Len(t, recorder.Ended(), 1)
-	require.Contains(t, traceparent, recorder.Ended()[0].SpanContext().TraceID().String())
+	span := recorder.Ended()[0]
+	require.Equal(t, trace.SpanKindClient, span.SpanKind())
+	require.Equal(t, parent.SpanContext().SpanID(), span.Parent().SpanID())
+	require.Contains(t, (<-headers).Get("Traceparent"), span.SpanContext().SpanID().String())
+	require.Contains(t, metricNames(t, reader), "http.client.request.duration")
 }
 
-func TestJobStoreIsTraced(t *testing.T) {
-	recorder := recordSpans(t)
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+func TestValkeyJobStoreCommandsAreTracedWithoutTheirKeys(t *testing.T) {
+	prefix := valkeytest.Prefix()
+	valkeytest.Client(t, prefix)
+	recorder, reader := recordTelemetry(t)
+	store, closeStore, err := newJobStore(t.Context(), &oauthvalkey.Config{Address: os.Getenv("VALKEY_TEST_ADDR"), KeyPrefix: prefix})
 	require.NoError(t, err)
-	address := listener.Addr().String()
-	require.NoError(t, listener.Close())
+	t.Cleanup(closeStore)
 
-	_, _, err = newJobStore(t.Context(), &oauthvalkey.Config{Address: address, OperationTimeout: 25 * time.Millisecond, StartupTimeout: 50 * time.Millisecond})
+	ctx, parent := otel.Tracer("test").Start(t.Context(), "get_job")
+	_, err = jobs.NewManager(jobs.WithValkey(store), jobs.WithAnonymousAccess(true)).GetFor(ctx, "secret-job")
+	parent.End()
 	require.Error(t, err)
 
-	require.NotEmpty(t, recorder.Ended())
-	require.Equal(t, "valkey.dial", recorder.Ended()[0].Name())
+	var names []string
+	for _, span := range recorder.Ended() {
+		if span.Parent().SpanID() != parent.SpanContext().SpanID() {
+			continue
+		}
+		names = append(names, span.Name())
+		for _, attribute := range span.Attributes() {
+			require.NotContains(t, attribute.Value.String(), "secret-job")
+		}
+	}
+	require.Contains(t, names, "GET")
+	require.Contains(t, metricNames(t, reader), "valkey_command_duration_seconds")
 }

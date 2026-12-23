@@ -895,8 +895,10 @@ func newCredentialAPIClient(url, tokenFile string) (*credentialclient.Client, er
 
 // newJobStore connects to the Valkey of the OAuth storage with the same client
 // settings mcp-oauth's own store uses, and keeps jobs under its key prefix. Each
-// command is a client span and a metric named after the command, without its
-// keys and values.
+// command is a client span and counts in valkey_command_duration_seconds, both
+// named after the command, without its keys and values. The names are
+// valkeyotel's: it predates OpenTelemetry's stable database conventions
+// (db.client.operation.duration, db.operation.name).
 func newJobStore(ctx context.Context, settings *oauthvalkey.Config) (*jobs.ValkeyStore, func(), error) {
 	timeout := cmp.Or(settings.OperationTimeout, oauthstorage.DefaultOperationTimeout)
 	startupTimeout := cmp.Or(settings.StartupTimeout, oauthvalkey.DefaultStartupTimeout)

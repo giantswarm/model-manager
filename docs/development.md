@@ -274,9 +274,9 @@ a registered backend's its ConfigMap's UID and resourceVersion. A job of
 another instance, such as one started before the flags or the ConfigMap
 changed, is not reported.
 
-To run the cross-replica tests, point `VALKEY_TEST_ADDR` at a disposable
+To run the tests against a real Valkey, point `VALKEY_TEST_ADDR` at a disposable
 Valkey whose default user may run `ACL SETUSER`:
 
 ```sh
-VALKEY_TEST_ADDR=127.0.0.1:6379 go test ./internal/api ./internal/jobs -run Valkey
+VALKEY_TEST_ADDR=127.0.0.1:6379 go test ./cmd ./internal/api ./internal/jobs -run Valkey
 ```
