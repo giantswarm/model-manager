@@ -3,6 +3,7 @@ package modelconfig
 import (
 	"fmt"
 	"regexp"
+	"strings"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/utils/ptr"
@@ -15,17 +16,19 @@ var (
 	vertexLocation = regexp.MustCompile(`^(global|us|eu|[a-z]+-[a-z]+[0-9]+)$`)
 )
 
-// vertexBlocks are the spec blocks that keep the Google project and location
-// of the Vertex AI providers.
-var vertexBlocks = map[string]string{
-	"AnthropicVertexAI": "anthropicVertexAI",
-	"GeminiVertexAI":    "geminiVertexAI",
+// vertexBlock is the spec block that keeps the Google project and location of
+// a Vertex AI provider, "" for any other provider.
+func vertexBlock(provider string) string {
+	if block := settingsBlocks[strings.ToLower(provider)]; block.Vertex {
+		return block.Key
+	}
+	return ""
 }
 
-// vertex reads the Google project and location of a Vertex AI model.
-func vertex(object *unstructured.Unstructured) (project, location string) {
-	block, ok := vertexBlocks[provider(object)]
-	if !ok {
+// vertexFields reads the Google project and location of a Vertex AI model.
+func vertexFields(object *unstructured.Unstructured) (project, location string) {
+	block := vertexBlock(provider(object))
+	if block == "" {
 		return "", ""
 	}
 	project, _, _ = unstructured.NestedString(object.Object, "spec", block, "projectID")
@@ -35,31 +38,32 @@ func vertex(object *unstructured.Unstructured) (project, location string) {
 
 // requireVertex refuses a new Vertex AI model without a project or location.
 func requireVertex(object *unstructured.Unstructured) error {
-	if _, ok := vertexBlocks[provider(object)]; !ok {
+	if vertexBlock(provider(object)) == "" {
 		return nil
 	}
-	project, location := vertex(object)
+	project, location := vertexFields(object)
 	if project == "" || location == "" {
 		return fmt.Errorf("%w: a Vertex AI model requires projectID and location", backend.ErrInvalid)
 	}
 	return nil
 }
 
-// setVertex writes the Google project and location changes sends. Only a value
+// applyVertexChanges writes the Google project and location changes sends. Only a value
 // sent is checked, so a stored one this check does not know never blocks
 // another change. A Google service account key names its project and kagent
 // refuses a model whose project is another, so the project of a model with a
-// stored key changes only together with its credential.
-func setVertex(object *unstructured.Unstructured, changes ModelChanges) error {
-	block, ok := vertexBlocks[provider(object)]
-	if !ok {
+// stored key changes only together with its credential. Naming the stored
+// Secret again says that it holds a key of the new project now.
+func applyVertexChanges(object *unstructured.Unstructured, changes ModelChanges) error {
+	block := vertexBlock(provider(object))
+	if block == "" {
 		if ptr.Deref(changes.ProjectID, "") != "" || ptr.Deref(changes.Location, "") != "" {
 			return fmt.Errorf("%w: projectID and location are for Vertex AI providers", backend.ErrInvalid)
 		}
 		return nil
 	}
-	stored, _ := vertex(object)
-	if changes.ProjectID != nil && *changes.ProjectID != stored && changes.Credential == nil && secretRef(object).Name != "" {
+	stored, _ := vertexFields(object)
+	if changes.ProjectID != nil && stored != "" && *changes.ProjectID != stored && changes.Credential == nil && secretRef(object).Name != "" {
 		return fmt.Errorf("%w: the stored key belongs to another Google project: give credential, a key of the new project, together with projectID", backend.ErrInvalid)
 	}
 	for _, field := range []struct {

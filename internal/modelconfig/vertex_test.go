@@ -45,6 +45,16 @@ func TestVertexProjectAndLocation(t *testing.T) {
 			changes: ModelChanges{ProjectID: ptr.To("acme-other"), Credential: &ModelSecretRef{Name: "other", Key: "key"}},
 			project: "acme-other", location: "us-east5",
 		},
+		"the project and location a model with a key was stored without": {
+			provider: "GeminiVertexAI", key: true,
+			changes: ModelChanges{ProjectID: ptr.To("acme-models"), Location: ptr.To("global")},
+			project: "acme-models", location: "global",
+		},
+		"the project, with the stored Secret named again": {
+			provider: "AnthropicVertexAI", stored: stored("acme-models", "us-east5"), key: true,
+			changes: ModelChanges{ProjectID: ptr.To("acme-other"), Credential: &ModelSecretRef{Name: "stored", Key: "key"}},
+			project: "acme-other", location: "us-east5",
+		},
 		"the stored project and a new location, with a stored key": {
 			provider: "AnthropicVertexAI", stored: stored("acme-models", "us-east5"), key: true,
 			changes: ModelChanges{ProjectID: ptr.To("acme-models"), Location: ptr.To("global")},
@@ -84,7 +94,7 @@ func TestVertexProjectAndLocation(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			spec := map[string]any{"provider": tc.provider}
 			if tc.stored != nil {
-				spec[vertexBlocks[tc.provider]] = tc.stored
+				spec[vertexBlock(tc.provider)] = tc.stored
 			}
 			if tc.key {
 				spec["apiKeySecret"], spec["apiKeySecretKey"] = "stored", "key"

@@ -202,7 +202,7 @@ func (s *Service) openModelKey(ctx context.Context, request client.Request) (cli
 }
 
 func modelKeyField(provider string) (string, client.Field) {
-	if provider == "AnthropicVertexAI" || provider == "GeminiVertexAI" {
+	if vertexBlock(provider) != "" {
 		return "GOOGLE_APPLICATION_CREDENTIALS", client.GoogleServiceAccountKey()
 	}
 	return "apiKey", client.Field{Type: "string", Title: "Model API key", WriteOnly: true, MinLength: 1}

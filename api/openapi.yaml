@@ -439,7 +439,7 @@ components:
           description: "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under <path>/model-manager/"
           type: string
         projectID:
-          description: "Google project ID of a Vertex AI model. With a stored key, change it together with credential: a Google key belongs to one project"
+          description: Google project ID of a Vertex AI model. With a stored key, change it together with credential, a key of the new project
           type: string
         promptCaching:
           description: Enable prompt caching on a provider that supports it
@@ -2527,7 +2527,7 @@ components:
           description: "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under <path>/model-manager/"
           type: string
         projectID:
-          description: "Google project ID of a Vertex AI model. With a stored key, change it together with credential: a Google key belongs to one project"
+          description: Google project ID of a Vertex AI model. With a stored key, change it together with credential, a key of the new project
           type: string
         promptCaching:
           description: Enable prompt caching on a provider that supports it

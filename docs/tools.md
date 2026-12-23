@@ -499,7 +499,7 @@ Select an existing credential reference, a ChatGPT subscription, or noCredential
       "type": "string"
     },
     "projectID": {
-      "description": "Google project ID of a Vertex AI model. With a stored key, change it together with credential: a Google key belongs to one project",
+      "description": "Google project ID of a Vertex AI model. With a stored key, change it together with credential, a key of the new project",
       "type": "string"
     },
     "promptCaching": {
@@ -1847,7 +1847,7 @@ Omitted properties keep their current values. A model with a key changes its bas
       "type": "string"
     },
     "projectID": {
-      "description": "Google project ID of a Vertex AI model. With a stored key, change it together with credential: a Google key belongs to one project",
+      "description": "Google project ID of a Vertex AI model. With a stored key, change it together with credential, a key of the new project",
       "type": "string"
     },
     "promptCaching": {

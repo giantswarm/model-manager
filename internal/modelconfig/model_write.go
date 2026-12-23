@@ -27,7 +27,7 @@ type ModelSecretRef struct {
 type ModelChanges struct {
 	// The first fields: the ID of an open key form is a digest of
 	// CreateModel's JSON, so their order is part of it.
-	ProjectID     *string         `json:"projectID,omitempty" doc:"Google project ID of a Vertex AI model. With a stored key, change it together with credential: a Google key belongs to one project"`
+	ProjectID     *string         `json:"projectID,omitempty" doc:"Google project ID of a Vertex AI model. With a stored key, change it together with credential, a key of the new project"`
 	Location      *string         `json:"location,omitempty" doc:"Google location of a Vertex AI model, such as global or europe-west1"`
 	Model         *string         `json:"model,omitempty" doc:"Provider's model identifier"`
 	DisplayName   *string         `json:"displayName,omitempty" doc:"Display name, trimmed. Empty or blank removes it"`
@@ -264,7 +264,7 @@ func applyModelChanges(object *unstructured.Unstructured, owner organization.Own
 	if err := setModelEndpoint(object, owner, changes); err != nil {
 		return err
 	}
-	if err := setVertex(object, changes); err != nil {
+	if err := applyVertexChanges(object, changes); err != nil {
 		return err
 	}
 	return writeModelSettings(object, changes)

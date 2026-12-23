@@ -11,12 +11,14 @@ import (
 
 // settingsBlock says where kagent's ModelConfig keeps a provider's settings:
 // the key of its spec block, whether that block has promptCaching and
-// cacheTTL, and maxTokens, and its field for a custom endpoint's address.
+// cacheTTL, and maxTokens, its field for a custom endpoint's address, and
+// whether it has the projectID and location of Vertex AI.
 type settingsBlock struct {
 	Key       string
 	Caching   bool
 	MaxTokens bool
 	Endpoint  string
+	Vertex    bool
 }
 
 func writeModelSettings(object *unstructured.Unstructured, changes ModelChanges) error {
@@ -57,7 +59,8 @@ func writeModelSettings(object *unstructured.Unstructured, changes ModelChanges)
 var settingsBlocks = map[string]settingsBlock{
 	"anthropic":         {Key: "anthropic", Caching: true, MaxTokens: true, Endpoint: "baseUrl"},
 	"bedrock":           {Key: "bedrock", Caching: true},
-	"anthropicvertexai": {Key: "anthropicVertexAI", MaxTokens: true},
+	"anthropicvertexai": {Key: "anthropicVertexAI", MaxTokens: true, Vertex: true},
+	"geminivertexai":    {Key: "geminiVertexAI", Vertex: true},
 	"azureopenai":       {Key: "azureOpenAI", MaxTokens: true},
 	"ollama":            {Key: "ollama", Endpoint: "host"},
 	"mistral":           {Key: "mistral", MaxTokens: true},
