@@ -409,7 +409,7 @@ components:
           description: Check the change without writing
           type: boolean
         location:
-          description: "Google location of a Vertex AI model, such as global or europe-west1. Only its form is checked: which locations serve a model is up to Google"
+          description: "Google location of a Vertex AI model, such as global or europe-west1. Create requires it with projectID. Update keeps the stored one when omitted and refuses an empty one. Only its form is checked: which locations serve a model is up to Google"
           type: string
         maxTokens:
           description: Maximum output tokens. Zero uses the provider default
@@ -2497,7 +2497,7 @@ components:
           description: "The etag get_model or list_models answered: refused (conflict) when the model changed since; read it again with get_model"
           type: string
         location:
-          description: "Google location of a Vertex AI model, such as global or europe-west1. Only its form is checked: which locations serve a model is up to Google"
+          description: "Google location of a Vertex AI model, such as global or europe-west1. Create requires it with projectID. Update keeps the stored one when omitted and refuses an empty one. Only its form is checked: which locations serve a model is up to Google"
           type: string
         maxTokens:
           description: Maximum output tokens. Zero uses the provider default

@@ -102,12 +102,13 @@ func TestCreateVertexAIModel(t *testing.T) {
 		location          *string
 		refused           string
 	}{
-		"both":                {provider: "GeminiVertexAI", project: "acme-models", location: ptr.To("global")},
-		"no location":         {provider: "AnthropicVertexAI", project: "acme-models", refused: "requires projectID and location"},
-		"an empty location":   {provider: "AnthropicVertexAI", project: "acme-models", location: ptr.To(""), refused: "requires projectID and location"},
-		"no project":          {provider: "AnthropicVertexAI", location: ptr.To("global"), refused: "requires projectID and location"},
-		"a malformed project": {provider: "AnthropicVertexAI", project: "Acme", location: ptr.To("global"), refused: `projectID "Acme" is not a valid Google project ID`},
-		"another provider":    {provider: "Anthropic", project: "acme-models", refused: "are for Vertex AI providers"},
+		"both":                                  {provider: "GeminiVertexAI", project: "acme-models", location: ptr.To("global")},
+		"no location":                           {provider: "AnthropicVertexAI", project: "acme-models", refused: "requires projectID and location"},
+		"an empty location":                     {provider: "AnthropicVertexAI", project: "acme-models", location: ptr.To(""), refused: "requires projectID and location"},
+		"no project":                            {provider: "AnthropicVertexAI", location: ptr.To("global"), refused: "requires projectID and location"},
+		"a malformed project":                   {provider: "AnthropicVertexAI", project: "Acme", location: ptr.To("global"), refused: `projectID "Acme" is not a valid Google project ID`},
+		"an empty location of another provider": {provider: "Anthropic", location: ptr.To("")},
+		"another provider":                      {provider: "Anthropic", project: "acme-models", refused: "are for Vertex AI providers"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			result, err := s.CreateModel(t.Context(), place, CreateModel{
@@ -121,12 +122,12 @@ func TestCreateVertexAIModel(t *testing.T) {
 			}
 			require.NoError(t, err)
 			require.Equal(t, tc.project, result.Model.ProjectID)
-			require.Equal(t, *tc.location, result.Model.Location)
+			require.Equal(t, ptr.Deref(tc.location, ""), result.Model.Location)
 		})
 	}
 }
 
-// The ID of an open key form is a digest of these bytes: another order opens
+// The requestId of an open key form is a digest of these bytes: another order opens
 // a second form for a request the person already answered.
 func TestCreateVertexAIModelRequestKeepsItsFieldOrder(t *testing.T) {
 	request, err := json.Marshal(CreateModel{
