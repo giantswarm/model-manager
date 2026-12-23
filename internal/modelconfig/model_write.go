@@ -27,7 +27,7 @@ type ModelSecretRef struct {
 type ModelChanges struct {
 	// First: the ID of an open key form is a digest of CreateModel's JSON, so
 	// the order of its fields is part of it.
-	Location      *string         `json:"location,omitempty" doc:"Google location of a Vertex AI model, such as global or europe-west1"`
+	Location      *string         `json:"location,omitempty" doc:"Google location of a Vertex AI model, such as global or europe-west1. Only its form is checked: which locations serve a model is up to Google"`
 	Model         *string         `json:"model,omitempty" doc:"Provider's model identifier"`
 	DisplayName   *string         `json:"displayName,omitempty" doc:"Display name, trimmed. Empty or blank removes it"`
 	MaxTokens     *int64          `json:"maxTokens,omitempty" minimum:"0" doc:"Maximum output tokens. Zero uses the provider default"`
@@ -101,6 +101,9 @@ func (s *Service) CreateModel(ctx context.Context, place *Place, request CreateM
 	}
 	if len(validation.IsDNS1123Subdomain(request.Name)) != 0 || strings.TrimSpace(request.Provider) == "" || request.Model == nil || strings.TrimSpace(*request.Model) == "" {
 		return nil, fmt.Errorf("%w: a valid name, provider and model identifier are required", backend.ErrInvalid)
+	}
+	if ptr.Deref(request.Location, "") == "" {
+		request.Location = nil
 	}
 	if request.RequestID != "" {
 		if request.Subscription || request.Credential != nil || request.NoCredential {

@@ -460,7 +460,7 @@ Select an existing credential reference, a ChatGPT subscription, or noCredential
       "type": "boolean"
     },
     "location": {
-      "description": "Google location of a Vertex AI model, such as global or europe-west1",
+      "description": "Google location of a Vertex AI model, such as global or europe-west1. Only its form is checked: which locations serve a model is up to Google",
       "type": "string"
     },
     "maxTokens": {
@@ -767,7 +767,7 @@ Other callers' job IDs return not_found. Kubernetes resource access is checked o
 ```text
 Get the configuration and serving status of a model agents can call.
 
-Configuration acceptance is independent of the serving workload. Serving status is Unknown if the target cannot be identified or read.
+A Vertex AI model carries its Google projectID and location. Configuration acceptance is independent of the serving workload. Serving status is Unknown if the target cannot be identified or read.
 ```
 
 ```json
@@ -894,7 +894,7 @@ Deprecated: call list_served_models instead; model-manager 3.0 removes this name
 ```text
 List the models agents can call in the installation or an organization.
 
-Set public to list the organization's public models. The caller's Kubernetes permissions decide access.
+A Vertex AI model carries its Google projectID and location. Set public to list the organization's public models. The caller's Kubernetes permissions decide access.
 ```
 
 ```json
@@ -1808,7 +1808,7 @@ Omitted properties keep their current values. A model with a key changes its bas
       "type": "string"
     },
     "location": {
-      "description": "Google location of a Vertex AI model, such as global or europe-west1",
+      "description": "Google location of a Vertex AI model, such as global or europe-west1. Only its form is checked: which locations serve a model is up to Google",
       "type": "string"
     },
     "maxTokens": {

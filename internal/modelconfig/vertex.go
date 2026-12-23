@@ -63,10 +63,7 @@ func setVertexAILocation(object *unstructured.Unstructured, location *string) er
 	}
 	block := vertexAIBlock(provider(object))
 	if block == "" {
-		if *location != "" {
-			return errNotVertexAI
-		}
-		return nil
+		return errNotVertexAI
 	}
 	if !vertexAILocation.MatchString(*location) {
 		return fmt.Errorf("%w: location %q is not a valid Google location", backend.ErrInvalid, *location)

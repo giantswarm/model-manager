@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -62,10 +63,23 @@ func TestUpdateVertexAILocationThroughMCPAndREST(t *testing.T) {
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 	require.Equal(t, map[string]any{"projectID": "acme-models", "location": "global"}, stored())
 
-	for tool, args := range map[string]map[string]any{ToolGetModel: {"name": "vertex"}, ToolListModels: {}} {
-		body, failed = callTool(t, mcp, tool, args)
-		require.False(t, failed, body)
-		require.Contains(t, body, `"projectID":"acme-models"`)
-		require.Contains(t, body, `"location":"global"`)
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	tr := &transports{rest: server, mcp: mcp}
+	readJSON := func(path string) any {
+		response, err := http.Get(server.URL + Prefix + path)
+		require.NoError(t, err)
+		defer func() { _ = response.Body.Close() }()
+		require.Equal(t, http.StatusOK, response.StatusCode)
+		var body any
+		require.NoError(t, json.NewDecoder(response.Body).Decode(&body))
+		return body
+	}
+	list := tr.mcpCall(t, ToolListModels, map[string]any{}).body
+	require.Equal(t, list, readJSON("/model-configs"))
+	got := tr.mcpCall(t, ToolGetModel, map[string]any{"name": "vertex"}).body
+	require.Equal(t, got, readJSON("/model-configs/vertex"))
+	for _, model := range []any{got, list.(map[string]any)["models"].([]any)[0]} {
+		require.Subset(t, model, map[string]any{"projectID": "acme-models", "location": "global"})
 	}
 }

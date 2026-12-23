@@ -409,7 +409,7 @@ components:
           description: Check the change without writing
           type: boolean
         location:
-          description: Google location of a Vertex AI model, such as global or europe-west1
+          description: "Google location of a Vertex AI model, such as global or europe-west1. Only its form is checked: which locations serve a model is up to Google"
           type: string
         maxTokens:
           description: Maximum output tokens. Zero uses the provider default
@@ -2497,7 +2497,7 @@ components:
           description: "The etag get_model or list_models answered: refused (conflict) when the model changed since; read it again with get_model"
           type: string
         location:
-          description: Google location of a Vertex AI model, such as global or europe-west1
+          description: "Google location of a Vertex AI model, such as global or europe-west1. Only its form is checked: which locations serve a model is up to Google"
           type: string
         maxTokens:
           description: Maximum output tokens. Zero uses the provider default
@@ -2921,7 +2921,7 @@ paths:
       x-mcp-tool: list_loaded_models
   /api/v1/model-configs:
     get:
-      description: Set public to list the organization's public models. The caller's Kubernetes permissions decide access.
+      description: A Vertex AI model carries its Google projectID and location. Set public to list the organization's public models. The caller's Kubernetes permissions decide access.
       operationId: list_models
       parameters:
         - description: The organization's name (its Organization). Omit for the platform. Its ModelConfigs; without it, the platform's.
@@ -3088,7 +3088,7 @@ paths:
       summary: Delete the ModelConfig of a model agents can call.
       x-mcp-tool: delete_model
     get:
-      description: Configuration acceptance is independent of the serving workload. Serving status is Unknown if the target cannot be identified or read.
+      description: A Vertex AI model carries its Google projectID and location. Configuration acceptance is independent of the serving workload. Serving status is Unknown if the target cannot be identified or read.
       operationId: get_model
       parameters:
         - description: The organization's name (its Organization). Omit for the platform. Its ModelConfigs; without it, the platform's.
