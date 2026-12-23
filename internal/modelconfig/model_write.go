@@ -27,7 +27,7 @@ type ModelSecretRef struct {
 type ModelChanges struct {
 	// First: the requestId credential-api gets for a key form is a digest of
 	// CreateModel's JSON, so the order of its fields is part of it.
-	Location      *string         `json:"location,omitempty" doc:"Vertex AI only: a region such as europe-west1, the us or eu multi-region, or global, which fixes no processing location. Checked for syntax only"`
+	Location      *string         `json:"location,omitempty" doc:"Vertex AI only: a region such as europe-west1, the us or eu multi-region, or global, which guarantees no processing region. Checked for syntax only"`
 	Model         *string         `json:"model,omitempty" doc:"Provider's model identifier"`
 	DisplayName   *string         `json:"displayName,omitempty" doc:"Display name, trimmed. Empty or blank removes it"`
 	MaxTokens     *int64          `json:"maxTokens,omitempty" minimum:"0" doc:"Maximum output tokens. Zero uses the provider default"`

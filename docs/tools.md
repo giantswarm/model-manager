@@ -460,7 +460,7 @@ Select an existing credential reference, a ChatGPT subscription, or noCredential
       "type": "boolean"
     },
     "location": {
-      "description": "Vertex AI only: a region such as europe-west1, the us or eu multi-region, or global, which fixes no processing location. Checked for syntax only",
+      "description": "Vertex AI only: a region such as europe-west1, the us or eu multi-region, or global, which guarantees no processing region. Checked for syntax only",
       "type": "string"
     },
     "maxTokens": {
@@ -1808,7 +1808,7 @@ Omitted properties keep their current values. A model with a key changes its bas
       "type": "string"
     },
     "location": {
-      "description": "Vertex AI only: a region such as europe-west1, the us or eu multi-region, or global, which fixes no processing location. Checked for syntax only",
+      "description": "Vertex AI only: a region such as europe-west1, the us or eu multi-region, or global, which guarantees no processing region. Checked for syntax only",
       "type": "string"
     },
     "maxTokens": {
