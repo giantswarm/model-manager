@@ -48,7 +48,7 @@ var toolDocs = map[string]toolDoc{
 	},
 	ToolCreateModel: {
 		summary: "Create a ModelConfig that agents can call.",
-		details: "Select an existing credential reference, a ChatGPT subscription, or noCredential for an endpoint that takes no key. baseUrl points an installation model at a custom endpoint. requestId opens a credential-api form for a new key. Repeat the same request after saving the key. Apply writes as the caller. Commit proposes the configuration and any new encrypted Secret together in Git.",
+		details: "Select an existing credential reference, a ChatGPT subscription, or noCredential for an endpoint that takes no key. baseUrl points an installation model at a custom endpoint. requestId opens a credential-api form for a new key. Repeat the same request after saving the key. A Vertex AI model requires projectID and location. Apply writes as the caller. Commit proposes the configuration and any new encrypted Secret together in Git.",
 	},
 	ToolReplaceModelKey: {
 		summary: "Replace the key used by one model.",
@@ -60,7 +60,7 @@ var toolDocs = map[string]toolDoc{
 	},
 	ToolUpdateModel: {
 		summary: "Change a model's identifier, display name, settings, Vertex AI location, or existing credential reference.",
-		details: "Omitted properties keep their current values. A model with a key changes its baseUrl through replace_model_key. The Google project of a Vertex AI model stays: create a model for another project. Commit changes the manifest in Git. Models owned by Helm are edited through Helm values.",
+		details: "Omitted properties keep their current values. A model with a key changes its baseUrl through replace_model_key. A Vertex AI location cannot be empty, and its Google project stays: create a model for another project. Commit changes the manifest in Git. Models owned by Helm are edited through Helm values.",
 	},
 	ToolListServedModels: {
 		summary: "List models in the serving lifecycle, including models starting, serving, failed or stopping.",

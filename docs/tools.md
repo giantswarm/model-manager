@@ -413,7 +413,7 @@ Sizes hub weights (OCI presets from the image), adds serving overhead and vLLM's
 ```text
 Create a ModelConfig that agents can call.
 
-Select an existing credential reference, a ChatGPT subscription, or noCredential for an endpoint that takes no key. baseUrl points an installation model at a custom endpoint. requestId opens a credential-api form for a new key. Repeat the same request after saving the key. Apply writes as the caller. Commit proposes the configuration and any new encrypted Secret together in Git.
+Select an existing credential reference, a ChatGPT subscription, or noCredential for an endpoint that takes no key. baseUrl points an installation model at a custom endpoint. requestId opens a credential-api form for a new key. Repeat the same request after saving the key. A Vertex AI model requires projectID and location. Apply writes as the caller. Commit proposes the configuration and any new encrypted Secret together in Git.
 ```
 
 ```json
@@ -460,7 +460,7 @@ Select an existing credential reference, a ChatGPT subscription, or noCredential
       "type": "boolean"
     },
     "location": {
-      "description": "Google location of a Vertex AI model, such as global or europe-west1. Required on create, never empty on update. Only its form is checked",
+      "description": "Vertex AI location, such as global or europe-west1. Its syntax is checked, not whether it serves the model",
       "type": "string"
     },
     "maxTokens": {
@@ -1757,7 +1757,7 @@ Also removes a leftover without an instance label (written before model-manager 
 ```text
 Change a model's identifier, display name, settings, Vertex AI location, or existing credential reference.
 
-Omitted properties keep their current values. A model with a key changes its baseUrl through replace_model_key. The Google project of a Vertex AI model stays: create a model for another project. Commit changes the manifest in Git. Models owned by Helm are edited through Helm values.
+Omitted properties keep their current values. A model with a key changes its baseUrl through replace_model_key. A Vertex AI location cannot be empty, and its Google project stays: create a model for another project. Commit changes the manifest in Git. Models owned by Helm are edited through Helm values.
 ```
 
 ```json
@@ -1808,7 +1808,7 @@ Omitted properties keep their current values. A model with a key changes its bas
       "type": "string"
     },
     "location": {
-      "description": "Google location of a Vertex AI model, such as global or europe-west1. Required on create, never empty on update. Only its form is checked",
+      "description": "Vertex AI location, such as global or europe-west1. Its syntax is checked, not whether it serves the model",
       "type": "string"
     },
     "maxTokens": {

@@ -66,6 +66,12 @@ func TestUpdateVertexAILocationThroughMCPAndREST(t *testing.T) {
 	server := httptest.NewServer(mux)
 	defer server.Close()
 	tr := &transports{rest: server, mcp: mcp}
+	empty := map[string]any{"name": "vertex", "location": ""}
+	require.Equal(t, "invalid_request", tr.mcpCall(t, ToolUpdateModel, empty).code)
+	status, refused := tr.restCall(t, http.MethodPost, Prefix+"/model-configs/update", empty)
+	require.Equal(t, http.StatusBadRequest, status)
+	require.Equal(t, "invalid_request", refused.code)
+	require.Equal(t, map[string]any{"projectID": "acme-models", "location": "global"}, stored())
 	readJSON := func(path string) any {
 		response, err := http.Get(server.URL + Prefix + path)
 		require.NoError(t, err)
