@@ -2,10 +2,8 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	toolkitk8s "github.com/giantswarm/mcp-toolkit/k8s"
@@ -55,17 +53,13 @@ func TestUpdateVertexAILocationThroughMCPAndREST(t *testing.T) {
 	require.False(t, failed, body)
 	require.Equal(t, map[string]any{"projectID": "acme-models", "location": "europe-west1"}, stored())
 
-	request := httptest.NewRequest(http.MethodPost, Prefix+"/model-configs/update",
-		strings.NewReader(`{"name":"vertex","location":"global"}`))
-	request.Header.Set("Content-Type", "application/json")
-	response := httptest.NewRecorder()
-	mux.ServeHTTP(response, request)
-	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
-	require.Equal(t, map[string]any{"projectID": "acme-models", "location": "global"}, stored())
-
 	server := httptest.NewServer(mux)
 	defer server.Close()
 	tr := &transports{rest: server, mcp: mcp}
+	status, updated := tr.restCall(t, http.MethodPost, Prefix+"/model-configs/update", map[string]any{"name": "vertex", "location": "global"})
+	require.Equal(t, http.StatusOK, status, updated)
+	require.Equal(t, map[string]any{"projectID": "acme-models", "location": "global"}, stored())
+
 	empty := map[string]any{"name": "vertex", "location": ""}
 	require.Equal(t, "invalid_request", tr.mcpCall(t, ToolUpdateModel, empty).code)
 	status, refused := tr.restCall(t, http.MethodPost, Prefix+"/model-configs/update", empty)
@@ -73,13 +67,9 @@ func TestUpdateVertexAILocationThroughMCPAndREST(t *testing.T) {
 	require.Equal(t, "invalid_request", refused.code)
 	require.Equal(t, map[string]any{"projectID": "acme-models", "location": "global"}, stored())
 	readJSON := func(path string) any {
-		response, err := http.Get(server.URL + Prefix + path)
-		require.NoError(t, err)
-		defer func() { _ = response.Body.Close() }()
-		require.Equal(t, http.StatusOK, response.StatusCode)
-		var body any
-		require.NoError(t, json.NewDecoder(response.Body).Decode(&body))
-		return body
+		status, read := tr.restCall(t, http.MethodGet, Prefix+path, nil)
+		require.Equal(t, http.StatusOK, status)
+		return read.body
 	}
 	list := tr.mcpCall(t, ToolListModels, map[string]any{}).body
 	require.Equal(t, list, readJSON("/model-configs"))
