@@ -413,7 +413,7 @@ Sizes hub weights (OCI presets from the image), adds serving overhead and vLLM's
 ```text
 Create a ModelConfig that agents can call.
 
-Select an existing credential reference, a ChatGPT subscription, or noCredential for an endpoint that takes no key. baseUrl points an installation model at a custom endpoint. requestId opens a credential-api form for a new key. Repeat the same request after saving the key. Apply writes as the caller. Commit proposes the configuration and any new encrypted Secret together in Git.
+Select an existing credential reference, a ChatGPT subscription, or noCredential for an endpoint that takes no key. baseUrl points an installation model at a custom endpoint. requestId opens a credential-api form for a new key. Repeat the same request after saving the key. A Vertex AI model requires projectID and location. Apply writes as the caller. Commit proposes the configuration and any new encrypted Secret together in Git.
 ```
 
 ```json
@@ -460,7 +460,7 @@ Select an existing credential reference, a ChatGPT subscription, or noCredential
       "type": "boolean"
     },
     "location": {
-      "description": "Google location for Vertex AI",
+      "description": "Vertex AI only: a region such as europe-west1, the us or eu multi-region, or global, with no guarantee of where requests run. Checked for syntax only",
       "type": "string"
     },
     "maxTokens": {
@@ -499,7 +499,7 @@ Select an existing credential reference, a ChatGPT subscription, or noCredential
       "type": "string"
     },
     "projectID": {
-      "description": "Google project ID for Vertex AI",
+      "description": "Google Cloud project ID, required with location for Vertex AI. For the Anthropic Vertex AI Claude harness, service-account project_id must match",
       "type": "string"
     },
     "promptCaching": {
@@ -767,7 +767,7 @@ Other callers' job IDs return not_found. Kubernetes resource access is checked o
 ```text
 Get the configuration and serving status of a model agents can call.
 
-Configuration acceptance is independent of the serving workload. Serving status is Unknown if the target cannot be identified or read.
+A Vertex AI model carries its Google projectID and location where they are set. Configuration acceptance is independent of the serving workload. Serving status is Unknown if the target cannot be identified or read.
 ```
 
 ```json
@@ -894,7 +894,7 @@ Deprecated: call list_served_models instead; model-manager 3.0 removes this name
 ```text
 List the models agents can call in the installation or an organization.
 
-Set public to list the organization's public models. The caller's Kubernetes permissions decide access.
+A Vertex AI model carries its Google projectID and location where they are set. Set public to list the organization's public models. The caller's Kubernetes permissions decide access.
 ```
 
 ```json
@@ -1755,9 +1755,9 @@ Also removes a leftover without an instance label (written before model-manager 
 ## `update_model`
 
 ```text
-Change a model's identifier, display name, settings or existing credential reference.
+Change a model's provider model ID, display name, settings, Vertex AI location, or existing credential reference.
 
-Omitted properties keep their current values. A model with a key changes its baseUrl through replace_model_key. Commit changes the manifest in Git. Models owned by Helm are edited through Helm values.
+Omitted properties keep their current values. A model with a key changes its baseUrl through replace_model_key. A Vertex AI location cannot be empty, and the Google project ID stays: create a model for another project. Commit changes the manifest in Git. Models owned by Helm are edited through Helm values.
 ```
 
 ```json
@@ -1805,6 +1805,10 @@ Omitted properties keep their current values. A model with a key changes its bas
     },
     "etag": {
       "description": "The etag get_model or list_models answered: refused (conflict) when the model changed since; read it again with get_model",
+      "type": "string"
+    },
+    "location": {
+      "description": "Vertex AI only: a region such as europe-west1, the us or eu multi-region, or global, with no guarantee of where requests run. Checked for syntax only",
       "type": "string"
     },
     "maxTokens": {

@@ -78,7 +78,9 @@ func TestCreateModelWithNewKeyUsesTheSameCredentialOperation(t *testing.T) {
 	first := <-requests
 	require.Equal(t, client.Person{Issuer: issuer, Subject: "person"}, first.Person)
 	require.True(t, first.Fields.Properties["apiKey"].WriteOnly)
+	require.Equal(t, "14320d8eaa57fa14cf41d88336e1eb427bdb58d74c8e9837", first.RequestID, "a form opened by an earlier release is found again")
 
+	input.Location = ptr.To("")
 	complete, err := s.CreateModel(ctx, place, input, ModelWriteOptions{})
 	require.NoError(t, err)
 	require.Nil(t, complete.KeyInput)

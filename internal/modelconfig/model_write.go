@@ -3,7 +3,6 @@ package modelconfig
 import (
 	"context"
 	"fmt"
-	"regexp"
 	"strings"
 
 	"github.com/giantswarm/mcp-toolkit/k8s/organization"
@@ -26,6 +25,9 @@ type ModelSecretRef struct {
 }
 
 type ModelChanges struct {
+	// First: the requestId credential-api gets for a key form is a digest of
+	// CreateModel's JSON, so the order of its fields is part of it.
+	Location      *string         `json:"location,omitempty" doc:"Vertex AI only: a region such as europe-west1, the us or eu multi-region, or global, with no guarantee of where requests run. Checked for syntax only"`
 	Model         *string         `json:"model,omitempty" doc:"Provider's model identifier"`
 	DisplayName   *string         `json:"displayName,omitempty" doc:"Display name, trimmed. Empty or blank removes it"`
 	MaxTokens     *int64          `json:"maxTokens,omitempty" minimum:"0" doc:"Maximum output tokens. Zero uses the provider default"`
@@ -41,8 +43,7 @@ type CreateModel struct {
 	Name         string `json:"name" doc:"ModelConfig name"`
 	Provider     string `json:"provider" doc:"Kagent ModelConfig provider, such as Anthropic or OpenAI"`
 	Subscription bool   `json:"subscription,omitempty" doc:"Use the session owner's ChatGPT subscription with OpenAI"`
-	ProjectID    string `json:"projectID,omitempty" doc:"Google project ID for Vertex AI"`
-	Location     string `json:"location,omitempty" doc:"Google location for Vertex AI"`
+	ProjectID    string `json:"projectID,omitempty" doc:"Google Cloud project ID, required with location for Vertex AI. For the Anthropic Vertex AI Claude harness, service-account project_id must match"`
 	ModelChanges
 }
 
@@ -101,6 +102,9 @@ func (s *Service) CreateModel(ctx context.Context, place *Place, request CreateM
 	if len(validation.IsDNS1123Subdomain(request.Name)) != 0 || strings.TrimSpace(request.Provider) == "" || request.Model == nil || strings.TrimSpace(*request.Model) == "" {
 		return nil, fmt.Errorf("%w: a valid name, provider and model identifier are required", backend.ErrInvalid)
 	}
+	if ptr.Deref(request.Location, "") == "" {
+		request.Location = nil
+	}
 	if request.RequestID != "" {
 		if request.Subscription || request.Credential != nil || request.NoCredential {
 			return nil, fmt.Errorf("%w: new key entry requires a model without a subscription, existing credential reference or noCredential", backend.ErrInvalid)
@@ -123,9 +127,6 @@ func (s *Service) createModel(ctx context.Context, place *Place, request CreateM
 	if request.Subscription {
 		spec["openAI"] = map[string]any{"credentialType": chatGPTSubscription, "apiFormat": "responses"}
 	}
-	if err := configureVertex(spec, request.Provider, request.ProjectID, request.Location); err != nil {
-		return nil, err
-	}
 	object := &unstructured.Unstructured{Object: map[string]any{"spec": spec}}
 	object.SetAPIVersion(s.cfg.APIVersion())
 	object.SetKind("ModelConfig")
@@ -133,6 +134,9 @@ func (s *Service) createModel(ctx context.Context, place *Place, request CreateM
 	object.SetName(request.Name)
 	object.SetLabels(map[string]string{ManagedByLabel: wiring.ManagedByValue})
 	if err := applyModelChanges(object, place.Owner, request.ModelChanges); err != nil {
+		return nil, err
+	}
+	if err := setVertexAIProjectID(object, request.ProjectID); err != nil {
 		return nil, err
 	}
 
@@ -250,29 +254,6 @@ func requireEditableModel(object *unstructured.Unstructured) error {
 	return nil
 }
 
-var vertexProject = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
-var vertexLocation = regexp.MustCompile(`^(global|us|eu|[a-z]+-[a-z]+[0-9]+)$`)
-
-func configureVertex(spec map[string]any, provider, project, location string) error {
-	var block string
-	switch provider {
-	case "AnthropicVertexAI":
-		block = "anthropicVertexAI"
-	case "GeminiVertexAI":
-		block = "geminiVertexAI"
-	default:
-		if project != "" || location != "" {
-			return fmt.Errorf("%w: projectID and location are for Vertex AI providers", backend.ErrInvalid)
-		}
-		return nil
-	}
-	if !vertexProject.MatchString(project) || !vertexLocation.MatchString(location) {
-		return fmt.Errorf("%w: Vertex AI requires a Google project ID and location", backend.ErrInvalid)
-	}
-	spec[block] = map[string]any{"projectID": project, "location": location}
-	return nil
-}
-
 func applyModelChanges(object *unstructured.Unstructured, owner organization.Owner, changes ModelChanges) error {
 	if changes.Model != nil {
 		if strings.TrimSpace(*changes.Model) == "" {
@@ -284,6 +265,9 @@ func applyModelChanges(object *unstructured.Unstructured, owner organization.Own
 	}
 	toolkitk8s.SetDisplayName(object, changes.DisplayName)
 	if err := setModelEndpoint(object, owner, changes); err != nil {
+		return err
+	}
+	if err := setVertexAILocation(object, changes.Location); err != nil {
 		return err
 	}
 	return writeModelSettings(object, changes)

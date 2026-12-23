@@ -21,6 +21,8 @@ type AgentModel struct {
 	Provider      string                  `json:"provider,omitempty"`
 	Model         string                  `json:"model,omitempty"`
 	BaseURL       string                  `json:"baseUrl,omitempty" doc:"Address of a custom endpoint, with any credential in it redacted. Absent for the provider's own"`
+	ProjectID     string                  `json:"projectID,omitempty" doc:"Google Cloud project ID used for Vertex AI"`
+	Location      string                  `json:"location,omitempty" doc:"Configured Vertex AI endpoint location"`
 	Subscription  bool                    `json:"subscription,omitempty"`
 	Default       bool                    `json:"default,omitempty"`
 	KeyState      string                  `json:"keyState"`
@@ -89,7 +91,7 @@ func agentModel(config ModelConfig) AgentModel {
 		ManagedBy: config.ManagedBy,
 		Provider:  config.Provider, Model: config.Model, BaseURL: config.BaseURL, Subscription: config.Subscription,
 		Default: config.Default, Accepted: config.Accepted, Permissions: config.Permissions, ETag: config.ETag,
-		MaxTokens: config.MaxTokens, PromptCaching: config.PromptCaching, CacheTTL: config.CacheTTL,
+		ProjectID: config.ProjectID, Location: config.Location, MaxTokens: config.MaxTokens, PromptCaching: config.PromptCaching, CacheTTL: config.CacheTTL,
 	}
 	switch {
 	case config.Subscription, config.CredentialSecret == "" && worksWithoutKey(config.Provider, config.BaseURL):
