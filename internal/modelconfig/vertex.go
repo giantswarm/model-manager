@@ -11,8 +11,8 @@ import (
 )
 
 var (
-	vertexAIProject  = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
-	vertexAILocation = regexp.MustCompile(`^(global|us|eu|[a-z]+-[a-z]+[0-9]+)$`)
+	vertexAIProjectIDPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
+	vertexAILocationPattern  = regexp.MustCompile(`^(global|us|eu|[a-z]+-[a-z]+[0-9]+)$`)
 )
 
 // vertexAIBlock is the spec block that keeps the Google project and location of
@@ -48,7 +48,7 @@ func setVertexAIProject(object *unstructured.Unstructured, project string) error
 	if _, location := vertexAIFields(object); project == "" || location == "" {
 		return fmt.Errorf("%w: a Vertex AI model requires projectID and location", backend.ErrInvalid)
 	}
-	if !vertexAIProject.MatchString(project) {
+	if !vertexAIProjectIDPattern.MatchString(project) {
 		return fmt.Errorf("%w: projectID is not a valid Google project ID, such as acme-models", backend.ErrInvalid)
 	}
 	return unstructured.SetNestedField(object.Object, project, "spec", block, "projectID")
@@ -63,7 +63,7 @@ func setVertexAILocation(object *unstructured.Unstructured, location *string) er
 	if block == "" {
 		return fmt.Errorf("%w: location is for Vertex AI providers", backend.ErrInvalid)
 	}
-	if !vertexAILocation.MatchString(*location) {
+	if !vertexAILocationPattern.MatchString(*location) {
 		return fmt.Errorf("%w: location is not a valid Google location, such as europe-west1", backend.ErrInvalid)
 	}
 	return unstructured.SetNestedField(object.Object, *location, "spec", block, "location")
