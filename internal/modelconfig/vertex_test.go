@@ -68,12 +68,12 @@ func TestUpdateVertexAILocation(t *testing.T) {
 		"another provider": {
 			spec:    map[string]any{"provider": "Anthropic"},
 			changes: ModelChanges{Location: ptr.To("europe-west1")},
-			refused: "are for Vertex AI providers",
+			refused: "location is for Vertex AI providers",
 		},
 		"an empty location of another provider": {
 			spec:    map[string]any{"provider": "Anthropic"},
 			changes: ModelChanges{Location: ptr.To("")},
-			refused: "are for Vertex AI providers",
+			refused: "location is for Vertex AI providers",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -105,7 +105,7 @@ func TestCreateVertexAIModel(t *testing.T) {
 		"no project":                            {provider: "AnthropicVertexAI", location: ptr.To("global"), refused: "requires projectID and location"},
 		"a malformed project":                   {provider: "AnthropicVertexAI", project: "Acme", location: ptr.To("global"), refused: `projectID "Acme" is not a valid Google project ID`},
 		"an empty location of another provider": {provider: "Anthropic", location: ptr.To("")},
-		"another provider":                      {provider: "Anthropic", project: "acme-models", refused: "are for Vertex AI providers"},
+		"another provider":                      {provider: "Anthropic", project: "acme-models", refused: "projectID is for Vertex AI providers"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := service(t, everything)

@@ -35,15 +35,13 @@ func vertexAIFields(object *unstructured.Unstructured) (project, location string
 	return project, location
 }
 
-var errNotVertexAI = fmt.Errorf("%w: projectID and location are for Vertex AI providers", backend.ErrInvalid)
-
 // setVertexAIProject writes the Google project of a new model. A Vertex AI
 // model needs a project and a location.
 func setVertexAIProject(object *unstructured.Unstructured, project string) error {
 	block := vertexAIBlock(provider(object))
 	if block == "" {
 		if project != "" {
-			return errNotVertexAI
+			return fmt.Errorf("%w: projectID is for Vertex AI providers", backend.ErrInvalid)
 		}
 		return nil
 	}
@@ -63,7 +61,7 @@ func setVertexAILocation(object *unstructured.Unstructured, location *string) er
 	}
 	block := vertexAIBlock(provider(object))
 	if block == "" {
-		return errNotVertexAI
+		return fmt.Errorf("%w: location is for Vertex AI providers", backend.ErrInvalid)
 	}
 	if !vertexAILocation.MatchString(*location) {
 		return fmt.Errorf("%w: location %q is not a valid Google location", backend.ErrInvalid, *location)
