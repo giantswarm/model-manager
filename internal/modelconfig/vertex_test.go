@@ -94,9 +94,6 @@ func TestUpdateVertexAILocation(t *testing.T) {
 }
 
 func TestCreateVertexAIModel(t *testing.T) {
-	s := service(t, everything)
-	place, err := s.Place(t.Context(), organization.Owner{})
-	require.NoError(t, err)
 	for name, tc := range map[string]struct {
 		provider, project string
 		location          *string
@@ -111,6 +108,9 @@ func TestCreateVertexAIModel(t *testing.T) {
 		"another provider":                      {provider: "Anthropic", project: "acme-models", refused: "are for Vertex AI providers"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			s := service(t, everything)
+			place, err := s.Place(t.Context(), organization.Owner{})
+			require.NoError(t, err)
 			result, err := s.CreateModel(t.Context(), place, CreateModel{
 				Name: "vertex", Provider: tc.provider, ProjectID: tc.project,
 				ModelChanges: ModelChanges{Model: ptr.To("model"), Location: tc.location, Credential: &ModelSecretRef{Name: "vertex", Key: "key"}},

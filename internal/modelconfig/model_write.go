@@ -27,7 +27,7 @@ type ModelSecretRef struct {
 type ModelChanges struct {
 	// First: the requestId credential-api gets for a key form is a digest of
 	// CreateModel's JSON, so the order of its fields is part of it.
-	Location      *string         `json:"location,omitempty" doc:"Google location of a Vertex AI model, such as global or europe-west1. Create requires it with projectID. Update keeps the stored one when omitted and refuses an empty one. Only its form is checked: which locations serve a model is up to Google"`
+	Location      *string         `json:"location,omitempty" doc:"Google location of a Vertex AI model, such as global or europe-west1. Required on create, never empty on update. Only its form is checked"`
 	Model         *string         `json:"model,omitempty" doc:"Provider's model identifier"`
 	DisplayName   *string         `json:"displayName,omitempty" doc:"Display name, trimmed. Empty or blank removes it"`
 	MaxTokens     *int64          `json:"maxTokens,omitempty" minimum:"0" doc:"Maximum output tokens. Zero uses the provider default"`

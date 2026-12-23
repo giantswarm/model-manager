@@ -460,7 +460,7 @@ Select an existing credential reference, a ChatGPT subscription, or noCredential
       "type": "boolean"
     },
     "location": {
-      "description": "Google location of a Vertex AI model, such as global or europe-west1. Create requires it with projectID. Update keeps the stored one when omitted and refuses an empty one. Only its form is checked: which locations serve a model is up to Google",
+      "description": "Google location of a Vertex AI model, such as global or europe-west1. Required on create, never empty on update. Only its form is checked",
       "type": "string"
     },
     "maxTokens": {
@@ -1808,7 +1808,7 @@ Omitted properties keep their current values. A model with a key changes its bas
       "type": "string"
     },
     "location": {
-      "description": "Google location of a Vertex AI model, such as global or europe-west1. Create requires it with projectID. Update keeps the stored one when omitted and refuses an empty one. Only its form is checked: which locations serve a model is up to Google",
+      "description": "Google location of a Vertex AI model, such as global or europe-west1. Required on create, never empty on update. Only its form is checked",
       "type": "string"
     },
     "maxTokens": {
