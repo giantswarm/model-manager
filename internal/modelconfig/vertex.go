@@ -24,34 +24,34 @@ func vertexAIBlockKey(provider string) string {
 	return ""
 }
 
-// vertexAIFields reads the Google project and location of a Vertex AI model.
-func vertexAIFields(object *unstructured.Unstructured) (project, location string) {
+// vertexAIFields reads the Google project ID and location of a Vertex AI model.
+func vertexAIFields(object *unstructured.Unstructured) (projectID, location string) {
 	block := vertexAIBlockKey(provider(object))
 	if block == "" {
 		return "", ""
 	}
-	project, _, _ = unstructured.NestedString(object.Object, "spec", block, "projectID")
+	projectID, _, _ = unstructured.NestedString(object.Object, "spec", block, "projectID")
 	location, _, _ = unstructured.NestedString(object.Object, "spec", block, "location")
-	return project, location
+	return projectID, location
 }
 
 // setVertexAIProjectID writes the Google project ID of a new model. A Vertex AI
-// model needs a project and a location.
-func setVertexAIProjectID(object *unstructured.Unstructured, project string) error {
+// model needs a project ID and a location.
+func setVertexAIProjectID(object *unstructured.Unstructured, projectID string) error {
 	block := vertexAIBlockKey(provider(object))
 	if block == "" {
-		if project != "" {
+		if projectID != "" {
 			return fmt.Errorf("%w: projectID is for Vertex AI providers", backend.ErrInvalid)
 		}
 		return nil
 	}
-	if _, location := vertexAIFields(object); project == "" || location == "" {
+	if _, location := vertexAIFields(object); projectID == "" || location == "" {
 		return fmt.Errorf("%w: a Vertex AI model requires projectID and location", backend.ErrInvalid)
 	}
-	if !vertexAIProjectIDPattern.MatchString(project) {
+	if !vertexAIProjectIDPattern.MatchString(projectID) {
 		return fmt.Errorf("%w: projectID is not a valid Google project ID, such as acme-models", backend.ErrInvalid)
 	}
-	return unstructured.SetNestedField(object.Object, project, "spec", block, "projectID")
+	return unstructured.SetNestedField(object.Object, projectID, "spec", block, "projectID")
 }
 
 // setVertexAILocation writes the Google location; nil keeps the stored one.

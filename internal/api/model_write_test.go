@@ -43,21 +43,27 @@ func TestUpdateVertexAILocationThroughMCPAndREST(t *testing.T) {
 		return block
 	}
 
-	body, failed := callTool(t, mcp, ToolCreateModel, map[string]any{
-		"name": "vertex", "provider": "AnthropicVertexAI", "model": "claude", "projectID": "acme-models", "location": "us-east5",
-		"credential": map[string]any{"name": "vertex", "key": "key"},
-	})
-	require.False(t, failed, body)
-
-	body, failed = callTool(t, mcp, ToolUpdateModel, map[string]any{"name": "vertex", "location": "europe-west1"})
-	require.False(t, failed, body)
-	require.Equal(t, map[string]any{"projectID": "acme-models", "location": "europe-west1"}, stored())
-
 	server := httptest.NewServer(mux)
 	defer server.Close()
 	tr := &transports{rest: server, mcp: mcp}
+	requireWritten := func(answer any, location string) {
+		t.Helper()
+		require.Subset(t, answer.(map[string]any)["model"], map[string]any{"projectID": "acme-models", "location": location})
+	}
+
+	created := tr.mcpCall(t, ToolCreateModel, map[string]any{
+		"name": "vertex", "provider": "AnthropicVertexAI", "model": "claude", "projectID": "acme-models", "location": "us-east5",
+		"credential": map[string]any{"name": "vertex", "key": "key"},
+	})
+	requireWritten(created.body, "us-east5")
+
+	moved := tr.mcpCall(t, ToolUpdateModel, map[string]any{"name": "vertex", "location": "europe-west1"})
+	requireWritten(moved.body, "europe-west1")
+	require.Equal(t, map[string]any{"projectID": "acme-models", "location": "europe-west1"}, stored())
+
 	status, updated := tr.restCall(t, http.MethodPost, Prefix+"/model-configs/update", map[string]any{"name": "vertex", "location": "global"})
 	require.Equal(t, http.StatusOK, status, updated)
+	requireWritten(updated.body, "global")
 	require.Equal(t, map[string]any{"projectID": "acme-models", "location": "global"}, stored())
 
 	empty := map[string]any{"name": "vertex", "location": ""}
