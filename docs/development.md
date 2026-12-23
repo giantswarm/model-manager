@@ -89,7 +89,14 @@ write effects because KServe inventory can create scan Jobs and reconcile indexe
 
 Logs use text on stderr without OTLP configuration and honor `--verbose`.
 With OTLP configured, logs are exported and mirrored as JSON to stderr.
-Log flushing runs after command success or failure.
+Log flushing runs after command success or failure. A log emitted with the
+request context includes its trace and span IDs when available.
+
+Credential API calls propagate W3C Trace Context and record HTTP client spans
+and `http.client.request.duration`. The shared jobs store records Valkey client
+spans and `valkey_command_duration_seconds` with command names. Valkey command
+arguments are excluded from the telemetry. Export depends on the configured
+OpenTelemetry providers.
 
 ## Local loop against a host Ollama and a Lemonade Server at once
 

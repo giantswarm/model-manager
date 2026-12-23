@@ -105,6 +105,10 @@ func TestValkeyJobStoreCommandsAreTracedWithoutTheirKeys(t *testing.T) {
 	require.Contains(t, names, "GET")
 	var operations []string
 	for _, point := range histogram(t, reader, "valkey_command_duration_seconds").DataPoints {
+		for _, attribute := range point.Attributes.ToSlice() {
+			require.NotContains(t, attribute.Value.String(), "secret-job")
+			require.NotContains(t, attribute.Value.String(), prefix)
+		}
 		operation, _ := point.Attributes.Value("operation")
 		operations = append(operations, operation.AsString())
 	}
