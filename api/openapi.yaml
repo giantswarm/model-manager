@@ -130,7 +130,7 @@ components:
         keyState:
           type: string
         location:
-          description: Google location of a Vertex AI model
+          description: Configured Vertex AI endpoint location
           type: string
         managedBy:
           type: string
@@ -1399,7 +1399,7 @@ components:
         keyState:
           type: string
         location:
-          description: Google location of a Vertex AI model
+          description: Configured Vertex AI endpoint location
           type: string
         managedBy:
           type: string
@@ -3030,7 +3030,7 @@ paths:
           description: OK
         "401":
           $ref: "#/components/responses/Unauthorized"
-      summary: Change a model's identifier, display name, settings, Vertex AI location, or existing credential reference.
+      summary: Change a model's provider model ID, display name, settings, Vertex AI location, or existing credential reference.
       x-mcp-tool: update_model
   /api/v1/model-configs/{name}:
     delete:

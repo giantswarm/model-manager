@@ -22,7 +22,7 @@ type AgentModel struct {
 	Model         string                  `json:"model,omitempty"`
 	BaseURL       string                  `json:"baseUrl,omitempty" doc:"Address of a custom endpoint, with any credential in it redacted. Absent for the provider's own"`
 	ProjectID     string                  `json:"projectID,omitempty" doc:"Google project ID of a Vertex AI model"`
-	Location      string                  `json:"location,omitempty" doc:"Google location of a Vertex AI model"`
+	Location      string                  `json:"location,omitempty" doc:"Configured Vertex AI endpoint location"`
 	Subscription  bool                    `json:"subscription,omitempty"`
 	Default       bool                    `json:"default,omitempty"`
 	KeyState      string                  `json:"keyState"`

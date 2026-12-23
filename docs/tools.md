@@ -1755,7 +1755,7 @@ Also removes a leftover without an instance label (written before model-manager 
 ## `update_model`
 
 ```text
-Change a model's identifier, display name, settings, Vertex AI location, or existing credential reference.
+Change a model's provider model ID, display name, settings, Vertex AI location, or existing credential reference.
 
 Omitted properties keep their current values. A model with a key changes its baseUrl through replace_model_key. A Vertex AI location cannot be empty, and its Google project stays: create a model for another project. Commit changes the manifest in Git. Models owned by Helm are edited through Helm values.
 ```
