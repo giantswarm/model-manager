@@ -301,7 +301,9 @@ func kubeError(err error, what string) error {
 		return fmt.Errorf("%w: %s: %v", backend.ErrNotFound, what, err)
 	case apierrors.IsInvalid(err), apierrors.IsBadRequest(err):
 		return fmt.Errorf("%w: %s: %v", backend.ErrInvalid, what, err)
-	case apierrors.IsConflict(err), apierrors.IsAlreadyExists(err):
+	case apierrors.IsAlreadyExists(err):
+		return fmt.Errorf("%w: %s: %v", backend.ErrAlreadyExists, what, err)
+	case apierrors.IsConflict(err):
 		return fmt.Errorf("%w: %s: %v", backend.ErrConflict, what, err)
 	default:
 		return fmt.Errorf("%w: %s: %v", backend.ErrUnavailable, what, err)

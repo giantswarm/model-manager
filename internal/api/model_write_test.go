@@ -20,7 +20,7 @@ import (
 	"github.com/giantswarm/model-manager/internal/service"
 )
 
-func TestUpdateVertexAILocationThroughMCPAndREST(t *testing.T) {
+func TestVertexAIModelWritesThroughMCPAndREST(t *testing.T) {
 	const apiVersion = "api.kagent.dev/v1alpha3"
 	configs := schema.GroupVersionResource{Group: "api.kagent.dev", Version: "v1alpha3", Resource: "modelconfigs"}
 	dynamic := gitopstest.NewFakeDynamicClient(map[schema.GroupVersionResource]string{configs: "ModelConfigList"})
@@ -51,11 +51,15 @@ func TestUpdateVertexAILocationThroughMCPAndREST(t *testing.T) {
 		require.Subset(t, answer.(map[string]any)["model"], map[string]any{"projectID": "acme-models", "location": location})
 	}
 
-	created := tr.mcpCall(t, ToolCreateModel, map[string]any{
+	create := map[string]any{
 		"name": "vertex", "provider": "AnthropicVertexAI", "model": "claude", "projectID": "acme-models", "location": "us-east5",
 		"credential": map[string]any{"name": "vertex", "key": "key"},
-	})
-	requireWritten(created.body, "us-east5")
+	}
+	requireWritten(tr.mcpCall(t, ToolCreateModel, create).body, "us-east5")
+	require.Equal(t, "already_exists", tr.mcpCall(t, ToolCreateModel, create).code)
+	status, taken := tr.restCall(t, http.MethodPost, Prefix+"/model-configs", create)
+	require.Equal(t, http.StatusConflict, status)
+	require.Equal(t, "already_exists", taken.code)
 
 	moved := tr.mcpCall(t, ToolUpdateModel, map[string]any{"name": "vertex", "location": "europe-west1"})
 	requireWritten(moved.body, "europe-west1")

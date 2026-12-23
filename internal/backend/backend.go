@@ -65,6 +65,8 @@ var (
 	ErrForbidden = errors.New("forbidden")
 	// ErrConflict means the operation would clobber state owned by someone else.
 	ErrConflict = errors.New("conflict")
+	// ErrAlreadyExists means an object of the name a create asks for exists.
+	ErrAlreadyExists = errors.New("already exists")
 	// ErrInvalid means the request was malformed (empty reference, bad option).
 	ErrInvalid = errors.New("invalid request")
 	// ErrUnfit means the model does not fit the memory budget of any eligible

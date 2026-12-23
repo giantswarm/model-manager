@@ -49,6 +49,7 @@ func TestTransportsAnswerTheSameCode(t *testing.T) {
 		{fmt.Errorf("%w: x", gitops.ErrRepositoryUnavailable), problem.Conflict},
 		{fmt.Errorf("%w: x", backend.ErrGitOpsOwned), problem.GitOpsOwned},
 		{fmt.Errorf("%w: x", backend.ErrConflict), problem.Conflict},
+		{fmt.Errorf("%w: x", backend.ErrAlreadyExists), alreadyExists},
 		{fmt.Errorf("%w: x", backend.ErrUnfit), doesNotFit},
 		{fmt.Errorf("%w: x", backend.ErrUnavailable), problem.Unavailable},
 		{jobs.ErrShuttingDown, problem.Unavailable},
@@ -96,7 +97,7 @@ func TestOwnProblemTypesAreDocumented(t *testing.T) {
 			documented = append(documented, errorDocs+code)
 		}
 	}
-	require.ElementsMatch(t, documented, []string{noBackend.URI, doesNotFit.URI})
+	require.ElementsMatch(t, documented, []string{alreadyExists.URI, noBackend.URI, doesNotFit.URI})
 }
 
 // Without the caller's token on the request, model-manager called the

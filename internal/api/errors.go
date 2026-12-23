@@ -45,8 +45,9 @@ func classify(ctx context.Context, err error) (problem.Type, errorDetail) {
 const errorDocs = "https://github.com/giantswarm/model-manager/blob/main/docs/errors.md#"
 
 var (
-	noBackend  = problem.Type{URI: errorDocs + "no_backend", Title: "No backend registered", Status: http.StatusPreconditionFailed, Code: "no_backend"}
-	doesNotFit = problem.Type{URI: errorDocs + "does_not_fit", Title: "Does not fit", Status: http.StatusPreconditionFailed, Code: "does_not_fit"}
+	alreadyExists = problem.Type{URI: errorDocs + "already_exists", Title: "Already exists", Status: http.StatusConflict, Code: "already_exists"}
+	noBackend     = problem.Type{URI: errorDocs + "no_backend", Title: "No backend registered", Status: http.StatusPreconditionFailed, Code: "no_backend"}
+	doesNotFit    = problem.Type{URI: errorDocs + "does_not_fit", Title: "Does not fit", Status: http.StatusPreconditionFailed, Code: "does_not_fit"}
 )
 
 // typeFor maps domain errors to the problem they answer.
@@ -85,6 +86,8 @@ func typeFor(err error) problem.Type {
 		return problem.AuthRequired
 	case errors.Is(err, backend.ErrGitOpsOwned):
 		return problem.GitOpsOwned
+	case errors.Is(err, backend.ErrAlreadyExists):
+		return alreadyExists
 	case errors.Is(err, backend.ErrConflict), errors.Is(err, gitops.ErrRepositoryUnavailable):
 		return problem.Conflict
 	case errors.Is(err, backend.ErrUnfit):
