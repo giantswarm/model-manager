@@ -85,6 +85,8 @@ func typeFor(err error) problem.Type {
 		return problem.AuthRequired
 	case errors.Is(err, backend.ErrGitOpsOwned):
 		return problem.GitOpsOwned
+	case apierrors.IsAlreadyExists(err):
+		return problem.AlreadyExists
 	case errors.Is(err, backend.ErrConflict), errors.Is(err, gitops.ErrRepositoryUnavailable):
 		return problem.Conflict
 	case errors.Is(err, backend.ErrUnfit):

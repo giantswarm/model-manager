@@ -49,6 +49,7 @@ func TestTransportsAnswerTheSameCode(t *testing.T) {
 		{fmt.Errorf("%w: x", gitops.ErrRepositoryUnavailable), problem.Conflict},
 		{fmt.Errorf("%w: x", backend.ErrGitOpsOwned), problem.GitOpsOwned},
 		{fmt.Errorf("%w: x", backend.ErrConflict), problem.Conflict},
+		{fmt.Errorf("create: %w", apierrors.NewAlreadyExists(schema.GroupResource{Resource: "modelconfigs"}, "x")), problem.AlreadyExists},
 		{fmt.Errorf("%w: x", backend.ErrUnfit), doesNotFit},
 		{fmt.Errorf("%w: x", backend.ErrUnavailable), problem.Unavailable},
 		{jobs.ErrShuttingDown, problem.Unavailable},
