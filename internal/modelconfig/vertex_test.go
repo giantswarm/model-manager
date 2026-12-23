@@ -58,12 +58,12 @@ func TestUpdateVertexAILocation(t *testing.T) {
 		"an empty location": {
 			spec:    stored(map[string]any{"projectID": "acme-models", "location": "us-east5"}),
 			changes: ModelChanges{Location: ptr.To("")},
-			refused: `location "" is not a valid Google location`,
+			refused: "location is not a valid Google location",
 		},
 		"a malformed location": {
 			spec:    stored(map[string]any{"projectID": "acme-models", "location": "us-east5"}),
 			changes: ModelChanges{Location: ptr.To("Europe")},
-			refused: `location "Europe" is not a valid Google location`,
+			refused: "location is not a valid Google location",
 		},
 		"another provider": {
 			spec:    map[string]any{"provider": "Anthropic"},
@@ -93,6 +93,16 @@ func TestUpdateVertexAILocation(t *testing.T) {
 	}
 }
 
+func TestUpdateGeminiVertexAILocation(t *testing.T) {
+	object := &unstructured.Unstructured{Object: map[string]any{"spec": map[string]any{
+		"provider": "GeminiVertexAI", "geminiVertexAI": map[string]any{"projectID": "acme-models", "location": "us-east5"},
+	}}}
+	require.NoError(t, applyModelChanges(object, organization.Owner{}, ModelChanges{Location: ptr.To("global")}))
+	require.Equal(t, map[string]any{
+		"provider": "GeminiVertexAI", "geminiVertexAI": map[string]any{"projectID": "acme-models", "location": "global"},
+	}, object.Object["spec"])
+}
+
 func TestCreateVertexAIModel(t *testing.T) {
 	for name, tc := range map[string]struct {
 		provider, project string
@@ -103,7 +113,7 @@ func TestCreateVertexAIModel(t *testing.T) {
 		"no location":                           {provider: "AnthropicVertexAI", project: "acme-models", refused: "requires projectID and location"},
 		"an empty location":                     {provider: "AnthropicVertexAI", project: "acme-models", location: ptr.To(""), refused: "requires projectID and location"},
 		"no project":                            {provider: "AnthropicVertexAI", location: ptr.To("global"), refused: "requires projectID and location"},
-		"a malformed project":                   {provider: "AnthropicVertexAI", project: "Acme", location: ptr.To("global"), refused: `projectID "Acme" is not a valid Google project ID`},
+		"a malformed project":                   {provider: "AnthropicVertexAI", project: "Acme", location: ptr.To("global"), refused: "projectID is not a valid Google project ID"},
 		"an empty location of another provider": {provider: "Anthropic", location: ptr.To("")},
 		"another provider":                      {provider: "Anthropic", project: "acme-models", refused: "projectID is for Vertex AI providers"},
 	} {

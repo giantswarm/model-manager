@@ -49,7 +49,7 @@ func setVertexAIProject(object *unstructured.Unstructured, project string) error
 		return fmt.Errorf("%w: a Vertex AI model requires projectID and location", backend.ErrInvalid)
 	}
 	if !vertexAIProject.MatchString(project) {
-		return fmt.Errorf("%w: projectID %q is not a valid Google project ID", backend.ErrInvalid, project)
+		return fmt.Errorf("%w: projectID is not a valid Google project ID, such as acme-models", backend.ErrInvalid)
 	}
 	return unstructured.SetNestedField(object.Object, project, "spec", block, "projectID")
 }
@@ -64,7 +64,7 @@ func setVertexAILocation(object *unstructured.Unstructured, location *string) er
 		return fmt.Errorf("%w: location is for Vertex AI providers", backend.ErrInvalid)
 	}
 	if !vertexAILocation.MatchString(*location) {
-		return fmt.Errorf("%w: location %q is not a valid Google location", backend.ErrInvalid, *location)
+		return fmt.Errorf("%w: location is not a valid Google location, such as europe-west1", backend.ErrInvalid)
 	}
 	return unstructured.SetNestedField(object.Object, *location, "spec", block, "location")
 }
