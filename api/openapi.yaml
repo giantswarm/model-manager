@@ -2921,7 +2921,7 @@ paths:
       x-mcp-tool: list_loaded_models
   /api/v1/model-configs:
     get:
-      description: A Vertex AI model carries its Google projectID and location. Set public to list the organization's public models. The caller's Kubernetes permissions decide access.
+      description: A Vertex AI model carries its Google projectID and location where they are set. Set public to list the organization's public models. The caller's Kubernetes permissions decide access.
       operationId: list_models
       parameters:
         - description: The organization's name (its Organization). Omit for the platform. Its ModelConfigs; without it, the platform's.
@@ -3088,7 +3088,7 @@ paths:
       summary: Delete the ModelConfig of a model agents can call.
       x-mcp-tool: delete_model
     get:
-      description: A Vertex AI model carries its Google projectID and location. Configuration acceptance is independent of the serving workload. Serving status is Unknown if the target cannot be identified or read.
+      description: A Vertex AI model carries its Google projectID and location where they are set. Configuration acceptance is independent of the serving workload. Serving status is Unknown if the target cannot be identified or read.
       operationId: get_model
       parameters:
         - description: The organization's name (its Organization). Omit for the platform. Its ModelConfigs; without it, the platform's.

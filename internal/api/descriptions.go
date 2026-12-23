@@ -36,11 +36,11 @@ var toolDocs = map[string]toolDoc{
 	},
 	ToolGetModel: {
 		summary: "Get the configuration and serving status of a model agents can call.",
-		details: "A Vertex AI model carries its Google projectID and location. Configuration acceptance is independent of the serving workload. Serving status is Unknown if the target cannot be identified or read.",
+		details: "A Vertex AI model carries its Google projectID and location where they are set. Configuration acceptance is independent of the serving workload. Serving status is Unknown if the target cannot be identified or read.",
 	},
 	ToolListModels: {
 		summary: "List the models agents can call in the installation or an organization.",
-		details: "A Vertex AI model carries its Google projectID and location. Set public to list the organization's public models. The caller's Kubernetes permissions decide access.",
+		details: "A Vertex AI model carries its Google projectID and location where they are set. Set public to list the organization's public models. The caller's Kubernetes permissions decide access.",
 	},
 	ToolDeleteModel: {
 		summary: "Delete the ModelConfig of a model agents can call.",

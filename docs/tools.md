@@ -767,7 +767,7 @@ Other callers' job IDs return not_found. Kubernetes resource access is checked o
 ```text
 Get the configuration and serving status of a model agents can call.
 
-A Vertex AI model carries its Google projectID and location. Configuration acceptance is independent of the serving workload. Serving status is Unknown if the target cannot be identified or read.
+A Vertex AI model carries its Google projectID and location where they are set. Configuration acceptance is independent of the serving workload. Serving status is Unknown if the target cannot be identified or read.
 ```
 
 ```json
@@ -894,7 +894,7 @@ Deprecated: call list_served_models instead; model-manager 3.0 removes this name
 ```text
 List the models agents can call in the installation or an organization.
 
-A Vertex AI model carries its Google projectID and location. Set public to list the organization's public models. The caller's Kubernetes permissions decide access.
+A Vertex AI model carries its Google projectID and location where they are set. Set public to list the organization's public models. The caller's Kubernetes permissions decide access.
 ```
 
 ```json
