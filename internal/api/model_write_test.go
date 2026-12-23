@@ -71,6 +71,12 @@ func TestUpdateVertexAILocationThroughMCPAndREST(t *testing.T) {
 	status, refused := tr.restCall(t, http.MethodPost, Prefix+"/model-configs/update", empty)
 	require.Equal(t, http.StatusBadRequest, status)
 	require.Equal(t, "invalid_request", refused.code)
+
+	stale := map[string]any{"name": "vertex", "location": "us-east5", "etag": "stale"}
+	require.Equal(t, "conflict", tr.mcpCall(t, ToolUpdateModel, stale).code)
+	status, refused = tr.restCall(t, http.MethodPost, Prefix+"/model-configs/update", stale)
+	require.Equal(t, http.StatusConflict, status)
+	require.Equal(t, "conflict", refused.code)
 	require.Equal(t, map[string]any{"projectID": "acme-models", "location": "global"}, stored())
 	readJSON := func(path string) any {
 		status, read := tr.restCall(t, http.MethodGet, Prefix+path, nil)

@@ -43,7 +43,7 @@ type CreateModel struct {
 	Name         string `json:"name" doc:"ModelConfig name"`
 	Provider     string `json:"provider" doc:"Kagent ModelConfig provider, such as Anthropic or OpenAI"`
 	Subscription bool   `json:"subscription,omitempty" doc:"Use the session owner's ChatGPT subscription with OpenAI"`
-	ProjectID    string `json:"projectID,omitempty" doc:"Google project ID, required with location for Vertex AI"`
+	ProjectID    string `json:"projectID,omitempty" doc:"Google Cloud project ID, required with location for Vertex AI. For the Anthropic Vertex AI Claude harness, service-account project_id must match"`
 	ModelChanges
 }
 

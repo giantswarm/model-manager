@@ -148,7 +148,7 @@ components:
         permissions:
           $ref: "#/components/schemas/ModelConfigPermissions"
         projectID:
-          description: Google project ID of a Vertex AI model
+          description: Google Cloud project ID used for Vertex AI
           type: string
         promptCaching:
           type: boolean
@@ -439,7 +439,7 @@ components:
           description: "mode commit: the directory in repository a Flux Kustomization builds from (default: the root); model-manager's files go under <path>/model-manager/"
           type: string
         projectID:
-          description: Google project ID, required with location for Vertex AI
+          description: Google Cloud project ID, required with location for Vertex AI. For the Anthropic Vertex AI Claude harness, service-account project_id must match
           type: string
         promptCaching:
           description: Enable prompt caching on a provider that supports it
@@ -1417,7 +1417,7 @@ components:
         permissions:
           $ref: "#/components/schemas/ModelConfigPermissions"
         projectID:
-          description: Google project ID of a Vertex AI model
+          description: Google Cloud project ID used for Vertex AI
           type: string
         promptCaching:
           type: boolean
@@ -3028,8 +3028,32 @@ paths:
               schema:
                 $ref: "#/components/schemas/ModelWriteResult"
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Bad Request
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Conflict
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Internal Server Error
       summary: Change a model's provider model ID, display name, settings, Vertex AI location, or existing credential reference.
       x-mcp-tool: update_model
   /api/v1/model-configs/{name}:
