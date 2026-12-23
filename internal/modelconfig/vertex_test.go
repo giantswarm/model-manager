@@ -10,14 +10,13 @@ import (
 	"github.com/giantswarm/gitops-commit/forge/forgetest"
 	"github.com/giantswarm/mcp-oauth/handler"
 	"github.com/giantswarm/mcp-oauth/providers"
+	"github.com/giantswarm/mcp-toolkit/k8s/organization"
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/client-go/dynamic"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/utils/ptr"
 	sigsyaml "sigs.k8s.io/yaml"
-
-	"github.com/giantswarm/mcp-toolkit/k8s/organization"
 
 	"github.com/giantswarm/model-manager/internal/backend"
 	"github.com/giantswarm/model-manager/internal/gitops"
