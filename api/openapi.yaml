@@ -3013,7 +3013,7 @@ paths:
       x-mcp-tool: replace_model_key
   /api/v1/model-configs/update:
     post:
-      description: "Omitted properties keep their current values. A model with a key changes its baseUrl through replace_model_key. A Vertex AI location cannot be empty, and its Google project stays: create a model for another project. Commit changes the manifest in Git. Models owned by Helm are edited through Helm values."
+      description: "Omitted properties keep their current values. A model with a key changes its baseUrl through replace_model_key. A Vertex AI location cannot be empty, and the Google project ID stays: create a model for another project. Commit changes the manifest in Git. Models owned by Helm are edited through Helm values."
       operationId: update_model
       requestBody:
         content:

@@ -136,7 +136,7 @@ func (s *Service) createModel(ctx context.Context, place *Place, request CreateM
 	if err := applyModelChanges(object, place.Owner, request.ModelChanges); err != nil {
 		return nil, err
 	}
-	if err := setVertexAIProject(object, request.ProjectID); err != nil {
+	if err := setVertexAIProjectID(object, request.ProjectID); err != nil {
 		return nil, err
 	}
 

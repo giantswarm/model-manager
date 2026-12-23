@@ -35,9 +35,9 @@ func vertexAIFields(object *unstructured.Unstructured) (project, location string
 	return project, location
 }
 
-// setVertexAIProject writes the Google project of a new model. A Vertex AI
+// setVertexAIProjectID writes the Google project ID of a new model. A Vertex AI
 // model needs a project and a location.
-func setVertexAIProject(object *unstructured.Unstructured, project string) error {
+func setVertexAIProjectID(object *unstructured.Unstructured, project string) error {
 	block := vertexAIBlockKey(provider(object))
 	if block == "" {
 		if project != "" {
