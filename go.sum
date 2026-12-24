@@ -208,8 +208,8 @@ github.com/giantswarm/mcp-toolkit/k8s v0.9.0 h1:MFxRzQobZAlJeIS+blYfPAS+gO4zfEcz
 github.com/giantswarm/mcp-toolkit/k8s v0.9.0/go.mod h1:WL5XZmBoqYRsau409/6j5LMVslwbIfLpzoYCxJIWjJI=
 github.com/giantswarm/mcp-toolkit/openapi v0.1.1 h1:LRo6HicKvywY7KBpwRfBR9hovKXpbP1z270dijHw4UU=
 github.com/giantswarm/mcp-toolkit/openapi v0.1.1/go.mod h1:bws36C4tBje7/y0M3ugNmNlHQQqTHaP93bZLJOVU9uw=
-github.com/giantswarm/mcp-toolkit/telemetry v0.3.0 h1:tZ6RsIYc3VLMYb6SQrihjntsDhCsBCQOfchFohQ0pGU=
-github.com/giantswarm/mcp-toolkit/telemetry v0.3.0/go.mod h1:o87ukYtfz0FAFCkF0Kh6ffiPiTbcRsvBDO5oTaBa94k=
+github.com/giantswarm/mcp-toolkit/telemetry v0.3.1 h1:2oBTZlnL65gaNvWxnHFV4MC5McNB4TiKNKBGb4TvADI=
+github.com/giantswarm/mcp-toolkit/telemetry v0.3.1/go.mod h1:ksFekovZQtOYmRWm/lOtdFADi8ng734na6y1cZe4eMo=
 github.com/giantswarm/organization-operator v1.6.5-0.20261221094946-0b3f84ef2d17 h1:gl53E1kQl7JFcAwXTinGUV5PhGS4vJhUa0KFaZojKUs=
 github.com/giantswarm/organization-operator v1.6.5-0.20261221094946-0b3f84ef2d17/go.mod h1:4v0YZqz+ygyKqrzEb29FMu6F9hlV2JAhJUdEAR59a3I=
 github.com/giantswarm/pagekit v0.4.0 h1:83p228tVaOUVG1Se9mdsxoWWX9AOOryPB38GLg25luo=
