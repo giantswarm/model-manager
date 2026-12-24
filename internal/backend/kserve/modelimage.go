@@ -336,7 +336,7 @@ func readModelImage(ctx context.Context, storageURI string, registries registryC
 		return modelImage{}, &imageReadError{step: "parse " + storageURI, err: err}
 	}
 	registry := ref.Context().RegistryStr()
-	access, err := registries.access(registry)
+	access, err := registries.access(ref.Context())
 	failed := func(step string, err error) (modelImage, error) {
 		return modelImage{}, &imageReadError{step: step + " of " + ref.String(), err: err, registry: registry, access: access}
 	}

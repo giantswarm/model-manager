@@ -291,8 +291,9 @@ kserve:
   image, so a rotated one needs no restart, and are optional: the pod starts
   without them.
 - An auths key names the registry as the `storageUri` does, with its port
-  (`10.0.0.1:5000`), bare or as a URL. Its path is ignored, and credential
-  helpers are not run.
+  (`10.0.0.1:5000`), bare or as a URL. With a path (`10.0.0.1:5000/models`)
+  it covers the repositories below it, and the longest one wins, as for the
+  kubelet. Credential helpers are not run.
 - Credentials and CA are for that host and port only, over HTTPS only. A
   redirect, token realm or blob location on another host is followed to public
   addresses only, on the public certificate authorities, and a registry that

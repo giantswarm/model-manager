@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -65,17 +66,15 @@ func (e *registryAccessError) Unwrap() error { return e.err }
 // checked nor the credentials be kept secret.
 var errPlainHTTP = errors.New("the registry has credentials or a CA configured and does not answer over HTTPS: it is not read over plain HTTP")
 
-// access resolves what the registry (as name.Registry gives it) is read with.
+// access resolves what a repository is read with.
 // A Docker config file that does not exist, a Secret not created yet, holds no
 // credentials.
-func (c registryConfig) access(registry string) (registryAccess, error) {
+func (c registryConfig) access(repo name.Repository) (registryAccess, error) {
+	registry := repo.RegistryStr()
 	var out registryAccess
-	auths, err := c.auths()
-	if err != nil {
+	var err error
+	if out.auth, err = c.credentials(repo.Name()); err != nil {
 		return out, err
-	}
-	if auth, ok := auths[registry]; ok {
-		out.auth = &auth
 	}
 	if c.caFile == "" || !c.caFor(registry, out.auth != nil) {
 		return out, nil
@@ -101,9 +100,11 @@ func (c registryConfig) caFor(registry string, hasCredentials bool) bool {
 	return slices.ContainsFunc(c.caHosts, func(h string) bool { return registryHost(h) == registry })
 }
 
-// auths are the credentials of the Docker config file by registry. Its
-// credential helpers are not run.
-func (c registryConfig) auths() (map[string]authn.AuthConfig, error) {
+// credentials are those of the Docker config file for a repository
+// (registry/path): of the entries for its registry, the one with the longest
+// path the repository is under, as the kubelet matches them. nil when there is
+// none. Only that entry is decoded, and credential helpers are not run.
+func (c registryConfig) credentials(repository string) (*authn.AuthConfig, error) {
 	if c.configFile == "" {
 		return nil, nil
 	}
@@ -115,18 +116,41 @@ func (c registryConfig) auths() (map[string]authn.AuthConfig, error) {
 		return nil, &registryAccessError{text: "the configured registry credentials cannot be read", err: err}
 	}
 	var doc struct {
-		Auths map[string]authn.AuthConfig `json:"auths"`
+		Auths map[string]json.RawMessage `json:"auths"`
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return nil, &registryAccessError{text: "the configured registry credentials are not a Docker config file", err: err}
 	}
-	out := make(map[string]authn.AuthConfig, len(doc.Auths))
-	for key, auth := range doc.Auths {
-		if auth != (authn.AuthConfig{}) {
-			out[registryHost(key)] = auth
+	var scope string
+	var entry json.RawMessage
+	// Sorted, so of two spellings of one scope the same one is always used.
+	for _, key := range slices.Sorted(maps.Keys(doc.Auths)) {
+		if s := authScope(key); len(s) > len(scope) && strings.HasPrefix(repository+"/", s+"/") {
+			scope, entry = s, doc.Auths[key]
 		}
 	}
-	return out, nil
+	if entry == nil {
+		return nil, nil
+	}
+	var auth authn.AuthConfig
+	if err := json.Unmarshal(entry, &auth); err != nil {
+		return nil, &registryAccessError{text: "the configured credentials of " + scope + " cannot be decoded", err: err}
+	}
+	if auth == (authn.AuthConfig{}) {
+		return nil, nil
+	}
+	return &auth, nil
+}
+
+// authScope is what an auths key covers: a registry (registryHost), with the
+// key's path unless it is that of the registry API (https://host/v1/).
+func authScope(key string) string {
+	_, path, _ := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(key), "https://"), "http://"), "/")
+	path = strings.Trim(path, "/")
+	if path == "" || path == "v1" || path == "v2" {
+		return registryHost(key)
+	}
+	return registryHost(key) + "/" + path
 }
 
 // registryHost is the registry an auths key or a configured host names, as

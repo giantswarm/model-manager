@@ -173,6 +173,45 @@ func TestModelImageReadFromAPrivateRegistry(t *testing.T) {
 	}
 }
 
+// TestRegistryCredentialsByRepository: of the entries for one registry the
+// one with the longest path the repository is under is used, and an entry of
+// another one that cannot be decoded does not matter.
+func TestRegistryCredentialsByRepository(t *testing.T) {
+	auth := func(user string) string {
+		return `{"auth":"` + base64.StdEncoding.EncodeToString([]byte(user+":x")) + `"}`
+	}
+	cfg := registryConfig{configFile: writeFile(t, "config.json", []byte(`{"auths":{
+		"reg.example:5000": `+auth("all")+`,
+		"reg.example:5000/team": `+auth("team")+`,
+		"https://reg.example:5000/team/models/": `+auth("models")+`,
+		"https://index.docker.io/v1/": `+auth("hub")+`,
+		"empty.example": {},
+		"broken.example": {"auth":"%%%"}}}`))}
+	for repo, want := range map[string]string{
+		"reg.example:5000/other/m":       "all",
+		"reg.example:5000/teammate/m":    "all",
+		"reg.example:5000/team/m":        "team",
+		"reg.example:5000/team/models/m": "models",
+		"docker.io/library/m":            "hub",
+		"reg.example/team/m":             "",
+		"empty.example/m":                "",
+	} {
+		ref, err := name.NewRepository(repo)
+		require.NoError(t, err)
+		access, err := cfg.access(ref)
+		require.NoError(t, err)
+		var got string
+		if access.auth != nil {
+			got = access.auth.Username
+		}
+		assert.Equal(t, want, got, repo)
+	}
+	broken, err := name.NewRepository("broken.example/m")
+	require.NoError(t, err)
+	_, err = cfg.access(broken)
+	require.EqualError(t, err, "the configured credentials of broken.example cannot be decoded")
+}
+
 // TestPrivateRegistryAccessStaysOnItsHost: a configured registry that sends
 // the read to another internal host — a redirect of the manifest or of a blob,
 // a token realm — is refused there without a request, and so is a private
