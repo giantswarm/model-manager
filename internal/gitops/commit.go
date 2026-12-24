@@ -1008,6 +1008,15 @@ func (c *Committer) namespaceLocation(ctx context.Context, r reader, part Part) 
 	case refused(err, GitRepositoryGVR):
 		return location{}, fmt.Errorf("%w: you may not read the GitRepository that %s builds from", backend.ErrForbidden, owner)
 	default:
+		// The resolver fails to decode a Kustomization whose substituteFrom is
+		// no list; the substitution refusal still applies to it.
+		if owner.Kind == KindKustomization {
+			if ks, getErr := r.flux.Resource(KustomizationGVR).Namespace(owner.Namespace).Get(ctx, owner.Name, metav1.GetOptions{}); getErr == nil {
+				if refusal := substitution(ks, part); refusal != nil {
+					return location{}, refusal
+				}
+			}
+		}
 		return location{}, fmt.Errorf("find the commit target of namespace %s on %s: %w", part.Namespace, part.on(), err)
 	}
 }
