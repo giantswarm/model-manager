@@ -30,6 +30,28 @@ namespace, and the kserve backend works through the Kubernetes API.
 {{- $volumes = append $volumes (dict "name" "github-token-exchange-ca" "secret" (dict "secretName" . "items" (list (dict "key" "ca.crt" "path" "ca.crt")))) }}
 {{- end }}
 {{- end }}
+{{- /*
+Whatever backends the flags name: a kserve backend registered at runtime
+reads model images the same way.
+*/}}
+{{- $modelRegistry := .Values.kserve.modelImages.registryConfig }}
+{{- with $modelRegistry.secretName }}
+{{- $args = append $args "--kserve-model-registry-config=/etc/model-manager/model-registry/config.json" }}
+{{- $volumeMounts = append $volumeMounts (dict "name" "model-registry" "mountPath" "/etc/model-manager/model-registry" "readOnly" true) }}
+{{- $items := list (dict "key" ".dockerconfigjson" "path" "config.json") }}
+{{- $volumes = append $volumes (dict "name" "model-registry" "secret" (dict "secretName" . "defaultMode" 0440 "optional" true "items" $items)) }}
+{{- end }}
+{{- with $modelRegistry.caSecretName }}
+{{- if not (or $modelRegistry.secretName $modelRegistry.caHosts) }}
+{{- fail "kserve.modelImages.registryConfig.caSecretName needs caHosts, or a secretName with credentials for the registries it is trusted for" }}
+{{- end }}
+{{- $args = append $args "--kserve-model-registry-ca-file=/etc/model-manager/model-registry-ca/ca.crt" }}
+{{- with $modelRegistry.caHosts }}
+{{- $args = append $args (printf "--kserve-model-registry-ca-hosts=%s" (join "," .)) }}
+{{- end }}
+{{- $volumeMounts = append $volumeMounts (dict "name" "model-registry-ca" "mountPath" "/etc/model-manager/model-registry-ca" "readOnly" true) }}
+{{- $volumes = append $volumes (dict "name" "model-registry-ca" "secret" (dict "secretName" . "defaultMode" 0440 "optional" true "items" (list (dict "key" "ca.crt" "path" "ca.crt")))) }}
+{{- end }}
 {{- with .Values.credentials.apiURL }}
 {{- $args = concat $args (list (printf "--credential-api-url=%s" .) "--credential-api-token-file=/var/run/secrets/credential-api/token") }}
 {{- $volumeMounts = append $volumeMounts (dict "name" "credential-api" "mountPath" "/var/run/secrets/credential-api" "readOnly" true) }}

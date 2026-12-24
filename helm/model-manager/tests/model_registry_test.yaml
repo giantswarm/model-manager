@@ -1,0 +1,63 @@
+suite: private registry of model images
+templates:
+  - templates/deployment.yaml
+tests:
+  - it: configures no registry by default
+    set:
+      backend: kserve
+    asserts:
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].args[*]
+          pattern: ^--kserve-model-registry
+      - notContains:
+          path: spec.template.spec.volumes
+          content: {name: model-registry}
+          any: true
+      - notContains:
+          path: spec.template.spec.volumes
+          content: {name: model-registry-ca}
+          any: true
+
+  - it: mounts the credentials and the CA, for backends registered at runtime too
+    set:
+      kserve.modelImages.registryConfig: {secretName: registry-pull, caSecretName: registry-ca}
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --kserve-model-registry-config=/etc/model-manager/model-registry/config.json
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --kserve-model-registry-ca-file=/etc/model-manager/model-registry-ca/ca.crt
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].args[*]
+          pattern: ^--kserve-model-registry-ca-hosts
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content: {name: model-registry, mountPath: /etc/model-manager/model-registry, readOnly: true}
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content: {name: model-registry-ca, mountPath: /etc/model-manager/model-registry-ca, readOnly: true}
+      - contains:
+          path: spec.template.spec.volumes
+          content: {name: model-registry, secret: {secretName: registry-pull, defaultMode: 0440, optional: true, items: [{key: .dockerconfigjson, path: config.json}]}}
+      - contains:
+          path: spec.template.spec.volumes
+          content: {name: model-registry-ca, secret: {secretName: registry-ca, defaultMode: 0440, optional: true, items: [{key: ca.crt, path: ca.crt}]}}
+
+  - it: trusts the CA for the named registries, without credentials
+    set:
+      kserve.modelImages.registryConfig: {caSecretName: registry-ca, caHosts: ['10.0.0.1:5000', registry.example]}
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --kserve-model-registry-ca-hosts=10.0.0.1:5000,registry.example
+      - notContains:
+          path: spec.template.spec.volumes
+          content: {name: model-registry}
+          any: true
+
+  - it: refuses a CA for no registry
+    set:
+      kserve.modelImages.registryConfig.caSecretName: registry-ca
+    asserts:
+      - failedTemplate: {errorPattern: caSecretName needs caHosts}
