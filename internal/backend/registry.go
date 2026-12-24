@@ -116,6 +116,16 @@ type KServeOptions struct {
 	// blocked). Download Jobs are not affected.
 	HFTimeout time.Duration
 
+	// ModelRegistryConfigFile is a Docker config file (the .dockerconfigjson
+	// of a kubernetes.io/dockerconfigjson Secret): a model image of a registry
+	// it has credentials for is read with them, any other anonymously.
+	ModelRegistryConfigFile string
+	// ModelRegistryCAFile is a PEM bundle trusted, beside the system's, for
+	// the registries of ModelRegistryCAHosts (host[:port]); without hosts, for
+	// those ModelRegistryConfigFile has credentials for.
+	ModelRegistryCAFile  string
+	ModelRegistryCAHosts []string
+
 	// DownloadImage runs pre-warm downloads (default: the KServe
 	// storage-initializer, so the cache holds exactly what an
 	// LLMInferenceService would download).

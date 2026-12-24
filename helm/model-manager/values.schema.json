@@ -6075,6 +6075,34 @@
                         }
                     }
                 },
+                "modelImages": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "registryConfig": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                                "caHosts": {
+                                    "type": "array",
+                                    "description": "The registries (`host[:port]`, as in the presets' `storageUri`) `caSecretName` is trusted for. Empty: those `secretName` has credentials for.",
+                                    "items": {
+                                        "type": "string"
+                                    },
+                                    "uniqueItems": true
+                                },
+                                "caSecretName": {
+                                    "type": "string",
+                                    "description": "A Secret in the release namespace whose `ca.crt` signs the certificate of a private registry of model images: trusted beside the public authorities, for `caHosts` only (`--kserve-model-registry-ca-file`)."
+                                },
+                                "secretName": {
+                                    "type": "string",
+                                    "description": "A `kubernetes.io/dockerconfigjson` Secret in the release namespace: `check_model_fit` reads the model image (`oci://`) of a registry its `.dockerconfigjson` has credentials for with them (`--kserve-model-registry-config`), over HTTPS only, and sends them to that host and port only, never to a redirect or a token realm on another host. The nodes pull the images with their own pull secrets. Read again for every image. Optional: until the Secret exists, and when empty (the default), every registry is read anonymously."
+                                }
+                            }
+                        }
+                    }
+                },
                 "namespace": {
                     "type": "string",
                     "description": "Serving namespace: LLMInferenceServices, download Jobs, cache-tool pods and the cache claim live here and the kserve RBAC Role is created here. Must match the platform's `components.modelServing.namespace.name`."

@@ -7,6 +7,23 @@ A section is headed with the version that ships it (`## 1.26.0 - <title>`).
 A pull request that adds notes heads them `## Next - <title>`; the release
 renames each `Next` to its version.
 
+## Next - Model images in a private registry
+
+`check_model_fit` reads a model image from a registry with a private CA or
+basic auth once the chart values name the Secrets, both in the release
+namespace. Without them nothing changes: the registry is read anonymously, on
+the public certificate authorities.
+
+```yaml
+kserve:
+  modelImages:
+    registryConfig:
+      secretName: registry-pull   # kubernetes.io/dockerconfigjson
+      caSecretName: registry-ca   # key ca.crt
+```
+
+See [docs/backends.md](docs/backends.md#model-images-in-a-private-registry).
+
 ## Next - Shared error codes
 
 The error codes that servers share now come from

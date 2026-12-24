@@ -271,6 +271,41 @@ load like the rest of the shape: a preset already served with the other setting 
 `conflict` (`already serves with tracing off, not on; stop it first`), since switching it restarts
 the model.
 
+### Model images in a private registry
+
+`check_model_fit` sizes a preset with an `oci://` `storageUri` from the image's
+manifest, labels and `config.json`. A registry with a private CA or basic auth
+is read once the chart values reference its Secrets, for the backends of the
+flags and those registered at runtime alike:
+
+```yaml
+kserve:
+  modelImages:
+    registryConfig:
+      secretName: registry-pull   # kubernetes.io/dockerconfigjson
+      caSecretName: registry-ca   # key ca.crt
+      caHosts: []                 # host[:port]; empty: the hosts with credentials
+```
+
+- Both Secrets are in the release namespace. They are read again for every
+  image, so a rotated one needs no restart, and are optional: the pod starts
+  without them.
+- An auths key names the registry as the `storageUri` does, with its port
+  (`10.0.0.1:5000`), bare or as a URL. With a path (`10.0.0.1:5000/models`)
+  it covers the repositories below it, and the longest one wins, as for the
+  kubelet. Credential helpers are not run.
+- Credentials and CA are for that host and port only, over HTTPS only. A
+  redirect, token realm or blob location on another host is followed to public
+  addresses only, on the public certificate authorities, and a registry that
+  asks for the credentials at another host is not read.
+- The network policy has to let model-manager reach the registry
+  (`ciliumNetworkPolicy.egress` or `networkPolicy.egress`), and the nodes pull
+  the image with their own pull secret and CA.
+
+A read that fails leaves the preset's `requirements` standing, and `reason` and
+`skippedChecks` say why: `no credentials are configured for <host>`, `it refused
+the configured credentials`, `the TLS certificate of <host> was not accepted`.
+
 ### The API interfaces of a served model
 
 Which APIs a served model answers is read from its running server, never declared: once each time

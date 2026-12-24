@@ -19,7 +19,6 @@ import (
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
-	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
@@ -60,9 +59,13 @@ var registryRequestTimeout = 1500 * time.Millisecond
 // since the fit check's budget is seconds.
 var registryBackoff = remote.Backoff{Duration: 100 * time.Millisecond, Factor: 2, Steps: 3}
 
-// registryTransport is the transport model images are read through:
-// registryHTTPTransport, traced.
-func registryTransport(registry string) http.RoundTripper {
+// registryTransport is the transport model images are read through, traced:
+// registryHTTPTransport, or configuredRegistry for a registry the operator
+// gave credentials or a CA for.
+func registryTransport(registry string, access registryAccess) http.RoundTripper {
+	if access.configured() {
+		return otelhttp.NewTransport(newConfiguredRegistry(registry, access))
+	}
 	return otelhttp.NewTransport(registryHTTPTransport(registry))
 }
 
@@ -182,6 +185,9 @@ func retryRegistry(err error) bool {
 type imageReadError struct {
 	step string
 	err  error
+	// registry is the registry's host, access what it was read with.
+	registry string
+	access   registryAccess
 }
 
 func (e *imageReadError) Error() string { return e.step + ": " + e.err.Error() }
@@ -195,12 +201,33 @@ func describeRegistryFailure(err error, budget time.Duration) string {
 	msg := registryCause(err)
 	var re *imageReadError
 	if errors.As(err, &re) {
-		msg = re.step + ": " + msg
+		msg = re.step + ": " + msg + re.credentialsNote()
 	}
 	if ne := net.Error(nil); (errors.As(err, &ne) && ne.Timeout()) || errors.Is(err, context.DeadlineExceeded) {
 		return fmt.Sprintf("the registry did not answer within %s, timed-out requests retried (%s)", budget, msg)
 	}
 	return msg
+}
+
+// credentialsNote says, for a registry that answered 401, whether it was asked
+// with credentials.
+func (e *imageReadError) credentialsNote() string {
+	status, ok := errors.AsType[*transport.Error](e.err)
+	if !ok || status.StatusCode != http.StatusUnauthorized || status.Request == nil || status.Request.URL == nil || !isRegistryURL(e.registry, status.Request.URL) {
+		return ""
+	}
+	if e.access.auth == nil {
+		return " (no credentials are configured for " + e.registry + ")"
+	}
+	return " (it refused the configured credentials)"
+}
+
+// failsRead reports whether err, from a blob, fails the whole read: the image
+// must not be remembered as one without a label or a config.json when a host
+// was refused or the registry's configuration does not hold.
+func failsRead(err error) bool {
+	_, access := errors.AsType[*registryAccessError](err)
+	return access || errors.Is(err, errNotPublic) || errors.Is(err, errPlainHTTP)
 }
 
 // registryCause words the cause of a failed read from errors whose text
@@ -213,6 +240,7 @@ func describeRegistryFailure(err error, budget time.Duration) string {
 func registryCause(err error) string {
 	var (
 		refused *refusedDialError
+		access  *registryAccessError
 		status  *transport.Error
 		ne      net.Error
 		op      *net.OpError
@@ -223,6 +251,12 @@ func registryCause(err error) string {
 	switch {
 	case errors.As(err, &refused):
 		return refused.Error()
+	case errors.As(err, &access):
+		return access.Error()
+	case errors.As(err, &cert):
+		// Ahead of the status: a registry on a private address is asked over
+		// plain HTTP too, which a TLS server answers with a 400.
+		return "the registry's TLS certificate was not accepted"
 	case errors.As(err, &status):
 		text := fmt.Sprintf("the registry answered %d %s", status.StatusCode, http.StatusText(status.StatusCode))
 		if status.Request == nil || status.Request.URL == nil {
@@ -237,8 +271,9 @@ func registryCause(err error) string {
 		return "the request timed out"
 	case errors.Is(err, context.DeadlineExceeded):
 		return context.DeadlineExceeded.Error()
-	case errors.As(err, &cert):
-		return "the registry's TLS certificate was not accepted"
+	case errors.Is(err, errPlainHTTP):
+		// Behind every other cause: the HTTPS attempt's says more.
+		return errPlainHTTP.Error()
 	case errors.As(err, &badName):
 		return badName.Error()
 	default:
@@ -271,7 +306,9 @@ func (b *Backend) modelImage(ctx context.Context, storageURI string) (modelImage
 	if ok {
 		return img, nil
 	}
-	img, err := readModelImage(ctx, storageURI)
+	img, err := readModelImage(ctx, storageURI, registryConfig{
+		configFile: b.opts.ModelRegistryConfigFile, caFile: b.opts.ModelRegistryCAFile, caHosts: b.opts.ModelRegistryCAHosts,
+	})
 	if err != nil {
 		return img, err
 	}
@@ -284,35 +321,45 @@ func (b *Backend) modelImage(ctx context.Context, storageURI string) (modelImage
 	return img, nil
 }
 
-// readModelImage reads a model image anonymously from its registry: the
+// readModelImage reads a model image from its registry, with the credentials
+// and the CA registries has for it, else anonymously: the
 // manifest of the one platform (giantswarm/model-manager#150), the config
 // blob for the labels, and the head of each layer until config.json turns up
 // (params.json read on the way) — streamed, stopped at the first weight file
 // (filesInLayer). An error reading them leaves Config and Params nil: the
 // size and the weights stand on their own. A blob the registry sends to a
-// host that is not public fails the read instead: the image is then not
-// remembered as one without a label or a config.json.
-func readModelImage(ctx context.Context, storageURI string) (modelImage, error) {
+// host that is not public, or that its configured access does not cover, fails
+// the read instead (failsRead), as does any config blob a configured registry
+// does not give.
+func readModelImage(ctx context.Context, storageURI string, registries registryConfig) (modelImage, error) {
 	ref, err := name.ParseReference(strings.TrimPrefix(storageURI, "oci://"))
 	if err != nil {
 		return modelImage{}, &imageReadError{step: "parse " + storageURI, err: err}
 	}
-	img, err := remote.Image(ref, remote.WithContext(ctx), remote.WithAuth(authn.Anonymous), remote.WithPlatform(modelImagePlatform),
-		remote.WithTransport(registryTransport(ref.Context().RegistryStr())), remote.WithRetryPredicate(retryRegistry), remote.WithRetryBackoff(registryBackoff))
+	registry := ref.Context().RegistryStr()
+	access, err := registries.access(ref.Context())
+	failed := func(step string, err error) (modelImage, error) {
+		return modelImage{}, &imageReadError{step: step + " of " + ref.String(), err: err, registry: registry, access: access}
+	}
 	if err != nil {
-		return modelImage{}, &imageReadError{step: "read the manifest of " + ref.String(), err: err}
+		return failed("read the manifest", err)
+	}
+	img, err := remote.Image(ref, remote.WithContext(ctx), remote.WithAuth(access.authenticator()), remote.WithPlatform(modelImagePlatform),
+		remote.WithTransport(registryTransport(registry, access)), remote.WithRetryPredicate(retryRegistry), remote.WithRetryBackoff(registryBackoff))
+	if err != nil {
+		return failed("read the manifest", err)
 	}
 	manifest, err := img.Manifest()
 	if err != nil {
-		return modelImage{}, &imageReadError{step: "read the manifest of " + ref.String(), err: err}
+		return failed("read the manifest", err)
 	}
 	var out modelImage
 	for _, l := range manifest.Layers {
 		out.Bytes += l.Size
 	}
 	cfg, err := img.ConfigFile()
-	if errors.Is(err, errNotPublic) {
-		return modelImage{}, &imageReadError{step: "read the config of " + ref.String(), err: err}
+	if failsRead(err) || err != nil && access.configured() {
+		return failed("read the config", err)
 	}
 	if err == nil {
 		if v, err := strconv.ParseInt(cfg.Config.Labels[labelModelImageWeights], 10, 64); err == nil && v > 0 {
@@ -325,8 +372,8 @@ func readModelImage(ctx context.Context, storageURI string) (modelImage, error) 
 	}
 	for _, l := range layers {
 		found, err := filesInLayer(l, modelImageConfigPath, modelImageParamsPath)
-		if errors.Is(err, errNotPublic) {
-			return modelImage{}, &imageReadError{step: "read a layer of " + ref.String(), err: err}
+		if failsRead(err) {
+			return failed("read a layer", err)
 		}
 		if err != nil {
 			continue
