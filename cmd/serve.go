@@ -22,6 +22,7 @@ import (
 
 	"github.com/giantswarm/mcp-toolkit/httpx"
 
+	"github.com/giantswarm/mcp-oauth/handler"
 	"github.com/giantswarm/mcp-oauth/oauthconfig"
 	"github.com/giantswarm/mcp-oauth/providers"
 	oauthstorage "github.com/giantswarm/mcp-oauth/storage"
@@ -591,7 +592,7 @@ func runServe(ctx context.Context, o *serveOptions) error {
 	if toolTimeout == 0 {
 		toolTimeout = -1
 	}
-	mcpOpts = append(mcpOpts, api.WithToolPolicy(toolpolicy.Options{Timeout: toolTimeout, MaxResultBytes: o.maxResponseBytes, Logger: log, User: validatedUser}))
+	mcpOpts = append(mcpOpts, api.WithToolPolicy(toolpolicy.Options{Timeout: toolTimeout, MaxResultBytes: o.maxResponseBytes, Logger: log, User: handler.UserLogValuer}))
 	if modelConfigs != nil {
 		mcpOpts = append(mcpOpts, api.WithModelConfigs(modelConfigs))
 	}

@@ -5,10 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"net/http"
-	"net/url"
-	"strings"
 
 	"go.opentelemetry.io/otel"
 
@@ -57,10 +54,8 @@ func newOAuth(cfg OAuthConfig, mcpPath string, log *slog.Logger) (*oauthRuntime,
 	if settings.Server == nil {
 		return nil, errors.New("oauth: no server settings")
 	}
-	serverConfig := *settings.Server
-	serverConfig.ResourceMetadataByPath = protectedResources(&serverConfig, mcpPath)
-	settings.Server = &serverConfig
 	settings.Logger = log
+	settings.ProtectedPaths = append(settings.ProtectedPaths, api.Prefix, mcpPath)
 	if settings.Instrumentation == nil {
 		telemetry, err := instrumentation.New(instrumentation.Config{
 			Enabled:       true,
@@ -72,54 +67,15 @@ func newOAuth(cfg OAuthConfig, mcpPath string, log *slog.Logger) (*oauthRuntime,
 		}
 		settings.Instrumentation = telemetry
 	}
-	if settings.Dex != nil {
-		dexConfig := *settings.Dex
-		dexConfig.Logger = log
-		settings.Dex = &dexConfig
-	}
 	runtime, cleanup, err := oauthconfig.Setup(settings, oauthserver.WithAuditor(security.NewAuditor(log, true)))
 	if err != nil {
 		return nil, fmt.Errorf("oauth: %w", err)
 	}
-	log.Info("OAuth resource server enabled", "provider", providerName(settings), "issuer", serverConfig.Issuer,
-		"trustedAudiences", serverConfig.TrustedAudiences, "trustedIssuers", len(settings.TrustedIssuers),
+	log.Info("OAuth resource server enabled", "provider", providerName(settings), "issuer", settings.Server.Issuer,
+		"trustedAudiences", settings.Server.TrustedAudiences, "trustedIssuers", len(settings.TrustedIssuers),
 		"downstreamOAuth", cfg.DownstreamOAuth)
 	return &oauthRuntime{server: runtime.Server, handler: runtime.Handler, runtime: runtime, cleanup: cleanup,
 		downstreamOAuth: cfg.DownstreamOAuth, log: log}, nil
-}
-
-// protectedResources adds the REST API and the MCP endpoint to the protected
-// resources the configuration names. A path the configuration already
-// describes keeps its entry; an added one advertises the main resource's
-// authorization servers, as OAUTH_ADDITIONAL_RESOURCES entries do.
-func protectedResources(configuration *oauthserver.Config, mcpPath string) map[string]oauthserver.ProtectedResourceConfig {
-	resources := maps.Clone(configuration.ResourceMetadataByPath)
-	if resources == nil {
-		resources = map[string]oauthserver.ProtectedResourceConfig{}
-	}
-	// Metadata lookup ignores a trailing slash, so "/mcp/" describes "/mcp".
-	described := func(path string) (oauthserver.ProtectedResourceConfig, bool) {
-		for key, resource := range resources {
-			if strings.TrimRight(key, "/") == strings.TrimRight(path, "/") {
-				return resource, true
-			}
-		}
-		return oauthserver.ProtectedResourceConfig{}, false
-	}
-	var advertised []string
-	if main, err := url.Parse(configuration.GetResourceIdentifier()); err == nil {
-		resource, _ := described(main.EscapedPath())
-		advertised = resource.AuthorizationServers
-	}
-	for _, path := range []string{api.Prefix, mcpPath} {
-		if path == "" || path == "/" {
-			continue
-		}
-		if _, ok := described(path); !ok {
-			resources[path] = oauthserver.ProtectedResourceConfig{AuthorizationServers: advertised}
-		}
-	}
-	return resources
 }
 
 func providerName(settings oauthconfig.Settings) string {
