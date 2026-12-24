@@ -10,6 +10,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"slices"
@@ -196,13 +197,34 @@ func (c *configuredRegistry) RoundTrip(r *http.Request) (*http.Response, error) 
 			why = "it does not verify with the configured CA"
 		}
 		resp, err := c.own.RoundTrip(r)
-		return resp, describeCertificate(err, "the TLS certificate of "+host+" was not accepted: "+why)
+		if err != nil {
+			return nil, describeCertificate(err, "the TLS certificate of "+host+" was not accepted: "+why)
+		}
+		if to := c.privateRedirect(resp); to != "" {
+			_ = resp.Body.Close()
+			return nil, &refusedDialError{addr: to}
+		}
+		return resp, nil
 	}
 	if carriesCredentials(r) {
 		return nil, refuseRequest(r, &registryAccessError{text: "the registry asks for its credentials at " + host + ": they are sent to " + c.registry + " only"})
 	}
 	resp, err := c.other.RoundTrip(r)
 	return resp, describeCertificate(err, fmt.Sprintf("the TLS certificate of %s, where %s sent the read, was not accepted: a configured CA is trusted for the registry only", host, c.registry))
+}
+
+// privateRedirect is the host of a redirect to another host written as an
+// address that is not public, "" for any other answer. The registry client
+// refuses such a redirect itself, with an error that does not say so.
+func (c *configuredRegistry) privateRedirect(resp *http.Response) string {
+	to, err := resp.Location()
+	if err != nil || isRegistryURL(c.registry, to) {
+		return ""
+	}
+	if ip, err := netip.ParseAddr(to.Hostname()); err != nil || publicAddr(ip) {
+		return ""
+	}
+	return to.Host
 }
 
 // refuseRequest closes the body of a request that is not sent, as an

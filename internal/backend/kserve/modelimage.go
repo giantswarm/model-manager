@@ -329,7 +329,8 @@ func (b *Backend) modelImage(ctx context.Context, storageURI string) (modelImage
 // (filesInLayer). An error reading them leaves Config and Params nil: the
 // size and the weights stand on their own. A blob the registry sends to a
 // host that is not public, or that its configured access does not cover, fails
-// the read instead (failsRead).
+// the read instead (failsRead), as does any config blob a configured registry
+// does not give.
 func readModelImage(ctx context.Context, storageURI string, registries registryConfig) (modelImage, error) {
 	ref, err := name.ParseReference(strings.TrimPrefix(storageURI, "oci://"))
 	if err != nil {
@@ -357,7 +358,7 @@ func readModelImage(ctx context.Context, storageURI string, registries registryC
 		out.Bytes += l.Size
 	}
 	cfg, err := img.ConfigFile()
-	if failsRead(err) {
+	if failsRead(err) || err != nil && access.configured() {
 		return failed("read the config", err)
 	}
 	if err == nil {

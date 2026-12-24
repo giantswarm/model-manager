@@ -238,8 +238,16 @@ func TestPrivateRegistryAccessStaysOnItsHost(t *testing.T) {
 		answer func(http.ResponseWriter, *http.Request) bool
 		want   string
 	}{
-		"the manifest redirected": {redirect("/manifests/", "https://"+internalHost+"/m"), internalHost + " does not resolve to a public address"},
-		"a blob redirected":       {redirect("/blobs/", "https://"+internalHost+"/b"), internalHost + " does not resolve to a public address"},
+		"the manifest redirected":                  {redirect("/manifests/", "https://"+internalHost+"/m"), internalHost + " does not resolve to a public address"},
+		"a blob redirected":                        {redirect("/blobs/", "https://"+internalHost+"/b"), internalHost + " does not resolve to a public address"},
+		"a blob redirected to an internal address": {redirect("/blobs/", internal.URL+"/b"), strings.TrimPrefix(internal.URL, "https://") + " does not resolve to a public address"},
+		"a blob refused": {func(w http.ResponseWriter, r *http.Request) bool {
+			if !strings.Contains(r.URL.Path, "/blobs/") {
+				return false
+			}
+			w.WriteHeader(http.StatusForbidden)
+			return true
+		}, "the registry answered 403 Forbidden"},
 		"a token realm elsewhere": {func(w http.ResponseWriter, r *http.Request) bool {
 			w.Header().Set("Www-Authenticate", `Bearer realm="https://`+internalHost+`/token",service="x"`)
 			w.WriteHeader(http.StatusUnauthorized)
