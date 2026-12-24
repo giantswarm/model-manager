@@ -685,7 +685,9 @@ scheduling by the registered backend document (`docs/backends.md`).
   The model image is read from the registry its `storageUri` names, on any address, and
   directly (never through `HTTP_PROXY` or `HTTPS_PROXY`); a redirect, token realm or blob
   location on another host is followed to public addresses only, and a failed read names the
-  registry's status code, never its answer's body.
+  registry's status code, never its answer's body. A private registry is read with the
+  credentials and the CA of `kserve.modelImages.registryConfig`
+  ([docs/backends.md](docs/backends.md#model-images-in-a-private-registry)).
   The GPU generation is judged the same way, from the same `config.json` (a mistral-format
   checkpoint's `params.json`): the weights' need — FP8 (`quant_method: fp8`, compressed-tensors
   8-bit float, ModelOpt FP8) needs compute capability 8.9 (Ada, Hopper, Blackwell: below it vLLM

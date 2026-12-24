@@ -216,12 +216,13 @@ func (b *Backend) sizeModelImage(ctx context.Context, plan *fitPlan) (string, er
 	res, p := &plan.Result, plan.Preset
 	ictx, budget, cancel := b.hubContext(ctx)
 	defer cancel()
-	var note string
+	var note, failure string
 	img, err := b.modelImage(ictx, p.Spec.Model.StorageURI)
 	if err != nil {
 		b.log.WarnContext(ctx, "reading the model image failed", "model", plan.Repo)
-		note = "the download size is unknown: " + describeRegistryFailure(err, budget)
-		res.Skip(backend.CheckDownloadSize, describeRegistryFailure(err, budget))
+		failure = describeRegistryFailure(err, budget)
+		note = "the download size is unknown: " + failure
+		res.Skip(backend.CheckDownloadSize, failure)
 	} else {
 		plan.Image = &img
 		res.DownloadBytes = img.Bytes
@@ -229,6 +230,9 @@ func (b *Backend) sizeModelImage(ctx context.Context, plan *fitPlan) (string, er
 	res.WeightsBytes, res.WeightsSource = p.weightsBytes(), weightsSourcePreset
 	if img.WeightsBytes > 0 {
 		res.WeightsBytes, res.WeightsSource = img.WeightsBytes, weightsSourceModelImage
+	}
+	if res.WeightsBytes <= 0 && failure != "" {
+		return "", fmt.Errorf("%w: cannot determine the weight size of %s (the preset declares no requirements.weightsGiB and the model image was not read: %s)", backend.ErrInvalid, plan.Repo, failure)
 	}
 	if res.WeightsBytes <= 0 {
 		return "", fmt.Errorf("%w: cannot determine the weight size of %s (the model image %s carries no weights label and the preset declares no requirements.weightsGiB)", backend.ErrInvalid, plan.Repo, p.Spec.Model.StorageURI)

@@ -150,6 +150,9 @@ type kserveFlags struct {
 	hfTokenSecret       string
 	hfTokenSecretKey    string
 	hfTimeout           time.Duration
+	registryConfig      string
+	registryCAFile      string
+	registryCAHosts     string
 	downloadImage       string
 	downloadIgnore      string
 	downloadStall       time.Duration
@@ -216,6 +219,9 @@ environment variable named next to it; flags win over the environment.`,
 	f.StringVar(&k.hfTokenSecret, "kserve-hf-token-secret", envOr("KSERVE_HF_TOKEN_SECRET", ""), "Secret in the serving namespace holding a Hugging Face token for gated repositories (KSERVE_HF_TOKEN_SECRET)")
 	f.StringVar(&k.hfTokenSecretKey, "kserve-hf-token-secret-key", envOr("KSERVE_HF_TOKEN_SECRET_KEY", kserve.DefaultHFTokenSecretKey), "Key of the token in that Secret (KSERVE_HF_TOKEN_SECRET_KEY)")
 	f.DurationVar(&k.hfTimeout, "kserve-hf-timeout", envDuration("KSERVE_HF_TIMEOUT", kserve.DefaultHFTimeout), "Time budget of the Hugging Face Hub lookups of one fit check (repository metadata, file tree, safetensors index) or search; a hub that does not answer (egress blocked) lets check_model_fit fall back to the preset's requirements within a client's meta-tool deadline. Download Jobs are not affected (KSERVE_HF_TIMEOUT)")
+	f.StringVar(&k.registryConfig, "kserve-model-registry-config", envOr("KSERVE_MODEL_REGISTRY_CONFIG", ""), "A Docker config file, the .dockerconfigjson of a kubernetes.io/dockerconfigjson Secret: check_model_fit reads a model image (oci://) of a registry it has credentials for with them, over HTTPS only, and sends them to that host only. Read again for every image; a file that does not exist holds none (KSERVE_MODEL_REGISTRY_CONFIG)")
+	f.StringVar(&k.registryCAFile, "kserve-model-registry-ca-file", envOr("KSERVE_MODEL_REGISTRY_CA_FILE", ""), "PEM CA bundle trusted, beside the system's, for the model image registries of --kserve-model-registry-ca-hosts (KSERVE_MODEL_REGISTRY_CA_FILE)")
+	f.StringVar(&k.registryCAHosts, "kserve-model-registry-ca-hosts", envOr("KSERVE_MODEL_REGISTRY_CA_HOSTS", ""), "Comma-separated registries (host[:port]) --kserve-model-registry-ca-file is trusted for; empty: those --kserve-model-registry-config has credentials for (KSERVE_MODEL_REGISTRY_CA_HOSTS)")
 	f.StringVar(&k.downloadImage, "kserve-download-image", envOr("KSERVE_DOWNLOAD_IMAGE", kserve.DefaultDownloadImage), "Image of the pre-warm download Job (the KServe storage-initializer) (KSERVE_DOWNLOAD_IMAGE)")
 	f.DurationVar(&k.downloadStall, "kserve-download-stall-timeout", envDuration("KSERVE_DOWNLOAD_STALL_TIMEOUT", kserve.DefaultDownloadStallTimeout), "A download Job that writes nothing to its target directory for this long fails with a reason the pull job shows instead of hanging; partial files stay for a retry (KSERVE_DOWNLOAD_STALL_TIMEOUT)")
 	f.StringVar(&k.downloadEphRequest, "kserve-download-ephemeral-storage-request", envOr("KSERVE_DOWNLOAD_EPHEMERAL_STORAGE_REQUEST", kserve.DefaultDownloadStorageRequest), "ephemeral-storage request of the download Job's container (KSERVE_DOWNLOAD_EPHEMERAL_STORAGE_REQUEST)")
@@ -682,20 +688,25 @@ func backendNames(single string, singleSet bool, list string) ([]backend.Name, e
 
 func (k kserveFlags) options() backend.KServeOptions {
 	return backend.KServeOptions{
-		DiscoveryNamespace:     k.discoveryNamespace,
-		DiscoveryConfigMap:     k.discoveryConfigMap,
-		Namespace:              k.namespace,
-		GPUResourceName:        k.gpuResourceName,
-		CacheClaim:             k.cacheClaim,
-		CacheMountPath:         k.cacheMountPath,
-		CacheNodes:             splitList(k.cacheNodes),
-		CacheIndexConfigMap:    k.cacheIndexConfigMap,
-		PresetNamespace:        k.presetNamespace,
-		PresetSelector:         k.presetSelector,
-		HFEndpoint:             k.hfEndpoint,
-		HFTokenSecret:          k.hfTokenSecret,
-		HFTokenSecretKey:       k.hfTokenSecretKey,
-		HFTimeout:              k.hfTimeout,
+		DiscoveryNamespace:  k.discoveryNamespace,
+		DiscoveryConfigMap:  k.discoveryConfigMap,
+		Namespace:           k.namespace,
+		GPUResourceName:     k.gpuResourceName,
+		CacheClaim:          k.cacheClaim,
+		CacheMountPath:      k.cacheMountPath,
+		CacheNodes:          splitList(k.cacheNodes),
+		CacheIndexConfigMap: k.cacheIndexConfigMap,
+		PresetNamespace:     k.presetNamespace,
+		PresetSelector:      k.presetSelector,
+		HFEndpoint:          k.hfEndpoint,
+		HFTokenSecret:       k.hfTokenSecret,
+		HFTokenSecretKey:    k.hfTokenSecretKey,
+		HFTimeout:           k.hfTimeout,
+
+		ModelRegistryConfigFile: k.registryConfig,
+		ModelRegistryCAFile:     k.registryCAFile,
+		ModelRegistryCAHosts:    splitList(k.registryCAHosts),
+
 		DownloadImage:          k.downloadImage,
 		DownloadIgnorePatterns: splitList(k.downloadIgnore),
 		DownloadStallTimeout:   k.downloadStall,
