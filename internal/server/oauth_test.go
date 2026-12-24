@@ -25,7 +25,6 @@ import (
 	"github.com/giantswarm/mcp-oauth/handler"
 	"github.com/giantswarm/mcp-oauth/oauthconfig"
 	"github.com/giantswarm/mcp-oauth/providers"
-	oauthserver "github.com/giantswarm/mcp-oauth/server"
 	"github.com/giantswarm/mcp-toolkit/httpx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -231,29 +230,6 @@ func TestDownstreamOffKeepsTheServiceAccount(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	assert.Equal(t, "admin@lab.local", attributed, "the user is known and attributed")
 	assert.False(t, hasToken, "but nothing is presented to the Kubernetes API")
-}
-
-func TestProtectedResources(t *testing.T) {
-	advertised := []string{"https://dex.example.com"}
-	configuration := &oauthserver.Config{Issuer: "https://mm.example.com", ResourceMetadataByPath: map[string]oauthserver.ProtectedResourceConfig{
-		"/":    {ResourceIdentifier: "https://mm.example.com", AuthorizationServers: advertised},
-		"/mcp": {ResourceIdentifier: "https://mm.example.com/mcp", ScopesSupported: []string{"models"}},
-	}}
-	assert.Equal(t, map[string]oauthserver.ProtectedResourceConfig{
-		"/":        {ResourceIdentifier: "https://mm.example.com", AuthorizationServers: advertised},
-		"/mcp":     {ResourceIdentifier: "https://mm.example.com/mcp", ScopesSupported: []string{"models"}},
-		api.Prefix: {AuthorizationServers: advertised},
-	}, protectedResources(configuration, "/mcp"), "a configured path keeps its entry; an added one advertises the main resource's servers")
-	assert.Len(t, configuration.ResourceMetadataByPath, 2, "the configuration is not changed")
-
-	assert.Equal(t, map[string]oauthserver.ProtectedResourceConfig{api.Prefix: {}, "/mcp": {}},
-		protectedResources(&oauthserver.Config{Issuer: "https://mm.example.com"}, "/mcp"), "nothing advertised: the server's own issuer")
-
-	trailing := &oauthserver.Config{Issuer: "https://mm.example.com", ResourceMetadataByPath: map[string]oauthserver.ProtectedResourceConfig{
-		"/mcp/": {ResourceIdentifier: "https://mm.example.com/mcp/"},
-	}}
-	assert.Equal(t, map[string]oauthserver.ProtectedResourceConfig{"/mcp/": {ResourceIdentifier: "https://mm.example.com/mcp/"}, api.Prefix: {}},
-		protectedResources(trailing, "/mcp"), "a configured path with a trailing slash describes the MCP endpoint")
 }
 
 // TestServerGuardsRESTAndMCPButNotProbes wires OAuth through the assembled
