@@ -123,12 +123,12 @@ type hfConfig struct {
 // cache the layout reads from config.json, by how their layers are declared:
 // every layer full attention, the layer_types list (full, sliding, and
 // layers without growing state), MLA, or Nemotron-H's
-// hybrid_override_pattern; Qwen4-Exp's full layers add a compressed sparse
-// attention index. Any other architecture is not guessed at.
+// hybrid_override_pattern; the full layers of Qwen4-Exp and Qwen4 MoE add a
+// compressed sparse attention index. Any other architecture is not guessed at.
 var kvModelTypes = map[string]bool{
 	"llama": true, "mistral": true, "mixtral": true, "ministral": true,
 	"qwen2": true, "qwen2_moe": true, "qwen3": true, "qwen3_moe": true, "qwen3_vl_text": true, "qwen3_vl_moe_text": true,
-	"qwen3_next": true, "qwen3_5_text": true, "qwen3_5_moe_text": true, "qwen4_exp_text": true,
+	"qwen3_next": true, "qwen3_5_text": true, "qwen3_5_moe_text": true, "qwen4_exp_text": true, "qwen4_moe_text": true,
 	"phi3": true, "granite": true, "granitemoe": true, "granitemoehybrid": true,
 	"glm4": true, "glm4_moe": true, "olmo2": true, "olmo3": true,
 	"gemma2": true, "gemma3_text": true, "gemma4_text": true, "gemma4_unified_text": true, "cohere2": true,
@@ -214,7 +214,7 @@ func kvLayersOf(tc hfTextConfig) ([]kvLayers, error) {
 	default:
 		full.Count = owning
 	}
-	// Qwen4-Exp's sparse attention (QSA) keeps beside each full layer's KV
+	// Qwen4's sparse attention (QSA) keeps beside each full layer's KV
 	// one normed index key per indexer_compress_ratio tokens, in bf16 unless
 	// the attention config asks for fp8 (QSACompressedKeyCache); the ring of
 	// raw keys still being compressed is one block per request and not

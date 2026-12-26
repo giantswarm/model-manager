@@ -23,7 +23,8 @@ import (
 // at their pinned revisions: Gemma 4 12B QAT (Gemma 4's unified multimodal
 // variant) and Qwen3.8-Flash-Next (Qwen4-Exp: linear and full attention with
 // a sparse-attention index; the vision config and the quantization's layer
-// lists trimmed).
+// lists trimmed), and Qwen4 35B A3B (Qwen4's mixture of experts, with the
+// layers of Qwen4-Exp; the vision config trimmed).
 //
 //go:embed testdata/kvcache/*.json
 var kvConfigs embed.FS
@@ -84,11 +85,19 @@ func TestKVLayoutOfTheCheckpoints(t *testing.T) {
 	assert.Empty(t, flashNext.CheckpointCache, "ModelOpt without a KV cache scheme")
 	assert.Equal(t, []kvLayers{{Count: 12, Heads: 2, HeadDim: 256}, {Count: 12, Latent: 128, TokensPerState: 4, ElemBytes: 2}}, flashNext.Layers,
 		"the 36 linear-attention layers hold no KV cache; each full layer adds a bf16 index key per 4 tokens")
+
+	qwen4 := readKVLayout(t, "qwen4-35b-a3b.json")
+	assert.Equal(t, "bfloat16", qwen4.DType)
+	assert.Empty(t, qwen4.CheckpointCache, "no quantization config")
+	assert.Equal(t, []kvLayers{{Count: 10, Heads: 2, HeadDim: 256}, {Count: 10, Latent: 128, TokensPerState: 4, ElemBytes: 2}}, qwen4.Layers,
+		"the 30 linear-attention layers hold no KV cache; the full ones are Qwen4-Exp's")
 }
 
 // The model-image presets at their own vLLM arguments: Gemma 4 12B at 32k in
 // bf16 (the L4's batch default of 2048 tokens), Qwen3.8-Flash-Next at 262k
 // in fp8 — 3 GiB of KV for the 12 full layers and 192 MiB of sparse index.
+// Qwen4 35B A3B at the same context: 2.5 GiB for its 10 full layers and
+// 160 MiB of index.
 func TestKVCheckOfTheModelImagePresets(t *testing.T) {
 	for _, tc := range []struct {
 		fixture string
@@ -100,6 +109,8 @@ func TestKVCheckOfTheModelImagePresets(t *testing.T) {
 			8*2048*16*(2*1*512*2) + 40*193*16*(2*8*256*2)},
 		{"qwen3-8-flash-next-nvfp4.json", []string{"--kv-cache-dtype=fp8", "--dtype=bfloat16", "--block-size=16", "--max-model-len=262144", "--max-num-batched-tokens=4096", "--gpu-memory-utilization=0.80"}, 4096,
 			12*16384*16*(2*2*256) + 12*16384*4*(128*2)},
+		{"qwen4-35b-a3b.json", []string{"--kv-cache-dtype=fp8", "--max-model-len=262144", "--max-num-batched-tokens=4096"}, 4096,
+			10*16384*16*(2*2*256) + 10*16384*4*(128*2)},
 	} {
 		args, err := parseVLLMArgs(tc.args)
 		require.NoError(t, err)
